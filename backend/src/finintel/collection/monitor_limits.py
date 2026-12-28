@@ -6,7 +6,16 @@ from uuid import UUID
 from sqlalchemy import Select, select
 
 from finintel.auth.platform_credentials import Platform
+from finintel.db.base import UTCDateTime
 from finintel.db.models import MonitorCursor, PlatformAccount
+
+
+def cooldown_until(cursor: MonitorCursor) -> datetime | None:
+    """主因是限频时沿用原期限，其他观测与限频重叠时独立保存。"""
+    if cursor.cursor_data.get("reason") == "LIMITED":
+        return cursor.next_poll_at
+    deadline = cursor.cursor_data.get("limited_until")
+    return datetime.fromisoformat(deadline) if isinstance(deadline, str) else None
 
 
 def platform_cooldown(platform: Platform, now: datetime) -> Select[UUID]:
@@ -17,8 +26,11 @@ def platform_cooldown(platform: Platform, now: datetime) -> Select[UUID]:
         .where(
             PlatformAccount.platform == platform,
             MonitorCursor.kind.in_(("live", "publication")),
-            MonitorCursor.cursor_data["reason"].astext == "LIMITED",
-            MonitorCursor.next_poll_at > now,
+            (
+                (MonitorCursor.cursor_data["reason"].astext == "LIMITED")
+                & (MonitorCursor.next_poll_at > now)
+            )
+            | (MonitorCursor.cursor_data["limited_until"].astext.cast(UTCDateTime) > now),
         )
         .correlate(None)
         .limit(1)

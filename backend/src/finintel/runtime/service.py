@@ -82,15 +82,14 @@ from finintel.runtime.states import (
 from finintel.runtime.task_context import context_search, read_task_contexts, task_display_reason
 from finintel.runtime.task_delivery import (
     center_state,
-    read_delivery,
     read_detail_delivery,
     recovered_failure_clause,
 )
 from finintel.runtime.task_filters import (
     TaskFilters,
+    TaskScope,
     _unrecovered,
     live_metric_clause,
-    scope_counts,
 )
 from finintel.runtime.task_paging import latest_attempt_times, task_page
 from finintel.runtime.task_reconciliation import TERMS, pending_kind
@@ -707,6 +706,8 @@ class TaskRuntime:
             raise ValueError("task limit must be between 1 and 100")
         async with UnitOfWork(self.database.session_factory) as uow:
             await page_snapshot(uow.session)
+            # 统计和历史交付包含多层子计划。仅本次只读事务避免编译，不改变连接池默认配置。
+            await uow.session.execute(text("SET LOCAL jit = off"))
             query = filters.query()
             if (
                 search := task_search_filter(
@@ -714,12 +715,12 @@ class TaskRuntime:
                 )
             ) is not None:
                 query = query.where(search)
-            query, total, summary = await scope_counts(uow.session, query, filters)
+            scope = TaskScope(query, filters)
             rows, next_cursor = await task_page(
-                uow.session, query, filters.sort or "created", cursor, limit
+                uow.session, scope.focused, filters.sort or "created", cursor, limit
             )
             attempts = await latest_attempt_times(uow.session, [row.id for row in rows])
-            delivered, recovered = await read_delivery(uow.session, rows)
+            total, summary, delivered, recovered = await scope.counts(uow.session, rows)
             contexts = await read_task_contexts(
                 uow.session,
                 rows,
@@ -1364,6 +1365,29 @@ class TaskRuntime:
             await uow.commit()
             return TaskView(task=task, attempt_no=claim.attempt_no)
 
+    @staticmethod
+    async def _released_before_send(session: AsyncSession, claim: ClaimedAttempt) -> bool:
+        """只接受本次唯一、已释放的直接请求，历史未决或已结算也不能自动重发。"""
+        rows = (
+            await session.execute(
+                select(
+                    UsageReservation.state,
+                    AgentRun.state,
+                    UsageReservation.tool_call_id,
+                    UsageLedger.id,
+                )
+                .select_from(reservation_runs())
+                .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+                .where(
+                    TaskAttempt.task_id == claim.task_id,
+                    (TaskAttempt.id == claim.attempt_id) | (UsageReservation.state != "released"),
+                )
+                .limit(2)
+            )
+        ).all()
+        return len(rows) == 1 and tuple(rows[0]) == ("released", "RETRYABLE_FAILURE", None, None)
+
     async def fail_attempt(
         self,
         claim: ClaimedAttempt,
@@ -1419,6 +1443,16 @@ class TaskRuntime:
                 "retryable": retryable,
                 "side_effect_state": side_effect_state,
             }
+            # 提交前的保护标记不能覆盖适配器随后确认的拒绝。先核对同一尝试的
+            # 预留与运行终态，再沿用全任务核账、次数上限和原有退避。
+            if (
+                retryable
+                and side_effect_state == "not_sent"
+                and task.result_manifest.get("side_effect_state") == "submitted"
+                and not task.result_manifest.get("workflows")
+                and await self._released_before_send(uow.session, claim)
+            ):
+                task.result_manifest = {**task.result_manifest, "side_effect_state": "not_sent"}
             safe_retry = (
                 retryable
                 and side_effect_state in SAFE_SIDE_EFFECT_STATES

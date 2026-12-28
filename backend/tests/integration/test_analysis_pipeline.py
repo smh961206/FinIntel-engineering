@@ -609,6 +609,14 @@ async def automatic_report(
                         assert attempts[0] != attempts[1]
                         assert attempts[1:] == [attempts[1]] * 2
                     if status == "failed:ANALYSIS_FAILED" and not recurring and not calls:
+                        rejected = (await worker.runtime.get_task(task_id)).task
+                        assert not reject_once
+                        assert rejected.state == "RETRY_WAITING", rejected.result_manifest.get(
+                            "failure"
+                        )
+                        assert (
+                            rejected.result_manifest["failure"]["side_effect_state"] == "not_sent"
+                        )
                         retry = await worker.runtime.retry_now(task_id)
                         assert retry.task.dispatch_generation == 2
                         status = await worker.task_worker.execute(

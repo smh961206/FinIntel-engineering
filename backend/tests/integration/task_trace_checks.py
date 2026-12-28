@@ -318,6 +318,17 @@ async def _check_filters(
             "waiting": 5,
             "attention": 4,
             "partial": 1,
+            "archived": 0,
+            "recovered": 0,
+            "replaced": 0,
+            "cancelled": 0,
+            "unresolved": 1,
+            # 一项未知副作用没有对应费用预留，只计其他待核，不推断欠费。
+            "reconciling": 1,
+            "billing_pending": 0,
+            "delivered_pending": 0,
+            "delivery_pending": 0,
+            "other_pending": 1,
             "completed_today": 0,
         }
         (row,) = page["items"]

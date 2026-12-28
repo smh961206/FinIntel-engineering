@@ -1172,7 +1172,7 @@ tasks:
     poll_history_20261228: 本机 e0a5a509 已部署。实播关场样本 803 轮，789 次 LIVE、14 次 OFFLINE，耗时均有记录。双平台连续场次待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     status: in_progress
     history: docs/history/progress/M1-02.yaml
-    remaining: 已交六场基线，独立应录清单缺失，漏录率与真实开播延迟待验。12 月 27 日抖音 11:08 与 12 月 26 日 B 站 21:19 场的录制运行已全部退役，停止这两场的恢复补登、媒体核验与回放复验，保留历史证据。取得授权且录制保护通过后，优先复核 12 月 27 日抖音 10:54 与 12 月 26 日 B 站 18:58 场封存、双轨缺口和实际回放。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。扩展临时库并发、关场更正、候选部署与作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
+    remaining: 已交六场基线，独立应录清单缺失，漏录率与真实开播延迟待验。12 月 27 日抖音 11:08 与 12 月 26 日 B 站 21:19 场的录制运行已全部退役，停止这两场的恢复补登、媒体核验与回放复验，保留历史证据。取得授权且录制保护通过后，优先复核 12 月 27 日抖音 10:54 与 12 月 26 日 B 站 18:58 场封存、双轨缺口和实际回放。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。双平台临时库已验 UNKNOWN 重计与新进程冷却，限频和验证交错修复未部署。隔离 PG 已验同清单并发确认与关场后 7+1 片更正。候选部署与作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
     requirement_documents:
       - docs/adr/ADR-057.md
       - docs/adr/ADR-016.md
@@ -1193,6 +1193,7 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
     douyin_monitor_acceptance: 2026-12-18 为未开播观测，后续实播见 M1-02/completion-audit.md 与 M1-live-audit-20261226.md。自然触发本人验证后的原任务恢复仍待 AT-018 验收。
     evidence:
+      - docs/development/M1-02/offline-monitor-20261228.md
       - docs/development/M1-02/session-baseline-20261228.md
       - scripts/test_live_samples.py
       - scripts/check_live_recovery.py
@@ -1254,8 +1255,9 @@ tasks:
     delivery_316: bec666b1 已合入首尾时钟、累计采样与相邻包核验。历史 1 ms、33 ms 成因未定，待实播核对，不改原始覆盖。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-03.yaml
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-318.md]
-    remaining: 11:08 场三批 HE-AAC 逐帧核验通过，待验证 Worker 上线后的新派发与历史缺口版本保护。原批次 16 与后片相差 1 ms，未补投。已有实播转写、校对与空识别恢复记录。空识别结算证据核验和检查点回放修复已通过离线回归，待核对落库及账本一致性。补齐缺少可信检查点时的人工核查及费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
+    remaining: 11:08 场三批 HE-AAC 逐帧核验通过，待验证 Worker 上线后的新派发与历史缺口版本保护。原批次 16 与后片相差 1 ms，未补投。已有实播转写、校对与空识别恢复记录。空识别结算证据核验和检查点回放修复已通过离线回归，待核对落库及账本一致性。隔离 PG 已核明确限流自动续接、未知费用阻断、人工批准及媒体保护。待真实核查缺少可信检查点时的费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
     evidence:
+      - docs/development/M1-03/retry-evidence-20261228.md
       - docs/development/M1-03/audio-20261228.md
       - backend/tests/test_silent_packet_gaps.py
       - docs/development/M1-03/empty-asr-candidate-20261227.md
@@ -1360,11 +1362,12 @@ tasks:
     preview_20261228: bdc8c58c 合入，首场自然实播只读跟踪待样本，详见 docs/development/M1-05.md。
     remaining: 真实媒体等价证明、读取互斥、长场与故障恢复、双平台 CAP-10、DB-08、AT-014。
   M1-06:
+    retry_evidence_20261228: 隔离 PG 复核共享凭据轮换与加载、明确拒绝和未知费用分流、人工批准依据，未切换服务。见 docs/development/M1-03/retry-evidence-20261228.md。
     status: in_progress
     history: docs/history/progress/M1-06.yaml
     requirement_documents: [docs/adr/ADR-159.md, docs/adr/ADR-160.md, docs/adr/ADR-163.md, docs/adr/ADR-179.md, docs/adr/ADR-182.md, docs/adr/ADR-302.md, docs/adr/ADR-326.md, docs/product/simplification.md]
     remaining: ADR-326 P0-04 登录实测 4 项生效、2 项未配置，真实轮换和调用待验。后续核对账单含义、来源及管理入口。已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
-    evidence: [docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
+    evidence: [docs/development/M1-03/retry-evidence-20261228.md, docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
     topic_recovery_20261228: 38817543 合入，恢复投影与进度入口已在本机独立发布。抖音本场时间轴恢复 1 次、总结恢复 2 次，均无待处理或对账项。真实双平台登录验收仍待补。
     status: in_progress
@@ -1376,7 +1379,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
     evidence: [docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-07-gap-20261228.md, docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
-    task_drawer_20261228: UI-037 更多详情导航随宽度及滚动更新，调用结算状态单行，窄屏全屏。离线合成浏览器已验六种宽度。未部署，登录态与真机待验。见 docs/development/M1-08/task-center.md。
+    task_drawer_20261228: UI-037 更多详情导航随宽度及滚动更新，调用结算状态单行，窄屏全屏。7d408704 已于 21:32 独立部署本机 Web，六种宽度合成回归、49 项资源摘要及五个入口通过，其他八个实例不变。登录态与真机待验。见 docs/development/M1-08/task-center.md。
     pending_review_20261228: UI-037 ef46d8f2 已部署本机 API 和 Web。旧时间轴 3 条核验归档，8 条已补交保留原响应待核，1 条交付待核。无额外调用。测试范围和实查见 docs/development/M1-08.md。
     deleted_live_review_20261228: 已删除直播的同场提示词重建输入不可用失败沿用归档与撤销。执行及核验见 docs/development/M1-08.md。
     task_center_321: UI-037 手选直播、提示词版本与用途交集、同片五阶段追溯、校对逐处差异与输入稿版本对照、统一异常与恢复历史、列表及详情精简、返回原行、经费用明细回原任务和直播进度已做离线回归。九批合并候选已做专项回归。后续按截图精简表头、抽屉和单笔调用，同页相同任务合并展示关系。d723502b 于 19:52 在本机独立更新 API 和 Web，另七服务不变。登录后真实跨页与账单未验。证据和上线清单见 docs/development/M1-08/task-center.md。
@@ -1692,6 +1695,7 @@ tasks:
     - docs/architecture/runtime-validation.md
     evidence:
     - docs/development/M1-14.md
+    - docs/development/M1-03/retry-evidence-20261228.md
     - docs/development/M1-14-bootstrap.md
     - docs/development/M1-14-source-guard.md
     - scripts/test_worker_bootstrap_signal.py
@@ -1707,7 +1711,7 @@ tasks:
     - backend/tests/integration/test_worker_catchup_pg.py
     - backend/tests/integration/test_worker_terminal_fence.py
     - backend/tests/integration/test_worker_manifest_gap.py
-    remaining: 原 35 项 PG 证据止于 4fc668de，另有三项独立 PG 验证。B8、B9 仅为隔离试验。本机空闲窗口已完成三台首次交接。后续常规排空与回退、长时积压与过载、真实任务续接与费用、在录样本待核验。
+    remaining: 12 月 28 日晚续接临时 PG 45 项通过，覆盖 ASR 明确限流与未知费用。独立 PG 专项 4 项通过，新增每轮到 6 件释放 4 件，停止流入后 26 件全部完成。B8、B9 仅为隔离试验。本机空闲窗口已完成三台首次交接。后续常规排空与回退、长时积压与过载、真实任务续接与费用、在录样本待核验。
   M2-07:
     status: not_started
     evidence: []

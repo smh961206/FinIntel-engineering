@@ -19,7 +19,6 @@ from finintel.config.models import AnalysisPilot
 from finintel.db.local_retry import local_transaction
 from finintel.db.models import (
     AgentRun,
-    AuditLog,
     Content,
     Creator,
     LiveSession,
@@ -35,6 +34,7 @@ from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
+from finintel.transcription.resend import has_resend_approval
 
 from . import edition
 from .closeout import pending_text
@@ -276,16 +276,7 @@ async def _may_send_analysis(db: AsyncSession, task: Task, attempt_no: int, code
         or kind != code
     ):
         return False
-    # approve_reconciled_retry 在同一事务写入操作者批准和任务标记。
-    approval = select(AuditLog.id).where(
-        AuditLog.actor == "operator",
-        AuditLog.operation == "live.retry_approved",
-        AuditLog.object_id == task.id,
-        AuditLog.changes["ledger_id"].astext == str(ledger),
-        func.jsonb_typeof(AuditLog.changes["evidence"]) == "string",
-        AuditLog.changes["evidence"].astext.regexp_match(r"\S"),
-    )
-    return await db.scalar(select(approval.exists())) is True
+    return await has_resend_approval(db, task.id, ledger)
 
 
 class AnalysisHandler:

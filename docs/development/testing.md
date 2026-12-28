@@ -59,7 +59,7 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 
 离线执行 `cd backend && .venv/bin/python -m pytest -q tests/test_auto_capture.py tests/test_media_cooldown.py tests/test_hls_input.py`。模拟时钟验证无期限退避、过期轮次合并和双平台的请求顺序。媒体测试覆盖首连、预取、换线、HLS 完整分片和限频写回，使用内存适配器，不接触真实平台。
 
-通过录制保护后运行 `bash scripts/test_m1_pipeline.sh --monitor-check`。仅用临时 PG17 和模拟时钟核对双平台各自的直播及作品游标、停用重开、迟到限频与另一平台隔离。这组测试也在 `--live-recovery` 内运行。作品候选 SQL 仅验证共享条件，联合接入仍按[准备矩阵](M2-preimplementation/acceptance-matrix.md)验收。
+通过录制保护后运行 `bash scripts/test_m1_pipeline.sh --monitor-check`。仅用临时 PG17 和模拟时钟核对双平台各自的直播及作品游标、停用重开、新进程第 89/90 秒的拒绝与放行、迟到限频与本人验证交错、另一平台隔离。这组测试也在 `--live-recovery` 内运行。作品候选 SQL 仅验证共享条件，联合接入仍按[准备矩阵](M2-preimplementation/acceptance-matrix.md)验收。
 
 只读复核 [M1-02 自然场样本](M1-02/acceptance-20261227.md)可在仓库根目录执行 `backend/.venv/bin/python scripts/check_live_samples.py --since 2026-12-27T10:46:11+08:00`，按实际发布时刻调整带时区的下限。最多显示最近 30 行，按运行区分打开连接和首份媒体。观察中不读取媒体、不主动探测房间。退出 0 只表示查询成功。发布前另跑 `scripts/check_live_recovery.py`。
 
@@ -93,9 +93,9 @@ PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B scripts/check_closed_
 
 依据 [ADR-315](../adr/ADR-315.md) 和 [M1-14 分项报告](M1-14.md)，先在当前主线执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py`。本批重测只由集成负责人串行执行。录制保护未通过或资源余量不明时只做轻量离线检查。
 
-从仓库根目录执行 `bash scripts/test_m1_pipeline.sh --worker-resume`，不追加参数。入口不继承外部 PG、FinIntel 和 pytest 选择配置，仅使用本地 Docker 套接字、临时 PG17、随机回环端口、合成输入与 Fake 或 MockTransport。临时库限 1 CPU、512 MiB。SIGKILL 仅针对用例启动的子进程。空结果、跳过或失败不能通过。证据放在本次专用的临时目录内，保留 JUnit 报告和运行时故障记录。执行 `backend/.venv/bin/python -B -m pytest -p no:cacheprovider -q scripts/test_worker_resume_entry.py` 可离线检查参数、选例、隔离、失败退出及临时库释放，无需 Docker。
+从仓库根目录执行 `bash scripts/test_m1_pipeline.sh --worker-resume`，不追加参数。入口不继承外部 PG、FinIntel 和 pytest 选择配置，仅使用本地 Docker 套接字、临时 PG17、随机回环端口、合成输入与 Fake 或 MockTransport。临时库限 1 CPU、512 MiB。SIGKILL 仅针对用例启动的子进程。空结果、跳过或失败不能通过。逐名检查包括 ASR 明确限流与未知费用、人工依据和并发重发许可，见[拒绝与重发复验](M1-03/retry-evidence-20261228.md)。证据放在本次专用的临时目录内，保留 JUnit 报告和运行时故障记录。执行 `backend/.venv/bin/python -B -m pytest -p no:cacheprovider -q scripts/test_worker_resume_entry.py` 可离线检查参数、选例、隔离、失败退出及临时库释放，无需 Docker。
 
-另按同一门禁单独执行 `bash scripts/test_m1_pipeline.sh --worker-stream`。仅运行[三批到件、混合费用恢复和新版受控续租](M1-14.md#三批到件与进程退出后的交接)。数据库使用全新匿名磁盘卷，随临时容器释放。保留默认同步提交，旧子进程中止后由另一进程查库复核。此入口不复跑前一套件，也不验证宿主断电、旧镜像或现役服务。
+另按同一门禁单独执行 `bash scripts/test_m1_pipeline.sh --worker-stream`。仅运行[三批到件、短时过载、混合费用恢复和新版受控续租](M1-14.md#三批到件与进程退出后的交接)。数据库使用全新匿名磁盘卷，随临时容器释放。保留默认同步提交，旧子进程中止后由另一进程查库复核。此入口不复跑前一套件，也不验证宿主断电、旧镜像或现役服务。
 
 首两批联合离线回归在仓库根目录执行以下命令。排空测试会绑定临时 Unix 套接字。若沙箱禁止绑定，记录环境失败并按本机授权流程单独复测。脚本测试使用替身，不访问部署目标。
 

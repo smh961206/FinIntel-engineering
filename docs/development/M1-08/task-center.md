@@ -289,7 +289,7 @@
 - [抽屉](../../../apps/web/src/pages/TaskDetails.tsx)复用现有右侧弹窗和正文滚动，顶部三个入口等宽填满可用区域。点击、键盘、费用直达、同片追溯及手动滚动同步视觉标记和 `aria-current`。初次加载或末区较短，无法滚到顶端时，保留标题仍在视口内的显式定位。窄屏全屏，桌面沿用 440px 和最多 840px。
 - [调用行](../../../apps/web/src/pages/TaskTrace.tsx)共用供应商与状态行，费用和用量按项换行。检查普通与密集分组、单笔去重、合并结算、待对账、提示词与冻结模板。消息数靠近展开箭头，触屏展开按钮至少 44px。其他右侧面板不使用这套分区定位，未改公共弹窗。复用现有组件，无新增依赖。
 - [组件测试](../../../apps/web/src/pages/TasksPage.test.tsx)验证唯一当前入口和目标焦点。[隔离浏览器](../../../apps/web/scripts/test_task_detail_browser.py)用合成响应复现两笔长计价调用，验证结算状态单行、宽度切换保留提示词、正文无横向溢出、分区定位与关闭还焦。首次复测发现 1024px 费用直达时加载布局变化会覆盖高亮，已修复并回归。
-- 本轮仅改 Web 展示和交互。没有改变费用、执行时间、请求次数或任务接口。未部署、未访问真实平台、未触发外部计费，无迁移。回退仅需恢复原 Web 版本。下一项在允许发布后核验登录态下的任务、费用往返与真机触控，UI-037 仍在进行。
+- 本轮仅改 Web 展示和交互。没有改变费用、执行时间、请求次数或任务接口。离线阶段未访问真实平台、未触发外部计费，无迁移。后续本机发布见下方记录，UI-037 仍在进行。
 
 复核使用 Node 22.22.0。下列最终检查退出码均为 0。
 
@@ -298,3 +298,12 @@
 | `pnpm --dir apps/web build --outDir <临时目录>`，`FININTEL_UI_BUNDLE=<临时目录> backend/.venv/bin/python -B apps/web/scripts/test_task_detail_browser.py <截图目录>` | 主线 7444f105 加本次修改。320、390、768、1024、1280、1440px 通过，脚本另验对照视图的原生缩放。构建保留已有大包警告 |
 | `pnpm --dir apps/web test src/pages/TasksPage.test.tsx src/pages/TaskTrace.test.tsx src/pages/TaskSliceTrace.test.tsx src/pages/settings/BillingPage.test.tsx --maxWorkers=1` | 与 Chrome 并行时 5 项等待超时，分开后费用页通过，首次加载任务列表仍偶发超时。沿用同片追溯测试的路由预加载，未修改断言与等待时限，主工作区最终串行 142/142 |
 | `pnpm --dir apps/web docs:check`、`pnpm --dir apps/web typecheck`、改动文件的 ESLint、Prettier、Ruff 检查和 `git diff --check` | 文档检查 8/8，其余通过。未跑全库回归 |
+
+### 任务抽屉本机 Web 独立发布
+
+2026-12-28 21:32（北京时间），按本次用户授权将 `7d408704` 推送到 `origin/master`，仅更新 `finintel-demo` 的 Web。以在用 `ccda9caa` 为基线，保留旧静态资源。并行的任务刷新与后端优化未随本次切换。
+
+- 初次归档缺少仓库外层的交接客户端、类型声明和设计令牌，类型检查失败。将这三项从同一提交补齐后，`pnpm --dir apps/web build` 及隔离 Chrome 的 `test_task_detail_browser.py` 均退出 0，发布包六种视口通过，接口为合成响应。
+- 持发布锁复核原镜像、配置、挂载和回退清单，切换前后 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service web` 均退出 0，四类对象均为零。以 `up -d --no-deps --no-build --pull never --wait` 仅替换 Web，实例从 `8b9a4d6877bf` 变为 `bccfccbf1f91`。九个服务健康，其他八个实例不变。录制器 `c7d3e4003078` 的启动时间、零次重启、挂载、镜像和网络均不变。
+- 容器清单 611/611，当前非映射资源 HTTP 摘要 49/49，五个前端入口含反馈任务路径均返回新入口文件。健康检查与数据库正常，监听保持 `127.0.0.1:8080`。登录后真实任务、费用往返和真机触控待验。
+- 本机证据在 `data/releases/m108-drawer-7d408704-Y694IE/web.verified.json`。回退前重新持锁复核当前运行版本与 Web 门禁，核对 `rollback-web.json` 和 `web.rollback.json`，仅恢复原 Web 静态目录。若已有后续发布，先核对差异，避免覆盖新版本。

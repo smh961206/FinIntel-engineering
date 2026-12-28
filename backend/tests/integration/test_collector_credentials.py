@@ -1003,7 +1003,10 @@ def test_account_binding() -> None:
 
 @pytest.mark.usefixtures("collector_env")
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
-def test_live_poll_renews_before_slow_query_and_can_confirm_end(platform: Platform) -> None:
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_live_poll_renews_before_slow_query_and_can_confirm_end(
+    platform: Platform, interrupted: bool
+) -> None:
     """模拟多次 60 秒授权租约更新，慢轮询不得把真实下播降级为 UNKNOWN。"""
     from sqlalchemy import select
 
@@ -1042,12 +1045,15 @@ def test_live_poll_renews_before_slow_query_and_can_confirm_end(platform: Platfo
                 db.add(account)
             poll = LivePoll(context.database, sessions, Profiles(), platform)
             is_live = True
+            unknown = False
 
             async def observe(target: PlatformAccount, lease: SessionLease) -> Observation:
                 async def read(state: bytes) -> Observation:
                     nonlocal elapsed
                     assert state == b"poll-clock-fixture"
                     elapsed += 8
+                    if unknown:
+                        return Observation(error="STATUS_UNKNOWN")
                     if platform == "bilibili":
                         return Observation("LIVE" if is_live else "OFFLINE", binding="333")
                     if is_live:
@@ -1064,16 +1070,38 @@ def test_live_poll_renews_before_slow_query_and_can_confirm_end(platform: Platfo
                 clock.now.side_effect = lambda _: base + timedelta(seconds=elapsed)
                 await poll.poll(account)
                 is_live = False
-                for _ in range(11):
-                    elapsed += 5
+                # AT-054：首次离线后第 119 秒仍未关场，未知后从零重新累计。
+                offsets = (
+                    [0, 60, 119, 132, 145, 205, 251, 265]
+                    if interrupted
+                    else list(range(0, 131, 13))
+                )
+                first = elapsed + 13
+                for offset in offsets:
+                    unknown = interrupted and offset == 132
+                    elapsed = first + offset - 8
                     await poll.poll(account)
                     async with context.database.session() as db:
                         cursor = await db.scalar(
                             select(MonitorCursor).where(MonitorCursor.account_id == account.id)
                         )
                         assert cursor
-                        assert cursor.state == "OFFLINE"
-                        assert cursor.cursor_data["errors"] == 0
+                        assert cursor.state == ("UNKNOWN" if unknown else "OFFLINE")
+                        assert cursor.cursor_data["errors"] == int(unknown)
+                        if interrupted and offset < 265:
+                            active = (
+                                await db.scalars(
+                                    select(LiveSession).where(LiveSession.account_id == account.id)
+                                )
+                            ).one()
+                            assert active.state == ("ACTIVE" if unknown else "SUSPECT_END")
+                            assert active.ended_at is None
+                            since = cursor.cursor_data.get("offline_since")
+                            if unknown:
+                                assert since is None
+                            else:
+                                start = first + (145 if offset >= 145 else 0)
+                                assert since == (base + timedelta(seconds=start)).isoformat()
             async with context.database.session() as db:
                 live = (
                     await db.scalars(
@@ -1096,7 +1124,13 @@ def test_live_poll_renews_before_slow_query_and_can_confirm_end(platform: Platfo
                 page = await poll_page(db, live.id, None)
                 assert len(page.items) >= 2
                 assert page.items[-1].status == "LIVE"
-                assert all(row.status == "OFFLINE" for row in page.items[:-1])
+                if interrupted:
+                    assert [row.status for row in page.items[:-1]] == (
+                        ["OFFLINE"] * 4 + ["UNKNOWN"] + ["OFFLINE"] * 3
+                    )
+                    assert live.ended_at == base + timedelta(seconds=first + 265)
+                else:
+                    assert all(row.status == "OFFLINE" for row in page.items[:-1])
                 assert all(row.duration_ms == 8000 for row in page.items)
                 assert page.items[0].checked_at == live.ended_at
                 assert len({row.id for row in page.items}) == len(page.items)
@@ -1229,6 +1263,104 @@ def test_direct_transport_polls_live_and_offline_while_identity_is_unknown(
     asyncio.run(exercise())
 
 
+def _check_cooldown_in_fresh_process(platform: Platform, account_id: UUID, base: datetime) -> None:
+    """只继承临时库环境，重建进程、连接池与调度器。"""
+    from finintel.collection.live_poll import Changed, LivePoll
+
+    async def exercise() -> None:
+        context = await RuntimeContext.build(Role.COLLECTOR)
+        try:
+            sessions = await context.platform_sessions(FixtureAdapter())
+            poll = LivePoll(context.database, sessions, Profiles(), platform)
+            async with context.database.session() as db:
+                waiting = await db.get(PlatformAccount, account_id)
+                assert waiting
+            with patch("finintel.collection.live_poll.datetime", wraps=datetime) as clock:
+                clock.now.return_value = base + timedelta(seconds=89)
+                with pytest.raises(Changed):
+                    await poll.current(waiting)
+                clock.now.return_value = base + timedelta(seconds=90)
+                await poll.current(waiting)
+        finally:
+            await context.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.usefixtures("collector_env")
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+@pytest.mark.parametrize("late", [True, False])
+def test_monitor_cooldown_overlapping_results(platform: Platform, late: bool) -> None:
+    """AT-055：取流与状态请求交错完成，保留独立的本人验证与平台冷却。"""
+    from sqlalchemy import select
+
+    from finintel.collection.live_poll import LivePoll
+    from finintel.collection.monitor_limits import platform_cooldown
+    from finintel.collection.rooms import Observation
+    from finintel.db.models import Creator, MonitorCursor
+
+    async def exercise() -> None:
+        context = await RuntimeContext.build(Role.COLLECTOR)
+        try:
+            sessions = await context.platform_sessions(FixtureAdapter())
+            poll = LivePoll(context.database, sessions, Profiles(), platform)
+            owner = Creator(id=uuid4(), name=f"交错限频 {uuid4()}")
+            account = PlatformAccount(
+                id=uuid4(),
+                creator_id=owner.id,
+                platform=platform,
+                external_uid=str(uuid4().int),
+                live_enabled=True,
+            )
+            async with context.database.session_factory.begin() as db:
+                db.add(owner)
+                await db.flush()
+                db.add(account)
+            base = datetime.now(UTC) + timedelta(days=1)
+            with patch("finintel.collection.live_poll.datetime", wraps=datetime) as clock:
+                clock.now.return_value = base
+                if not late:
+                    await poll.capture_limited(account, 90)
+                await poll.save(account, Observation(), "VERIFY", None)
+                if late:
+                    await poll.save(
+                        account, Observation(), "LIMITED", 90, started=base - timedelta(seconds=1)
+                    )
+                await poll.capture_limited(account, 5)
+                async with context.database.session() as db:
+                    cursor = await db.scalar(
+                        select(MonitorCursor).where(MonitorCursor.account_id == account.id)
+                    )
+                    assert cursor
+                    assert cursor.cursor_data["reason"] == "VERIFY"
+                    assert cursor.next_poll_at is None
+                    assert await db.scalar(
+                        platform_cooldown(platform, base + timedelta(seconds=89))
+                    )
+                    assert not await db.scalar(
+                        platform_cooldown(platform, base + timedelta(seconds=90))
+                    )
+                # 过期后普通失败不应再形成平台级等待。迟到且未给出等待时间也须退避。
+                after = base + timedelta(seconds=91)
+                clock.now.return_value = after
+                await poll.save(account, Observation(), "ERROR", None)
+                with patch("finintel.collection.live_poll.random.uniform", return_value=1):
+                    await poll.save(account, Observation(), "LIMITED", None, started=base)
+                async with context.database.session() as db:
+                    assert await db.scalar(
+                        platform_cooldown(platform, after + timedelta(seconds=9))
+                    )
+                    assert not await db.scalar(
+                        platform_cooldown(platform, after + timedelta(seconds=900))
+                    )
+                clock.now.return_value = after + timedelta(seconds=901)
+                await poll.save(account, Observation(), "ERROR", None)
+        finally:
+            await context.close()
+
+    asyncio.run(exercise())
+
+
 @pytest.mark.usefixtures("collector_env")
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
 @pytest.mark.parametrize("source", ["live", "publication"])
@@ -1312,6 +1444,17 @@ def test_monitor_cooldown_rechecks_waiters_across_accounts(
                     row = await db.get(PlatformAccount, sender.id)
                     assert row
                     row.live_enabled = row.publication_enabled = False
+                worker = multiprocessing.get_context("spawn").Process(
+                    target=_check_cooldown_in_fresh_process, args=(platform, waiting.id, base)
+                )
+                worker.start()
+                try:
+                    await asyncio.to_thread(worker.join, 20)
+                    assert worker.exitcode == 0
+                finally:
+                    if worker.is_alive():
+                        worker.terminate()
+                        worker.join()
                 restarted = LivePoll(context.database, sessions, Profiles(), platform)
                 clock.now.return_value = base + timedelta(seconds=89)
                 assert await trial._cooling_down()

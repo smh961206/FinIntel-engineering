@@ -34,8 +34,8 @@ from finintel.runtime.exception_receipts import archive_marker
 from finintel.runtime.ledger_usage import registered_bill_targets
 from finintel.runtime.models import PromptUsage, TaskSort, TaskSummary
 from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
-from finintel.runtime.task_delivery import center_state, recovered_failure_clause
-from finintel.runtime.task_reconciliation import TERMS, pending_kind
+from finintel.runtime.task_delivery import center_state, read_delivery, recovered_failure_clause
+from finintel.runtime.task_reconciliation import TERMS, classifications, pending_kind
 from finintel.runtime.task_replacements import replacements
 from finintel.task_stages import (
     STAGE_LABELS,
@@ -303,31 +303,74 @@ def focus_clauses(now: datetime) -> dict[TaskFocus, ColumnElement[bool]]:
     }
 
 
+class TaskScope:
+    """分页只截取行。范围、焦点和日期固定一次，在同一只读快照核验。"""
+
+    def __init__(self, query: Select[Task], filters: TaskFilters) -> None:
+        self.query = query
+        self.filters = filters
+        self.clauses = (
+            focus_clauses(datetime.now(UTC)) if filters.include_summary or filters.focus else {}
+        )
+        self.focused = query.where(self.clauses[filters.focus]) if filters.focus else query
+
+    async def counts(
+        self, session: AsyncSession, page: list[Task]
+    ) -> tuple[int, TaskSummary | None, set[UUID], set[UUID]]:
+        if not self.filters.include_summary:
+            total = await count_matches(session, self.focused)
+            delivered, recovered = await read_delivery(session, page)
+            return total, None, delivered, recovered
+
+        replaced = Task.id.in_(select(replacements().c.prior))
+        recovered_clause = recovered_failure_clause()
+        # classifications 已按 reconciliation_clause 核对过费用和例外回执。
+        reconciling = Task.id.in_(select(classifications.c.task_id))
+        unresolved = and_(Task.state == "FAILED", ~reconciling, ~recovered_clause)
+        metrics: dict[str, ColumnElement[bool]] = {
+            "recovered": recovered_clause,
+            "replaced": replaced,
+            "cancelled": and_(Task.state == "CANCELLED", ~replaced),
+            "unresolved": unresolved,
+            "archived": and_(unresolved, archive_marker()),
+            "reconciling": reconciling,
+            **{f"{kind.lower()}_pending": pending_kind(kind) for kind in TERMS.values()},
+        }
+        metrics.update(self.clauses.items())
+        counts = self.query.with_only_columns(
+            func.count().label("total"),
+            *(func.count().filter(clause).label(key) for key, clause in metrics.items()),
+            maintain_column_froms=True,
+        )
+        # 复用统计语句中的交付和恢复 CTE。只带回当前页例外 ID，不限制后继证据范围。
+        partial = [task.id for task in page if task.state == "PARTIAL_SUCCESS"]
+        failed = [task.id for task in page if task.state == "FAILED"]
+        if partial:
+            counts = counts.add_columns(
+                func.array_agg(Task.id)
+                .filter(Task.id.in_(partial), center_state() == "SUCCESS")
+                .label("page_delivered")
+            )
+        if failed:
+            counts = counts.add_columns(
+                func.array_agg(Task.id)
+                .filter(Task.id.in_(failed), recovered_clause)
+                .label("page_recovered")
+            )
+        row = (await session.execute(counts)).mappings().one()
+        summary = TaskSummary.model_validate({key: row[key] for key in metrics})
+        return (
+            row[self.filters.focus or "total"],
+            summary,
+            set(row.get("page_delivered") or ()),
+            set(row.get("page_recovered") or ()),
+        )
+
+
 async def scope_counts(
     session: AsyncSession, query: Select[Task], filters: TaskFilters
 ) -> tuple[Select[Task], int, TaskSummary | None]:
-    """调用方已开启只读一致性快照。所有计数均在游标、页大小生效前完成。"""
-    clauses = focus_clauses(datetime.now(UTC)) if filters.include_summary or filters.focus else {}
-    focused = query.where(clauses[filters.focus]) if filters.focus else query
-    if not filters.include_summary:
-        return focused, await count_matches(session, focused), None
-    replaced = Task.id.in_(select(replacements().c.prior))
-    historical = {
-        "recovered": recovered_failure_clause(),
-        "replaced": replaced,
-        "cancelled": and_(Task.state == "CANCELLED", ~replaced),
-        "unresolved": _unrecovered(),
-        "archived": and_(_unrecovered(), archive_marker()),
-        "reconciling": reconciliation_clause(),
-        **{f"{kind.lower()}_pending": pending_kind(kind) for kind in TERMS.values()},
-    }
-    metrics: dict[str, ColumnElement[bool]] = dict(historical)
-    metrics.update(clauses.items())
-    counts = query.with_only_columns(
-        func.count().label("total"),
-        *(func.count().filter(clause).label(key) for key, clause in metrics.items()),
-        maintain_column_froms=True,
-    )
-    row = (await session.execute(counts)).mappings().one()
-    summary = TaskSummary.model_validate({key: row[key] for key in metrics})
-    return focused, row[filters.focus or "total"], summary
+    """诊断只获取范围计数，无需读取列表。"""
+    scope = TaskScope(query, filters)
+    total, summary, _, _ = await scope.counts(session, [])
+    return scope.focused, total, summary

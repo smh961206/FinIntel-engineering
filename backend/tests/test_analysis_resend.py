@@ -91,7 +91,10 @@ def test_timeline_requires_single_bound_reconciled_approval(
 
 
 @pytest.mark.parametrize("state", ["reserved", "submitted", "unknown", "released", "settled"])
-def test_manual_preview_checks_all_prior_attempts_even_without_checkpoints(state: str) -> None:
+@pytest.mark.parametrize("via_tool", [False, True])
+def test_manual_preview_checks_all_prior_attempts_even_without_checkpoints(
+    state: str, via_tool: bool
+) -> None:
     from sqlalchemy import create_engine
 
     from finintel.ai.scene_routing import FrozenRoute, default_route
@@ -130,8 +133,11 @@ def test_manual_preview_checks_all_prior_attempts_even_without_checkpoints(state
         conn.exec_driver_sql("ATTACH DATABASE ':memory:' AS finintel")
         conn.exec_driver_sql("CREATE TABLE finintel.task_attempts (id TEXT, task_id TEXT)")
         conn.exec_driver_sql("CREATE TABLE finintel.agent_runs (id TEXT, task_attempt_id TEXT)")
+        conn.exec_driver_sql("CREATE TABLE finintel.tool_calls (id TEXT, agent_run_id TEXT)")
+        conn.exec_driver_sql("INSERT INTO finintel.tool_calls VALUES ('tool','a')")
         conn.exec_driver_sql(
-            "CREATE TABLE finintel.usage_reservations (id TEXT, agent_run_id TEXT, state TEXT)"
+            "CREATE TABLE finintel.usage_reservations "
+            "(id TEXT, agent_run_id TEXT, tool_call_id TEXT, state TEXT)"
         )
         conn.exec_driver_sql(
             "INSERT INTO finintel.task_attempts VALUES ('old',?),('new',?),('other',?)",
@@ -142,8 +148,8 @@ def test_manual_preview_checks_all_prior_attempts_even_without_checkpoints(state
         )
         conn.exec_driver_sql(
             "INSERT INTO finintel.usage_reservations VALUES "
-            "('1','a',?),('2','b','released'),('3','c','unknown')",
-            (state,),
+            "('1',?,?,?),('2','b',NULL,'released'),('3','c',NULL,'unknown')",
+            (None, "tool", state) if via_tool else ("a", None, state),
         )
         db.scalar.side_effect = conn.scalar
         preview = regeneration_resume(db, head, publisher, chapter, report, policy=policy)
@@ -281,6 +287,7 @@ def test_approval_needs_nonblank_operator_evidence(evidence: object) -> None:
 
     from finintel.db.models import Task
     from finintel.timeline.analysis import _may_send_analysis
+    from finintel.transcription.resend import has_resend_approval
 
     ledger = uuid4()
     task = Task(id=uuid4(), result_manifest={"resend_ledger_id": str(ledger)})
@@ -316,5 +323,60 @@ def test_approval_needs_nonblank_operator_evidence(evidence: object) -> None:
         )
         db.scalar.side_effect = conn.scalar
         approved = asyncio.run(_may_send_analysis(db, task, 2, "PT-003"))
-        assert approved is (isinstance(evidence, str) and bool(evidence.strip()))
+        expected = isinstance(evidence, str) and bool(evidence.strip())
+        assert approved is expected
+        # ASR、校对、分段的重发核验也不能把非文本或空白当作人工核对依据。
+        assert asyncio.run(has_resend_approval(db, task.id, ledger)) is expected
+    engine.dispose()
+
+
+def test_not_sent_requires_a_single_released_request_on_current_attempt() -> None:
+    """失败处理只能解除本次明确拒绝的提交标记。"""
+    from sqlalchemy import create_engine
+
+    from finintel.runtime.service import ClaimedAttempt, TaskRuntime
+
+    claim = ClaimedAttempt(uuid4(), uuid4(), 2, 2, 2, "fixture", {}, 0, "analysis")
+    db = AsyncMock(spec=AsyncSession)
+    engine = create_engine("sqlite://")
+    with engine.connect() as conn:
+        db.execute.side_effect = conn.execute
+        q = conn.exec_driver_sql
+        q("ATTACH DATABASE ':memory:' AS finintel")
+        q("CREATE TABLE finintel.task_attempts (id TEXT, task_id TEXT)")
+        q("CREATE TABLE finintel.agent_runs (id TEXT, task_attempt_id TEXT, state TEXT)")
+        q("CREATE TABLE finintel.tool_calls (id TEXT, agent_run_id TEXT)")
+        q("CREATE TABLE finintel.usage_ledger (id TEXT, reservation_id TEXT)")
+        q(
+            "CREATE TABLE finintel.usage_reservations "
+            "(id TEXT, agent_run_id TEXT, tool_call_id TEXT, state TEXT)"
+        )
+        q(
+            "INSERT INTO finintel.task_attempts VALUES (?,?), ('old',?)",
+            (claim.attempt_id.hex, claim.task_id.hex, claim.task_id.hex),
+        )
+        q(
+            "INSERT INTO finintel.agent_runs VALUES "
+            "('a',?,'RETRYABLE_FAILURE'), ('b','old','RETRYABLE_FAILURE')",
+            (claim.attempt_id.hex,),
+        )
+        q("INSERT INTO finintel.tool_calls VALUES (?,'a')", (uuid4().hex,))
+        q("INSERT INTO finintel.usage_reservations VALUES ('prior','b',NULL,'released')")
+        check = TaskRuntime._released_before_send
+        assert not asyncio.run(check(db, claim))
+        q("INSERT INTO finintel.usage_reservations VALUES ('current','a',NULL,'released')")
+        assert asyncio.run(check(db, claim))
+        for change in (
+            "UPDATE finintel.agent_runs SET state='UNKNOWN_EXTERNAL'",
+            "UPDATE finintel.usage_reservations SET state='unknown' WHERE id='prior'",
+            "UPDATE finintel.usage_reservations SET state='submitted' WHERE id='current'",
+            "UPDATE finintel.usage_reservations SET agent_run_id=NULL, "
+            "tool_call_id=(SELECT id FROM finintel.tool_calls) WHERE id='current'",
+            "INSERT INTO finintel.usage_ledger VALUES (hex(randomblob(16)),'current')",
+            "INSERT INTO finintel.usage_reservations VALUES ('second','a',NULL,'released')",
+        ):
+            savepoint = conn.begin_nested()
+            q(change)
+            assert not asyncio.run(check(db, claim)), change
+            savepoint.rollback()
     engine.dispose()

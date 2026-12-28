@@ -235,3 +235,56 @@ it("快照失败标明上次结果，失权撤下数据，单条事件不能恢�
     mount.mockRestore();
   }
 });
+
+it.each(["正常", "切到后台", "结束会话"])(
+  "任务列表读取期间的连续事件不打断在途查询，结束后仅按需补读（%s）",
+  async (mode) => {
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const client = new QueryClient();
+    const bridge = new QueryEventBridge(client);
+    const key = ["tasks", "list", "active"];
+    let finish = () => {};
+    const pending = new Promise<number>((resolve) => {
+      finish = () => resolve(1);
+    });
+    const queryFn = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(2);
+    const observer = new QueryObserver(client, {
+      queryKey: key,
+      queryFn,
+      initialData: 0,
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    try {
+      const first = observer.refetch();
+      for (let i = 0; i < 6; i++) {
+        bridge.apply({
+          ...recording,
+          event_id: String(12 + i),
+          topic: "task.updated",
+          payload: { task_id: id, state: "RUNNING", attempt_no: 1, progress: i / 10, reason: null },
+        });
+        bridge.flushNow();
+      }
+      expect(queryFn).toHaveBeenCalledTimes(1);
+      if (mode === "切到后台") visible.mockReturnValue("hidden");
+      if (mode === "结束会话") bridge.dispose();
+      finish();
+      await first;
+      if (mode !== "正常") {
+        expect(queryFn).toHaveBeenCalledTimes(1);
+        if (mode === "结束会话") return;
+        visible.mockReturnValue("visible");
+        bridge.flushNow();
+      }
+      await waitFor(() => expect(client.getQueryData(key)).toBe(2));
+      expect(queryFn).toHaveBeenCalledTimes(2);
+    } finally {
+      visible.mockRestore();
+      finish();
+      unsubscribe();
+      bridge.dispose();
+      client.clear();
+    }
+  },
+);

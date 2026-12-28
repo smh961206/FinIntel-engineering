@@ -84,7 +84,8 @@ python -m finintel.db.maintenance grant-runtime
 python -m finintel.db.maintenance verify
 if [[ "${1:-}" == "--monitor-check" || "${1:-}" == "--live-recovery" ]]; then
   M101_TEST_PORT="$port" python -m pytest -q --tb=short -m integration \
-    tests/integration/test_collector_credentials.py::test_monitor_cooldown_rechecks_waiters_across_accounts
+    tests/integration/test_collector_credentials.py::test_monitor_cooldown_rechecks_waiters_across_accounts \
+    tests/integration/test_collector_credentials.py::test_monitor_cooldown_overlapping_results
   if [[ "$1" == "--monitor-check" ]]; then exit 0; fi
 fi
 if [[ "${1:-}" == "--live-recovery" ]]; then
@@ -150,6 +151,8 @@ if [[ "${1:-}" == --worker-resume || "${1:-}" == --worker-stream ]]; then
       tests/integration/test_worker_resume.py
       tests/integration/test_asr_checkpoint.py
       tests/integration/test_asr_lost.py
+      tests/integration/test_asr_persistence.py
+      tests/integration/test_asr_reschedule.py
       tests/integration/test_analysis_pipeline.py::test_three_summary_tasks
       tests/integration/test_analysis_pipeline.py::test_unknown_analysis_stops_resend
     )
@@ -166,6 +169,9 @@ if not cases or any(case.find(tag) is not None for case in cases for tag in ("sk
     sys.exit("Worker 续接回归没有执行或存在未通过项，请核对测试报告")
 # 标记误删可能使整组用例被 -m 静默排除，pytest 仍可退出 0。
 expected = {
+    "test_asr_persistence": {"test_persist_asr[rate_limited]", "test_persist_asr[unknown_after_send]"},
+    "test_asr_lost": {"test_manual_retry_requires_text_evidence_on_same_task_and_ledger"},
+    "test_asr_reschedule": {"test_reschedule"},
     "test_worker_resume": {
         f"test_worker_resume[{cut}]" for cut in ("claimed", "before_settle", "before_publish")
     },
@@ -179,6 +185,7 @@ expected = {
 if sys.argv[2] == "--worker-stream":
     expected = {"test_worker_stream_pg": {
         "test_three_waves_complete_old_and_new",
+        "test_overload_preserves_progress_and_drains_after_input_stops",
         "test_process_exit_preserves_mixed_asr_costs",
         "test_drain_renews_business_lease_and_leaves_next_job",
     }}

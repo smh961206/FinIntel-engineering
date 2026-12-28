@@ -211,10 +211,11 @@ async def _verify_gap(
         (first,) = page["items"]
         assert page["next_cursor"] == str(left.id)
         assert first["audio_gap_after"] is True
-        if late:
-            assert first["reading_breaks"] is None
-        else:
-            assert first["reading_breaks"]["paragraph_ends"] == [7]
+        # ADR-316：旧版跨缺口断点不再投影。保留历史版本，仅按当前原文重建必选边界。
+        assert first["reading_breaks"]["paragraph_ends"] == [7]
+        assert first["reading_breaks"]["sentence_ends"] == [7]
+        assert first["reading_breaks"]["layout_version_id"] == str(prior.layout_version_id)
+        assert first["reading_breaks"]["source"] == ("deterministic" if late or forced else "model")
         (second,) = (await client.get(url, params={"cursor": page["next_cursor"]})).json()["items"]
         assert second["audio_gap_after"] is False
         assert second["reading_breaks"]["paragraph_ends"] == [len(right.text)]

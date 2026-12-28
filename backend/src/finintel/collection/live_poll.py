@@ -30,7 +30,7 @@ from finintel.auth.read_timeouts import (
 from finintel.collection.accounts import bump_creator
 from finintel.collection.bili_next import NextBili
 from finintel.collection.live_sessions import observe_session, reject_old_session
-from finintel.collection.monitor_limits import platform_cooldown
+from finintel.collection.monitor_limits import cooldown_until, platform_cooldown
 from finintel.collection.poll_history import poll_entry
 from finintel.collection.rooms import (
     Observation,
@@ -1031,20 +1031,37 @@ class LivePoll:
                 )
                 db.add(cursor)
             prior = cursor.cursor_data
-            if (
-                started
+            previous_limit = cooldown_until(cursor)
+            stale = (
+                started is not None
                 and prior.get("checked")
                 and datetime.fromisoformat(prior["checked"]) > started
+            )
+            if stale and reason != "LIMITED":
+                return None
+            errors = 0
+            wait = self.period
+            if reason in ("LIMITED", "ERROR"):
+                errors = 1 + (
+                    int(str(prior.get("errors", 0)))
+                    if prior.get("revision") == row.room_binding_revision
+                    else 0
+                )
+                wait = (
+                    max(self.period, delay)
+                    if delay is not None and delay > 0
+                    else backoff(errors, base=self.period)
+                )
+            if reason == "LIMITED" and (
+                stale or not valid or prior.get("reason") in ("VERIFY", "PAUSED", "BINDING", "AUTH")
             ):
-                # 旧轮次不能改写新观测。但多次限频按响应附带的最晚期限恢复。
-                if (
-                    reason == "LIMITED"
-                    and prior.get("reason") == "LIMITED"
-                    and cursor.next_poll_at
-                    and delay
-                    and delay > 0
-                ):
-                    cursor.next_poll_at = max(cursor.next_poll_at, poll_deadline(now, delay))
+                # 取流和状态请求可能交错返回。只延长平台限制，不覆盖新观测或解除验证。
+                deadline = poll_deadline(now, wait)
+                if previous_limit is None or deadline > previous_limit:
+                    if prior.get("reason") == "LIMITED":
+                        cursor.next_poll_at = deadline
+                    else:
+                        cursor.cursor_data = {**prior, "limited_until": deadline.isoformat()}
                 return None
             if result.status != "UNKNOWN":
                 if verified is None:
@@ -1111,33 +1128,17 @@ class LivePoll:
                 )
                 await bump_creator(db, row.creator_id)
             revision = row.room_binding_revision
-            session_data = (
-                await observe_session(
-                    db, owner, row, cursor, result, now, reservation=self.reservation
-                )
-                if valid
-                else {k: prior[k] for k in ("session_id",) if k in prior}
+            session_data = await observe_session(
+                db, owner, row, cursor, result, now, reservation=self.reservation
             )
-            errors = 0
-            wait = self.period
-            if reason in ("LIMITED", "ERROR"):
-                errors = 1 + (
-                    int(str(prior.get("errors", 0))) if prior.get("revision") == revision else 0
-                )
-                wait = (
-                    max(self.period, delay)
-                    if delay is not None and delay > 0
-                    else backoff(errors, base=self.period)
-                )
-                if reason == "ERROR" and transient_probe(self.platform, diagnostic):
-                    # 同场已被发现时优先修复状态观测，防止健康媒体流仅因轮询
-                    # 退避超过录制守卫的有效期而停止。空闲房间仍有更宽的退避。
-                    tracking = bool(session_data.get("session_id"))
-                    wait = transient_poll_wait(errors, self.period, tracking, diagnostic)
-                elif reason == "ERROR" and not delay:
-                    # 普通读取失败不永久停检。平台限频与授权复核的明确等待时间优先。
-                    wait = min(wait, 10 if session_data.get("session_id") else 300)
-            previous_limit = cursor.next_poll_at if prior.get("reason") == "LIMITED" else None
+            if reason == "ERROR" and transient_probe(self.platform, diagnostic):
+                # 同场已被发现时优先修复状态观测，防止健康媒体流仅因轮询
+                # 退避超过录制守卫的有效期而停止。空闲房间仍有更宽的退避。
+                tracking = bool(session_data.get("session_id"))
+                wait = transient_poll_wait(errors, self.period, tracking, diagnostic)
+            elif reason == "ERROR" and not delay:
+                # 普通读取失败不永久停检。平台限频与授权复核的明确等待时间优先。
+                wait = min(wait, 10 if session_data.get("session_id") else 300)
             cursor.next_poll_at = (
                 None if reason in ("PAUSED", "VERIFY", "BINDING") else poll_deadline(now, wait)
             )
@@ -1180,11 +1181,12 @@ class LivePoll:
                 "diagnostic": diagnostic,
                 "errors": errors,
             }
+            if reason != "LIMITED" and previous_limit and previous_limit > now:
+                cursor.cursor_data["limited_until"] = previous_limit.isoformat()
             # 关场时游标会解除关联。只接受这一轮刚刚关闭的本账号场次。
-            observed_id = session_data.get("session_id") if valid else None
+            observed_id = session_data.get("session_id")
             if (
-                valid
-                and not observed_id
+                not observed_id
                 and result.status == "OFFLINE"
                 and prior.get("session_id")
                 and prior.get("revision") == revision
