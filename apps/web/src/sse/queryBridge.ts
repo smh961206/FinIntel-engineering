@@ -190,9 +190,12 @@ export class QueryEventBridge {
       this.#queryClient.setQueriesData<unknown>({ queryKey: queryKeys.tasks }, (value: unknown) =>
         value === undefined ? value : patchTaskCache(value, event),
       );
-      this.#queryClient.setQueryData<Snapshot>(queryKeys.snapshot, (snapshot) =>
-        snapshot === undefined ? snapshot : patchSnapshot(snapshot, event),
-      );
+      // 局部事件不代表快照重查成功，尤其不能在失权后把旧费用重新显示出来。
+      if (this.#queryClient.getQueryState(queryKeys.snapshot)?.status !== "error") {
+        this.#queryClient.setQueryData<Snapshot>(queryKeys.snapshot, (snapshot) =>
+          snapshot === undefined ? snapshot : patchSnapshot(snapshot, event),
+        );
+      }
       this.#queryClient.setQueryData(queryKeys.task(event.payload.task_id), (task: unknown) => {
         if (
           typeof task !== "object" ||

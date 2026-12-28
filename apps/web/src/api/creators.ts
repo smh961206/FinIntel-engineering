@@ -164,18 +164,40 @@ export async function unlinkAccount(account: Account, csrf: string) {
   if (response.status !== 204) throw new Error("未收到解绑确认");
 }
 
+export type ReplacementPreview = ApiSchemas["ReplacementPreview"];
+
+export async function previewReplacement(
+  account: Account,
+  csrf: string,
+  key: string,
+  profile_url: string,
+  session_id: string,
+) {
+  const { data } = await api.POST("/creators/{creator_id}/accounts/{account_id}/replace/preview", {
+    params: {
+      path: { creator_id: account.creator_id, account_id: account.id },
+      header: { ...version(csrf, "account", account.revision), "Idempotency-Key": key },
+    },
+    body: { platform: account.platform, profile_url, session_id },
+  });
+  if (!data || data.session_id !== session_id || !data.uid || !data.run_id || !data.external_id)
+    throw new Error("未取得有效核验结果");
+  return data;
+}
+
 export async function replaceAccount(
   account: Account,
   csrf: string,
   key: string,
   profile_url: string,
+  confirm_stop?: ReplacementPreview,
 ) {
   const { data } = await api.POST("/creators/{creator_id}/accounts/{account_id}/replace", {
     params: {
       path: { creator_id: account.creator_id, account_id: account.id },
       header: { ...version(csrf, "account", account.revision), "Idempotency-Key": key },
     },
-    body: { platform: account.platform, profile_url },
+    body: { platform: account.platform, profile_url, ...(confirm_stop && { confirm_stop }) },
   });
   return required(data);
 }

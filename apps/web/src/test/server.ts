@@ -23,6 +23,7 @@ const credentialErrors: Record<string, string | null> = {
 
 export const handlers = [
   http.get("*/api/v1/external-services", () => HttpResponse.json(externalServicesFixture)),
+  http.get("*/api/v1/external-services/runtime-config", () => HttpResponse.json([])),
   http.get("*/api/v1/external-services/versions", () =>
     HttpResponse.json({ items: [externalServicesFixture.published] }),
   ),

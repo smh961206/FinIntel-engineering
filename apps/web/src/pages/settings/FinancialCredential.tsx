@@ -142,7 +142,10 @@ export function FinancialCredential({ service }: { service: ServiceCatalogEntry 
     queryFn: ({ signal }) => loadFinancialCredentials(signal),
     staleTime: 30000,
   });
-  const state = query.data?.find((item) => item.provider === service.provider);
+  const state =
+    query.isError || query.isPaused
+      ? undefined
+      : query.data?.find((item) => item.provider === service.provider);
   if (!state)
     return query.isPending ? (
       <span className="text-xs text-secondary">正在读取凭据状态</span>
@@ -155,7 +158,7 @@ export function FinancialCredential({ service }: { service: ServiceCatalogEntry 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span role="status" className="text-xs text-secondary">
-        {state.revision ? `已加密保存 V${state.revision}` : "未配置凭据"}
+        {state.revision ? `已加密保存 V${state.revision} · 生效待确认` : "未配置凭据"}
       </span>
       <Button size="compact" aria-label={service.name + " " + action} onClick={() => setOpen(true)}>
         <KeyRound aria-hidden />

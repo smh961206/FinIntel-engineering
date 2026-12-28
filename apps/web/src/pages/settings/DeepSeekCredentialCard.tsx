@@ -122,7 +122,7 @@ function CredentialEditor({ state, finish }: { state: SharedCredentialState; fin
 export function DeepSeekCredentialCard() {
   const [open, setOpen] = useState(false);
   const query = useQuery({ queryKey, queryFn: ({ signal }) => loadDeepSeekCredential(signal) });
-  const state = query.data;
+  const state = query.isError || query.isPaused ? undefined : query.data;
   const loaded =
     state?.credential_configured &&
     !!state.loaded_revision &&

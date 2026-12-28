@@ -764,6 +764,70 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AccountWrite'
+  /creators/{creator_id}/accounts/{account_id}/replace/preview:
+    post:
+      operationId: previewAccountReplacement
+      tags:
+      - creators
+      summary: 只读核验录制中换绑的身份、归属、账号版本和本场录制，核验失败不执行停录
+      parameters:
+      - name: creator_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: account_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: If-Match
+        in: header
+        required: true
+        schema: {type: string}
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReplacementPreview'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplacementCheck'
   /creators/{creator_id}/accounts/{account_id}/replace:
     post:
       operationId: replaceAccount
@@ -2038,6 +2102,39 @@ paths:
         '429': {$ref: '#/components/responses/HTTP429'}
         '503': {$ref: '#/components/responses/HTTP503'}
   /live-sessions/{session_id}/recording-stop:
+    get:
+      operationId: getRecordingStopState
+      tags: [live]
+      summary: 只读复核本场录制，未请求停录时返回 ACTIVE。
+      parameters:
+      - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: 仅 STOPPED 表示已完成停录
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [state]
+                properties:
+                  state: {type: string, enum: [ACTIVE, STOPPING, STOPPED, FAILED]}
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
     put:
       operationId: stopLiveRecording
       tags: [live]
@@ -9303,11 +9400,32 @@ components:
       - profile_url
       - live_enabled
       - publication_enabled
+    ReplacementCheck:
+      type: object
+      additionalProperties: false
+      required: [platform, profile_url, session_id]
+      properties:
+        platform: {type: string, enum: [bilibili, douyin]}
+        profile_url: {type: string, maxLength: 512}
+        session_id: {type: string, format: uuid}
+    ReplacementPreview:
+      type: object
+      additionalProperties: false
+      required: [session_id, run_id, external_id, uid, nickname]
+      properties:
+        session_id: {type: string, format: uuid}
+        run_id: {type: string, format: uuid}
+        external_id: {type: string, maxLength: 512}
+        uid: {type: string, pattern: '^[0-9]+$'}
+        nickname: {type: [string, 'null'], maxLength: 120}
     AccountReplacement:
       type: object
       additionalProperties: false
       required: [platform, profile_url]
       properties:
+        confirm_stop:
+          description: 用户明确同意仅停止预核验所示录制。服务端重新核对身份、版本、归属与运行，封存完成后再次核验再换绑。
+          $ref: '#/components/schemas/ReplacementPreview'
         platform: {type: string, enum: [bilibili, douyin]}
         profile_url: {type: string, maxLength: 512}
       oneOf:

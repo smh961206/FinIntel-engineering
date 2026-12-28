@@ -136,11 +136,27 @@ class CreatorPage(Page[CreatorView]):
     accounts: list[AccountView]
 
 
-class AccountReplacement(Input):
+class AccountProfile(Input):
     platform: Platform
     profile_url: str = Field(max_length=512)
 
 
-class AccountWrite(AccountReplacement):
+class ReplacementCheck(AccountProfile):
+    session_id: UUID
+
+
+class ReplacementPreview(Input):
+    session_id: UUID
+    run_id: UUID
+    external_id: str = Field(max_length=512)
+    uid: str = Field(pattern=r"^[0-9]+$")
+    nickname: str | None = Field(max_length=120)
+
+
+class AccountReplacement(AccountProfile):
+    confirm_stop: ReplacementPreview | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class AccountWrite(AccountProfile):
     live_enabled: bool = Field(strict=True)
     publication_enabled: bool = Field(strict=True)

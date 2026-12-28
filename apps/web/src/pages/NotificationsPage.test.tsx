@@ -618,6 +618,7 @@ it("同一任务的多笔预留逐笔定位，任务不可见时仍能按预留�
   );
   open();
   const links = await screen.findAllByRole("link", { name: "查看该笔预留" });
+  expect(screen.getAllByText(/请先核对该笔预留和供应商账单，确认前请勿重复提交/)).toHaveLength(3);
   expect(links.map((link) => link.getAttribute("href"))).toEqual(
     reservations.map((reservation) => "/settings/billing?reservation=" + reservation),
   );

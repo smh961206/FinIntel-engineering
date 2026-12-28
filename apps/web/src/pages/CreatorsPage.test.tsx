@@ -1191,7 +1191,7 @@ it.each(["STOPPED", "FAILED"])(
   },
 );
 
-it("双平台同时录制时停用博主须确认两个场次封存", async () => {
+it.each([false, true])("双平台停用逐场核验，只补未封存项（首次部分失败 %s）", async (partial) => {
   const user = userEvent.setup();
   const biliId = "12345678-0000-4000-8000-000000000001";
   const dyId = "12345678-0000-4000-8000-000000000002";
@@ -1218,8 +1218,13 @@ it("双平台同时录制时停用博主须确认两个场次封存", async () =
     ),
     http.put("*/api/v1/live-sessions/:id/recording-stop", ({ params }) => {
       stopped.push(String(params.id));
+      if (partial && params.id === dyId && stopped.filter((id) => id === dyId).length === 1)
+        return HttpResponse.error();
       return HttpResponse.json({ state: "STOPPED" });
     }),
+    http.get("*/api/v1/live-sessions/:id/recording-stop", () =>
+      HttpResponse.json({ state: "ACTIVE" }),
+    ),
     http.patch(profile, async ({ request }) => {
       expect(await request.json()).toEqual({ active: false });
       expect(new Set(stopped)).toEqual(new Set([biliId, dyId]));
@@ -1232,8 +1237,18 @@ it("双平台同时录制时停用博主须确认两个场次封存", async () =
   await user.click(await screen.findByRole("button", { name: "停用博主" }));
   expect(screen.getByRole("button", { name: "全部场次结束后停用" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "停止录制并停用" }));
+  if (partial) {
+    expect(await screen.findByText(/抖音 .*待确认/)).toBeVisible();
+    expect(screen.getByText(/B站 .*已封存/)).toBeVisible();
+    expect(item.active).toBe(true);
+    await user.click(screen.getByRole("button", { name: "核对封存结果" }));
+    await screen.findByText(/抖音 .*仍在录制/);
+    await user.click(screen.getByRole("button", { name: "停用博主" }));
+    await user.click(screen.getByRole("button", { name: "停止录制并停用" }));
+  }
   expect(await screen.findByRole("button", { name: "启用博主" })).toBeVisible();
-  expect(stopped).toHaveLength(2);
+  expect(stopped.filter((id) => id === biliId)).toHaveLength(1);
+  expect(stopped).toHaveLength(partial ? 3 : 2);
 });
 
 it.each([
@@ -1582,4 +1597,69 @@ it("解绑确认时新增未结费用，自动刷新并阻止重复删除", asyn
     ),
   );
   expect(writes).toBe(1);
+});
+
+it("在播换绑先预核验，核验失败和取消都不会停录，确认只提交对应场次", async () => {
+  const user = userEvent.setup();
+  const session_id = "12345678-0000-4000-8000-000000000003";
+  const row = { ...account, recording_session_id: session_id, active_session_id: session_id };
+  const path = profile + "/accounts/" + account.id + "/replace";
+  const preview = {
+    session_id,
+    run_id: "12345678-0000-4000-8000-000000000006",
+    external_id: "sec-other",
+    uid: "999",
+    nickname: "蓝天",
+  };
+  const calls: string[] = [];
+  server.use(
+    http.get("*/api/v1/health", () =>
+      HttpResponse.json({
+        ...healthFixture,
+        components: [{ name: "runtime", status: "mode:auth" }],
+      }),
+    ),
+    http.get("*/api/v1/credentials", () =>
+      HttpResponse.json({
+        ...credentialPageFixture,
+        items: credentialPageFixture.items.map((c) => ({ ...c, state: "valid", reusable: true })),
+      }),
+    ),
+    http.get(profile, () => HttpResponse.json(creator)),
+    http.get(profile + "/accounts", () => HttpResponse.json({ items: [row], next_cursor: null })),
+    http.put("*/api/v1/live-sessions/:id/recording-stop", () => {
+      calls.push("stop");
+      return HttpResponse.error();
+    }),
+    http.post(path + "/preview", async ({ request }) => {
+      expect(await request.json()).toMatchObject({ session_id });
+      calls.push("check");
+      return calls.length === 1 ? HttpResponse.error() : HttpResponse.json(preview);
+    }),
+    http.post(path, async ({ request }) => {
+      expect(await request.json()).toMatchObject({ confirm_stop: preview });
+      calls.push("commit");
+      return HttpResponse.json(account);
+    }),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  for (let i = 0; i < 2; i++) {
+    const edit = await screen.findByRole("button", { name: "更换抖音账号" });
+    await waitFor(() => expect(edit).toBeEnabled());
+    await user.click(edit);
+    fireEvent.change(await screen.findByRole("textbox", { name: /新抖音主页/ }), {
+      target: { value: "https://www.douyin.com/user/sec-other" },
+    });
+    const check = screen.getByRole("button", { name: "核验新账号" });
+    await user.click(check);
+    if (i === 0) {
+      await screen.findByText(/无法安全核验/);
+      await user.click(check);
+    }
+    await screen.findByText(/蓝天/);
+    expect(calls.every((c) => c === "check")).toBe(true);
+    await user.click(screen.getByRole("button", { name: i === 0 ? "取消" : "停录并换绑" }));
+  }
+  await waitFor(() => expect(calls).toEqual(["check", "check", "check", "commit"]));
 });

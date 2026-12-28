@@ -102,6 +102,10 @@ export function isPlatformAuth(task: Task) {
   );
 }
 
+export const billingCheckAdvice =
+  "有费用尚未结清，请先核对该笔预留和供应商账单，确认前请勿重复提交。";
+export const executionCheckAdvice = "请先核对原任务的执行、原调用和交付记录，确认前请勿重复提交。";
+
 interface Guidance {
   advice: string;
   destination?: "平台授权" | "外部服务" | "用量与费用" | "提示词工程" | "直播详情";
@@ -115,7 +119,7 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
     switch (taskDisplayState(task, error)) {
       case "BILLING_PENDING":
         return {
-          advice: "有费用尚未结清，请先核对调用记录。请勿重复提交。",
+          advice: billingCheckAdvice,
           destination: "用量与费用",
         };
       case "DELIVERED_PENDING":
@@ -129,7 +133,7 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
             "原响应未确认，费用已按上限估算。请核对本次交付，旧稿不能证明新版已发布。请勿重复提交。",
         };
       case "OTHER_PENDING":
-        return { advice: "请核对原调用和交付记录。请勿重复提交。" };
+        return { advice: executionCheckAdvice };
     }
     const bills = task.context?.bills;
     if (

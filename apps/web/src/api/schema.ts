@@ -230,6 +230,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/creators/{creator_id}/accounts/{account_id}/replace/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 只读核验录制中换绑的身份、归属、账号版本和本场录制，核验失败不执行停录 */
+        post: operations["previewAccountReplacement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/creators/{creator_id}/accounts/{account_id}/replace": {
         parameters: {
             query?: never;
@@ -676,7 +693,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** 只读复核本场录制，未请求停录时返回 ACTIVE。 */
+        get: operations["getRecordingStopState"];
         /** 停止本场录制，保留监控和已录媒体。重复请求返回当前收尾进度。 */
         put: operations["stopLiveRecording"];
         post?: never;
@@ -2977,7 +2995,25 @@ export interface components {
             /** @default true */
             publication_enabled: boolean;
         };
+        ReplacementCheck: {
+            /** @enum {string} */
+            platform: "bilibili" | "douyin";
+            profile_url: string;
+            /** Format: uuid */
+            session_id: string;
+        };
+        ReplacementPreview: {
+            /** Format: uuid */
+            session_id: string;
+            /** Format: uuid */
+            run_id: string;
+            external_id: string;
+            uid: string;
+            nickname: string | null;
+        };
         AccountReplacement: {
+            /** @description 用户明确同意仅停止预核验所示录制。服务端重新核对身份、版本、归属与运行，封存完成后再次核验再换绑。 */
+            confirm_stop?: components["schemas"]["ReplacementPreview"];
             /** @enum {string} */
             platform: "bilibili" | "douyin";
             profile_url: string;
@@ -6158,6 +6194,46 @@ export interface operations {
             503: components["responses"]["HTTP503"];
         };
     };
+    previewAccountReplacement: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                creator_id: string;
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplacementCheck"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplacementPreview"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
     replaceAccount: {
         parameters: {
             query?: never;
@@ -7221,6 +7297,39 @@ export interface operations {
             404: components["responses"]["HTTP404"];
             409: components["responses"]["HTTP409"];
             412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    getRecordingStopState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅 STOPPED 表示已完成停录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "ACTIVE" | "STOPPING" | "STOPPED" | "FAILED";
+                    };
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
             422: components["responses"]["HTTP422"];
             429: components["responses"]["HTTP429"];
             503: components["responses"]["HTTP503"];

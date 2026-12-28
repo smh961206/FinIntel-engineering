@@ -19,8 +19,8 @@ import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { liveSessionRows } from "../pages/useLiveSessions";
 import { liveSourceName, liveTitle } from "../pages/live/sessionTitle";
 import { platform } from "../pages/creatorConfig";
-import { taskTitle } from "../pages/taskPresentation";
-import { taskStateLabels } from "./taskStatus";
+import { taskTitle, taskCenterLabels } from "../pages/taskPresentation";
+import { taskDisplayState } from "../pages/taskGuidance";
 import { openedTabPath, tabIdentity, useLayoutStore } from "../stores/layoutStore";
 import {
   navigationLabelForPath,
@@ -475,7 +475,7 @@ export function CommandPalette({
               {taskItems.map((task) => (
                 <li key={task.id} className="fi-command-item">
                   <ResultButton
-                    description={`${taskStateLabels[task.state]} · #${task.id.slice(0, 8)} · ${formatBeijingTime(task.updated_at)}`}
+                    description={`${taskCenterLabels[taskDisplayState(task)]} · #${task.id.slice(0, 8)} · ${formatBeijingTime(task.updated_at)}`}
                     onClick={() => select(`/tasks/${task.id}`)}
                   >
                     {taskTitle(task.kind, task.stage)}

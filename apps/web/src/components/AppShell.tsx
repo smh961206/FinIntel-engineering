@@ -941,7 +941,11 @@ function StatusBar({
     queryFn: ({ signal }) => getSnapshot(signal),
     refetchInterval: 10_000,
   });
-  const snapshot = snapshotQuery.data;
+  const denied =
+    isProblemError(snapshotQuery.error) &&
+    (snapshotQuery.error.forbidden || snapshotQuery.error.unauthenticated);
+  const snapshot = denied ? undefined : snapshotQuery.data;
+  const stale = !!snapshot && (snapshotQuery.isError || snapshotQuery.isPaused);
   // 短时刷新失败仍保留已打开的身份交接，不能由状态栏替用户中止验证。
   const serviceReady = health?.status === "ok";
 
@@ -953,6 +957,11 @@ function StatusBar({
       <ServiceDetails service={healthState} health={healthState === "error" ? undefined : health} />
       <RealtimeStatus status={sse.status} lastEventAt={sse.lastEventAt} />
       <div className="@container hidden min-w-0 flex-1 items-center gap-4 sm:flex">
+        {stale && (
+          <span role="status" className="text-warning text-xs">
+            刷新异常 · 上次结果
+          </span>
+        )}
         <Link
           to="/tasks"
           title="打开任务中心"

@@ -1,3 +1,4 @@
+import { billingCheckAdvice } from "../taskGuidance";
 import { useEffect, useRef } from "react";
 import { DateRangePicker } from "../../components/ui/date-range-picker";
 import { SearchInput } from "../../components/ui/search-input";
@@ -421,6 +422,11 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                         >
                           {stateNames[item.state] ?? item.state}
                         </StatusBadge>
+                        {item.state === "unknown" && (
+                          <p className="mt-1 max-w-56 whitespace-normal text-xs text-warning">
+                            {billingCheckAdvice}
+                          </p>
+                        )}
                       </td>
                       <td className="px-3 py-3 text-right tabular-nums @max-2xl:px-0 @max-2xl:text-left">
                         <span className="text-muted @2xl:hidden">用量 </span>

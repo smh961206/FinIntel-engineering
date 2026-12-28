@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
 
+import { ProblemError } from "../api/client";
 import { App } from "../App";
 import { snapshotFixture, taskFixture } from "../test/fixtures";
 import { server } from "../test/server";
@@ -176,4 +177,61 @@ it("无开播不额外拉取 100 场，标签页恢复后补读监控并按需�
   await waitFor(() => expect(limits.filter((value) => value === "100")).toHaveLength(1));
   expect(monitorReads).toBe(2);
   expect(BrowserEventSource.instances).toHaveLength(1);
+});
+
+it("快照失败标明上次结果，失权撤下数据，单条事件不能恢复快照", async () => {
+  const mount = vi.spyOn(QueryClient.prototype, "mount");
+  try {
+    render(<App />);
+    await waitFor(() => expect(BrowserEventSource.instances).toHaveLength(1));
+    const key = ["snapshot"];
+    const client: unknown = mount.mock.contexts.find(
+      (item) => item instanceof QueryClient && item.getQueryData(key),
+    );
+    if (!(client instanceof QueryClient)) throw new Error("未取得初始快照");
+    const reject = async (error: Error) => {
+      await act(async () => {
+        await client
+          .query({
+            queryKey: key,
+            staleTime: 0,
+            retry: false,
+            queryFn: () => Promise.reject(error),
+          })
+          .catch(() => null);
+      });
+    };
+    await reject(new Error("连接超时"));
+    expect(await screen.findByText("刷新异常 · 上次结果")).toBeVisible();
+    await reject(
+      new ProblemError(
+        {
+          type: "about:blank",
+          title: "禁止访问",
+          status: 403,
+          code: "FORBIDDEN",
+          request_id: "fixture",
+          retryable: false,
+        },
+        null,
+      ),
+    );
+    const bar = screen.getByLabelText("全局状态栏");
+    await waitFor(() => expect(bar.textContent.match(/不可用/g)).toHaveLength(2));
+    const bridge = new QueryEventBridge(client);
+    bridge.apply({
+      ...recording,
+      topic: "task.updated",
+      payload: { task_id: id, state: "RUNNING", attempt_no: 1, progress: 0.5, reason: null },
+    });
+    bridge.dispose();
+    expect(client.getQueryState(key)?.status).toBe("error");
+    act(() => {
+      client.setQueryData(key, snapshotFixture);
+    });
+    await waitFor(() => expect(bar).not.toHaveTextContent("不可用"));
+    expect(bar).not.toHaveTextContent("上次结果");
+  } finally {
+    mount.mockRestore();
+  }
 });

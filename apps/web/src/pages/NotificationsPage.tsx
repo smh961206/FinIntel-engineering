@@ -1,3 +1,4 @@
+import { billingCheckAdvice, executionCheckAdvice } from "./taskGuidance";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import {
   queryOptions,
@@ -187,6 +188,13 @@ function Evidence({ item }: { item: Notice }) {
       <p className="text-sm leading-6 whitespace-pre-wrap wrap-anywhere text-secondary">
         {item.body}
       </p>
+      {!item.resolved_at &&
+        (item.target === "billing" ||
+          (item.target === "task" && item.reason === "PIPELINE_TASK_STALLED")) && (
+          <p className="text-xs text-warning">
+            {item.target === "billing" ? billingCheckAdvice : executionCheckAdvice}
+          </p>
+        )}
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs leading-5 tabular-nums text-muted">
         <span>首次 {formatBeijingTime(item.created_at)}</span>
         <span>最近 {formatBeijingTime(item.last_seen_at)}</span>

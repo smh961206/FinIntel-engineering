@@ -57,6 +57,7 @@ it("账单展示人工上限估算，待对账预留不显示入账金额，隐�
   expect(records.getByText("¥0.01 · 人工按上限核账（估算）")).toBeVisible();
   expect(records.getByText("预留上限 ¥0.025")).toBeVisible();
   expect(records.getByText("待对账")).toBeVisible();
+  expect(records.getByText(/请先核对该笔预留和供应商账单，确认前请勿重复提交/)).toBeVisible();
   expect(records.getAllByRole("link")).toHaveLength(2);
   expect(records.getAllByRole("link", { name: /定位调用/ })).toHaveLength(1);
   expect(records.getByText("未关联任务")).toBeVisible();

@@ -12,9 +12,17 @@ from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked
 from finintel.auth.profile_links import profile_id as profile_id
 from finintel.auth.profile_links import profile_target
-from finintel.collection.binding import Bind, Refresh, Replacement, StaleBinding
+from finintel.collection.binding import (
+    Bind,
+    PreviewBinding,
+    Refresh,
+    Replacement,
+    StaleBinding,
+    public_nickname,
+)
 from finintel.collection.creator_events import bump_creator as bump_creator
 from finintel.collection.creator_events import notify_creator as notify_creator
+from finintel.collection.creator_models import ReplacementPreview
 from finintel.collection.live_control import release_monitor
 from finintel.collection.rooms import (
     Observation,
@@ -23,7 +31,14 @@ from finintel.collection.rooms import (
     douyin_reflow,
     douyin_status,
 )
-from finintel.db.models import AuditLog, Creator, MonitorCursor, PlatformAccount
+from finintel.db.models import (
+    AuditLog,
+    Creator,
+    LiveSession,
+    MonitorCursor,
+    PlatformAccount,
+    RecordingRun,
+)
 from finintel.db.session import Database
 
 
@@ -90,8 +105,61 @@ async def replacement_source(
         raise StaleBinding("账号版本冲突")
     if row.external_uid == external:
         raise ValueError("新主页与原账号相同")
+    if target.confirmation:
+        sessions = (
+            await db.scalars(
+                select(LiveSession.id).where(
+                    LiveSession.account_id == row.id,
+                    LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")),
+                )
+            )
+        ).all()
+        if list(sessions) != [target.confirmation.session_id]:
+            raise StaleBinding("场次已变化")
     await release_monitor(db, creator_id, row.id, preview=not lock)
     return row
+
+
+async def check_target(
+    db: AsyncSession, cmd: PreviewBinding, external: str, uid: str, *, lock: bool = False
+) -> UUID:
+    # 走预检时不能调用 release_monitor，连已有下播安排也不能取消。
+    creator = await db.get(Creator, cmd.creator_id, with_for_update=lock)
+    old = await db.get(PlatformAccount, cmd.account_id, with_for_update=lock)
+    live = await db.get(LiveSession, cmd.body.session_id, with_for_update=lock)
+    if (
+        not creator
+        or creator.archived_at
+        or not creator.active
+        or not old
+        or old.archived_at
+        or old.creator_id != cmd.creator_id
+        or old.platform != cmd.body.platform
+        or old.room_binding_revision != cmd.revision
+        or not live
+        or live.account_id != old.id
+        or live.creator_id != creator.id
+        or live.state != "ACTIVE"
+        or live.ended_at
+        or live.platform_state != "LIVE"
+    ):
+        raise StaleBinding("原账号或场次状态已变化")
+    conflict = await db.scalar(
+        select(PlatformAccount.id).where(
+            PlatformAccount.archived_at.is_(None),
+            PlatformAccount.platform == old.platform,
+            (PlatformAccount.external_uid == external) | (PlatformAccount.platform_user_id == uid),
+        )
+    )
+    if conflict:
+        raise ValueError("新身份已绑定")
+    query = select(RecordingRun).where(
+        RecordingRun.session_id == live.id, RecordingRun.ended_at.is_(None)
+    )
+    run = await db.scalar(query.with_for_update() if lock else query)
+    if not run or run.process_info.get("manual_stop") or run.state == "STOPPING":
+        raise StaleBinding("本场已发生变化")
+    return run.id
 
 
 class AccountStore:
@@ -110,6 +178,41 @@ class AccountStore:
             db.add(AuditLog(actor="local", operation="creator.created", object_id=creator.id))
             await notify_creator(db, creator.id)
             return creator.id
+
+    async def _identity(
+        self, platform: Platform, url: str, external: str | None
+    ) -> tuple[str, ProfileIdentity]:
+        lease = await self._sessions.acquire(platform)
+        if external is None:
+            adapter = self._adapter
+            if not isinstance(adapter, ShareResolver):
+                raise ValueError("当前适配器不支持分享短链")
+            target = await self._sessions.request(
+                platform, lease, lambda _: adapter.resolve_profile(platform, url)
+            )
+            external = profile_id(platform, target)
+        identity = await self._sessions.request(
+            platform, lease, lambda state: self._adapter.profile_identity(platform, external, state)
+        )
+        uid = identity.uid
+        if not decimal_id(uid) or (platform == "bilibili" and uid != external):
+            raise ValueError("无法确认平台账号身份")
+        return external, identity
+
+    async def preview(self, cmd: PreviewBinding) -> ReplacementPreview:
+        body = cmd.body
+        external, identity = await self._identity(
+            body.platform, body.profile_url, profile_target(body.platform, body.profile_url)
+        )
+        async with self._db.session() as db:
+            run = await check_target(db, cmd, external, identity.uid)
+        return ReplacementPreview(
+            session_id=body.session_id,
+            run_id=run,
+            external_id=external,
+            uid=identity.uid,
+            nickname=public_nickname(identity.profile.get("nickname")),
+        )
 
     async def attach(
         self,
@@ -131,21 +234,8 @@ class AccountStore:
                 await replacement_source(
                     db, creator_id, platform, external, replacement, lock=False
                 )
-        lease = await self._sessions.acquire(platform)
-        if external is None:
-            adapter = self._adapter
-            if not isinstance(adapter, ShareResolver):
-                raise ValueError("当前适配器不支持分享短链")
-            target = await self._sessions.request(
-                platform, lease, lambda _: adapter.resolve_profile(platform, url)
-            )
-            external = profile_id(platform, target)
-        identity = await self._sessions.request(
-            platform, lease, lambda state: self._adapter.profile_identity(platform, external, state)
-        )
+        external, identity = await self._identity(platform, url, external)
         uid = identity.uid
-        if not decimal_id(uid) or (platform == "bilibili" and uid != external):
-            raise ValueError("无法确认平台账号身份")
         async with self._db.session() as db, db.begin():
             creator = await db.get(Creator, creator_id, with_for_update=True)
             if not creator or not creator.active or creator.archived_at:
@@ -156,6 +246,19 @@ class AccountStore:
                 )
                 if platform == "douyin" and old.platform_user_id == uid:
                     raise ValueError("新主页与原账号相同")
+                if confirmed := replacement.confirmation:
+                    # release_monitor 的写入仍在本事务中，核验失败会一起回滚。
+                    run = await db.get(RecordingRun, confirmed.run_id)
+                    if (
+                        external != confirmed.external_id
+                        or uid != confirmed.uid
+                        or not run
+                        or run.session_id != confirmed.session_id
+                        or run.state != "STOPPED"
+                        or not run.ended_at
+                        or not run.process_info.get("manual_stop")
+                    ):
+                        raise StaleBinding("预核验身份或封存结果不一致")
                 await archive_account(db, old)
                 await db.flush()
                 live = publications = False

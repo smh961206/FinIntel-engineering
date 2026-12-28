@@ -2125,11 +2125,26 @@ async def verify_binding(client: httpx.AsyncClient, csrf: str, profiles: Profile
         )
     assert (await client.get(url)).json()["items"][0]["recording_session_id"] == str(sid)
     stop = f"live-sessions/{sid}/recording-stop"
+    assert (await client.get(stop)).json() == {"state": "ACTIVE"}
+    check = replace + "/preview"
+    assert (
+        await client.post(check, headers=headers, json={**invalid, "session_id": sid})
+    ).status_code == 409
+    preview = await client.post(check, headers=headers, json={**new, "session_id": sid})
+    assert preview.status_code == 200, preview.text
+    proof = preview.json()
+    assert proof["session_id"] == sid
+    assert proof["external_id"] == "sec-replace"
+    stale = {**new, "confirm_stop": {**proof, "uid": "99999999999"}}
+    assert (await client.post(replace, headers=headers, json=stale)).status_code == 412
+    assert (await client.get(stop)).json() == {"state": "ACTIVE"}
+    assert (await client.get(url)).json()["items"][0]["id"] == row["id"]
     assert (await client.put(stop)).status_code == 422
     assert (await client.put(stop, headers={"X-CSRF-Token": "wrong"})).status_code == 403
     for _ in range(2):
         stopped = await client.put(stop, headers=headers)
         assert stopped.json() == {"state": "STOPPING"}
+        assert (await client.get(stop)).json() == {"state": "STOPPING"}
     assert (await client.post(replace, headers=headers, json=new)).status_code == 409
     assert (await client.delete(target, headers=headers)).status_code == 409
     parent = "creators/" + row["creator_id"]
@@ -2167,6 +2182,81 @@ async def verify_binding(client: httpx.AsyncClient, csrf: str, profiles: Profile
     rebound = await client.post(url, headers=headers, json=body)
     assert rebound.status_code == 200
     assert rebound.json()["id"] != row["id"]
+
+    # 全新账号和场次。旧的运行确认不能用于新场次，封存期间只读轮询。
+    async def confirm_session(concurrent_edit: bool) -> None:
+        original = (await client.get(url)).json()["items"][0]
+        endpoint = url + "/" + original["id"] + "/replace"
+        headers["Idempotency-Key"] = f"checked-replace-{concurrent_edit}"
+        headers["If-Match"] = f'"account-revision-{original["revision"]}"'
+        with connect("app") as db:
+            inserted_session = db.execute(
+                """WITH c AS (INSERT INTO finintel.contents(creator_id,kind,title,state)
+                VALUES (%s,'live','预核验','ACTIVE') RETURNING id,creator_id)
+                INSERT INTO finintel.live_sessions(content_id,creator_id,account_id,room_id,
+                    platform_state,state,detected_at,clock_origin_at)
+                SELECT id,creator_id,%s,'222','LIVE','ACTIVE',now(),now() FROM c RETURNING id""",
+                (original["creator_id"], original["id"]),
+            ).fetchone()
+            assert inserted_session
+            current_sid = str(inserted_session[0])
+            db.execute(
+                """INSERT INTO finintel.recording_runs(session_id,run_no,fence,state,started_at)
+                VALUES (%s,1,1,'RECORDING',now())""",
+                (current_sid,),
+            )
+        checked = await client.post(
+            endpoint + "/preview", headers=headers, json={**new, "session_id": current_sid}
+        )
+        assert checked.status_code == 200
+        confirmation = {**new, "confirm_stop": checked.json()}
+        assert (
+            await client.post(endpoint, headers=headers, json={**new, "confirm_stop": proof})
+        ).status_code == 409
+        status_url = f"live-sessions/{current_sid}/recording-stop"
+        assert (await client.get(status_url)).json() == {"state": "ACTIVE"}
+        pending = asyncio.create_task(client.post(endpoint, headers=headers, json=confirmation))
+        for _ in range(80):
+            await asyncio.sleep(0.05)
+            if (await client.get(status_url)).json() == {"state": "STOPPING"}:
+                break
+            if pending.done():
+                raise AssertionError(pending.result().status_code)
+        assert (await client.get(status_url)).json() == {"state": "STOPPING"}
+        assert (await client.get(url)).json()["items"][0]["id"] == original["id"]
+        with connect("app") as db:
+            db.execute(
+                "UPDATE finintel.recording_runs SET state='STOPPED',ended_at=now() "
+                "WHERE session_id=%s",
+                (current_sid,),
+            )
+            if concurrent_edit:
+                db.execute(
+                    "UPDATE finintel.platform_accounts "
+                    "SET room_binding_revision=room_binding_revision+1 WHERE id=%s",
+                    (original["id"],),
+                )
+        result = await pending
+        if concurrent_edit:
+            assert result.status_code == 409
+            assert "本场已停录，换绑失败" in result.json()["detail"]
+            assert (await client.get(status_url)).json() == {"state": "STOPPED"}
+            assert (await client.get(url)).json()["items"][0]["id"] == original["id"]
+            with connect("app") as db:
+                db.execute(
+                    "UPDATE finintel.live_sessions SET state='CLOSED',ended_at=now() WHERE id=%s",
+                    (current_sid,),
+                )
+            return
+        assert result.status_code == 200, result.text
+        assert result.json()["external_id"] == "sec-replace"
+        assert not result.json()["live_enabled"]
+        assert (
+            await client.post(endpoint, headers=headers, json=confirmation)
+        ).json() == result.json()
+
+    await confirm_session(True)
+    await confirm_session(False)
 
 
 class InterruptedProfiles(Profiles):

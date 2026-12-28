@@ -8,7 +8,12 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.collection.creator_models import AccountView, AccountWrite
+from finintel.collection.creator_models import (
+    AccountView,
+    AccountWrite,
+    ReplacementCheck,
+    ReplacementPreview,
+)
 from finintel.collection.rooms import Live
 from finintel.db.models import ApiIdempotency, PlatformAccount
 from finintel.db.session import Database
@@ -55,7 +60,17 @@ class BindingCommand(BaseModel):
         )
 
 
+class PreviewBinding(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    action: Literal["preview_binding"] = "preview_binding"
+    creator_id: UUID
+    account_id: UUID
+    revision: int
+    body: ReplacementCheck
+
+
 class Replacement(BaseModel):
+    confirmation: ReplacementPreview | None = Field(default=None, exclude_if=lambda v: v is None)
     model_config = ConfigDict(extra="forbid", frozen=True)
     account_id: UUID
     revision: int = Field(ge=0, le=2**63 - 1)

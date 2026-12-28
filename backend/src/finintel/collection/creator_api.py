@@ -1,5 +1,6 @@
 """博主档案与本地监控配置。此处不访问平台、不投递回溯任务。"""
 
+import asyncio
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -19,11 +20,12 @@ from finintel.collection.accounts import (
     bump_creator,
     can_edit_room,
     change_live,
+    check_target,
     notify_creator,
     set_account_live,
 )
 from finintel.collection.after_live import configure, tracked
-from finintel.collection.binding import Bind, Refresh, Replacement
+from finintel.collection.binding import Bind, PreviewBinding, Refresh, Replacement
 from finintel.collection.creator_models import (
     AccountDetail,
     AccountPatch,
@@ -39,6 +41,8 @@ from finintel.collection.creator_models import (
     LivePlatformWrite,
     Page,
     RecordingStop,
+    ReplacementCheck,
+    ReplacementPreview,
 )
 from finintel.collection.creator_query import (
     AFTER_LIVE_EVENTS,
@@ -48,7 +52,7 @@ from finintel.collection.creator_query import (
 )
 from finintel.collection.delete_checks import delete_blocker, require_deletable
 from finintel.collection.live_control import release_monitor, request_stop
-from finintel.db.models import ApiIdempotency, AuditLog, Creator, PlatformAccount
+from finintel.db.models import ApiIdempotency, AuditLog, Creator, PlatformAccount, RecordingRun
 from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.runtime.api import Dependency
@@ -206,6 +210,26 @@ def build_creator_router(
 ) -> APIRouter:
     router = APIRouter(tags=["creators"], dependencies=[Depends(require_session)])
     writes = [Depends(require_csrf)]
+
+    @router.get("/live-sessions/{session_id}/recording-stop", operation_id="getRecordingStopState")
+    async def read_recording_stop(session_id: UUID, response: Response) -> dict[str, str]:
+        response.headers["Cache-Control"] = "no-store"
+        async with database.session() as db:
+            row = await db.scalar(
+                select(RecordingRun)
+                .where(RecordingRun.session_id == session_id)
+                .order_by(RecordingRun.run_no.desc())
+                .limit(1)
+            )
+            if not row:
+                raise HTTPException(404, "本场没有录制运行")
+            if row.ended_at:
+                return {"state": "STOPPED" if row.state == "STOPPED" else "FAILED"}
+            return {
+                "state": "STOPPING"
+                if row.process_info.get("manual_stop") or row.state == "STOPPING"
+                else "ACTIVE"
+            }
 
     @router.put(
         "/live-sessions/{session_id}/recording-stop",
@@ -572,6 +596,78 @@ def build_creator_router(
             await bump_creator(db, creator.id)
         return Response(status_code=204)
 
+    async def verify_preview(cmd: PreviewBinding) -> ReplacementPreview:
+        try:
+            profile_target(cmd.body.platform, cmd.body.profile_url)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        async with database.session() as db:
+            original = await db.get(PlatformAccount, cmd.account_id)
+            if (
+                not original
+                or original.archived_at
+                or original.creator_id != cmd.creator_id
+                or original.platform != cmd.body.platform
+                or original.room_binding_revision != cmd.revision
+            ):
+                raise HTTPException(412, "账号已变化，请重新核对")
+        if socket is not None:
+            try:
+                reply = await call_collector(socket, cmd)
+            except TimeoutError:
+                pass
+            else:
+                if (
+                    reply.status == 200
+                    and reply.preview
+                    and reply.preview.session_id == cmd.body.session_id
+                ):
+                    return reply.preview
+        raise HTTPException(
+            409, "无法安全核验新身份、归属或本场录制，未请求停录。请在下播后再操作。"
+        )
+
+    @router.post(
+        "/creators/{creator_id}/accounts/{account_id}/replace/preview",
+        dependencies=writes,
+        operation_id="previewAccountReplacement",
+    )
+    async def preview_replacement(
+        creator_id: UUID, account_id: UUID, body: ReplacementCheck, key: Key, if_match: Match = None
+    ) -> ReplacementPreview:
+        return await verify_preview(
+            PreviewBinding(
+                creator_id=creator_id,
+                account_id=account_id,
+                revision=account_version(if_match),
+                body=body,
+            )
+        )
+
+    async def confirmed_stop(cmd: PreviewBinding, expected: ReplacementPreview) -> None:
+        if await verify_preview(cmd) != expected:
+            raise HTTPException(412, "核验结果已变化，未请求停录，请重新核对")
+        try:
+            async with database.session() as db, db.begin():
+                run_id = await check_target(db, cmd, expected.external_id, expected.uid, lock=True)
+                if run_id != expected.run_id:
+                    raise HTTPException(412, "录制运行已变化，未请求停录")
+                await request_stop(db, cmd.body.session_id)
+        except (ValueError, LookupError) as exc:
+            raise HTTPException(409, "账号、场次或归属变化，未请求停录") from exc
+        # 仅发一次请求。各轮只读确认同一运行，等待期间不占连接。
+        for _ in range(40):
+            await asyncio.sleep(1.5)
+            async with database.session() as db:
+                run = await db.get(RecordingRun, expected.run_id)
+                if not run:
+                    break
+                if run.ended_at:
+                    if run.state == "STOPPED" and run.process_info.get("manual_stop"):
+                        return
+                    break
+        raise HTTPException(409, "封存尚未确认，未提交换绑。请核对本场录制，不要重复停录。")
+
     @router.post(
         "/creators/{creator_id}/accounts/{account_id}/replace",
         dependencies=writes,
@@ -585,24 +681,64 @@ def build_creator_router(
         if_match: Match = None,
     ) -> AccountView:
         revision = account_version(if_match)
-        return await execute(
-            Bind(
+        cmd = Bind(
+            creator_id=creator_id,
+            body=AccountWrite(
+                platform=body.platform,
+                profile_url=body.profile_url,
+                live_enabled=False,
+                publication_enabled=False,
+            ),
+            replacement=Replacement(
+                account_id=account_id, revision=revision, confirmation=body.confirm_stop
+            ),
+            key=digest(b"replace:" + key.encode()),
+            checksum=digest(
+                creator_id.bytes
+                + account_id.bytes
+                + revision.to_bytes(8, "big")
+                + body.model_dump_json().encode()
+            ),
+        )
+        if not body.confirm_stop:
+            return await execute(cmd)
+        try:
+            receipt = await cmd.replay(database)
+        except ValueError as exc:
+            raise HTTPException(409, "操作凭据与原请求不一致，请核对账号") from exc
+        if receipt:
+            return receipt
+        await confirmed_stop(
+            PreviewBinding(
                 creator_id=creator_id,
-                body=AccountWrite(
+                account_id=account_id,
+                revision=revision,
+                body=ReplacementCheck(
                     platform=body.platform,
                     profile_url=body.profile_url,
-                    live_enabled=False,
-                    publication_enabled=False,
+                    session_id=body.confirm_stop.session_id,
                 ),
-                replacement=Replacement(account_id=account_id, revision=revision),
-                key=digest(b"replace:" + key.encode()),
-                checksum=digest(
-                    creator_id.bytes
-                    + account_id.bytes
-                    + revision.to_bytes(8, "big")
-                    + body.model_dump_json().encode()
-                ),
-            )
+            ),
+            body.confirm_stop,
         )
+        try:
+            return await execute(cmd)
+        except (HTTPException, TimeoutError) as exc:
+            # 身份提交后，房间刷新或通道可能失败。以同一请求已落库的回执为准。
+            try:
+                saved = await cmd.replay(database)
+            except ValueError as conflict:
+                raise HTTPException(
+                    409, "本场已停录，换绑回执冲突。请刷新核对，不要重复提交。"
+                ) from conflict
+            if saved:
+                return saved
+            if isinstance(exc, HTTPException) and exc.status_code in (404, 409, 412):
+                raise HTTPException(
+                    409, "本场已停录，换绑失败，原绑定保留。请刷新核对后再操作。"
+                ) from exc
+            raise HTTPException(
+                503, "本场已停录，换绑结果待确认。请刷新核对，不要重复提交。"
+            ) from exc
 
     return router

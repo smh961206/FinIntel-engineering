@@ -32,8 +32,8 @@ from finintel.auth.platform_sessions import (
 from finintel.auth.scan_failure import ScanFailure
 from finintel.auth.scan_sessions import ScanSessions
 from finintel.collection.accounts import AccountStore
-from finintel.collection.binding import Bind, Refresh, StaleBinding
-from finintel.collection.creator_models import AccountView
+from finintel.collection.binding import Bind, PreviewBinding, Refresh, StaleBinding
+from finintel.collection.creator_models import AccountView, ReplacementPreview
 from finintel.db.models import ApiIdempotency, PlatformCredential
 from finintel.db.session import Database
 from finintel.heartbeat import publish_activity
@@ -118,10 +118,11 @@ class Avatar(DTO):
     account_id: UUID
 
 
-REQUEST = TypeAdapter(Command | Bind | Refresh | Avatar)
+REQUEST = TypeAdapter(Command | Bind | Refresh | Avatar | PreviewBinding)
 
 
 class Reply(DTO):
+    preview: ReplacementPreview | None = Field(default=None, exclude_if=lambda v: v is None)
     valid_until: datetime | None = Field(default=None, exclude_if=lambda v: v is None)
     status: Literal[200, 403, 404, 409, 410, 412, 503]
     frame: HandoffFrame | None = Field(
@@ -249,7 +250,11 @@ class CollectorAuth:
             return Reply(status=503)
         return Reply(status=200, account=receipt)
 
-    async def dispatch(self, cmd: Command | Bind | Refresh | Avatar) -> Reply:
+    async def dispatch(self, cmd: Command | Bind | Refresh | Avatar | PreviewBinding) -> Reply:
+        if isinstance(cmd, PreviewBinding):
+            if not self.accounts:
+                return Reply(status=503)
+            return Reply(status=200, preview=await self.accounts.preview(cmd))
         if isinstance(cmd, Avatar):
             if not self.avatars:
                 return Reply(status=503)
@@ -378,7 +383,7 @@ class CollectorAuth:
             ),
         )
 
-    async def confirmed(self, cmd: Command | Bind | Refresh | Avatar) -> Reply:
+    async def confirmed(self, cmd: Command | Bind | Refresh | Avatar | PreviewBinding) -> Reply:
         if not isinstance(cmd, Command) or not cmd.receipt_key:
             return await self.dispatch(cmd)
         if cmd.action not in ("start", "cancel", "revoke", "recheck") or not cmd.checksum:
@@ -526,8 +531,8 @@ class CollectorAuth:
             os.close(directory)
 
 
-def command_timeout(cmd: Command | Bind | Refresh | Avatar) -> int:
-    if isinstance(cmd, (Bind, Refresh, Avatar)):
+def command_timeout(cmd: Command | Bind | Refresh | Avatar | PreviewBinding) -> int:
+    if isinstance(cmd, (Bind, Refresh, Avatar, PreviewBinding)):
         return 150
     if cmd.action in ("start", "recheck"):
         # 允许一次完整身份复核（含已有重试）及本地状态和幂等回执提交。
@@ -538,7 +543,9 @@ def command_timeout(cmd: Command | Bind | Refresh | Avatar) -> int:
     return 25
 
 
-async def call_collector(path: Path, cmd: Command | Bind | Refresh | Avatar) -> Reply:
+async def call_collector(
+    path: Path, cmd: Command | Bind | Refresh | Avatar | PreviewBinding
+) -> Reply:
     try:
         async with asyncio.timeout(command_timeout(cmd) + 3):
             reader, writer = await asyncio.open_unix_connection(path, limit=MAX_REPLY)

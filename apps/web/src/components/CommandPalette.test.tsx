@@ -260,3 +260,28 @@ it.each([false, true])("任务续页重试不重复请求，焦点是否已离�
   expect(requests).toBe(2);
   expect(leave ? search : added).toHaveFocus();
 });
+
+it("全局搜索与任务中心共用已恢复、费用待核及交付待核语义", async () => {
+  const user = userEvent.setup();
+  const items = ["RECOVERED", "BILLING", "DELIVERY"].map((state, i) => ({
+    ...taskFixture,
+    id: taskFixture.id.slice(0, -1) + String(i),
+    state: "FAILED",
+    context: {
+      historical_state: i === 0 ? state : "RECONCILING",
+      reconciliation_kind: i === 0 ? null : state,
+    },
+  }));
+  server.use(
+    http.get("*/api/v1/tasks", () =>
+      HttpResponse.json({ items, next_cursor: null, total_count: items.length }),
+    ),
+  );
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "搜索或跳转" }));
+  await user.type(screen.getByLabelText("全局搜索关键词"), "历史");
+  const dialog = within(screen.getByRole("dialog", { name: "全局搜索" }));
+  for (const label of ["已恢复", "费用待核", "交付待核"])
+    expect(await dialog.findByText(new RegExp(label + " · #"))).toBeVisible();
+  expect(dialog.queryByText(/^失败 · #/)).toBeNull();
+});

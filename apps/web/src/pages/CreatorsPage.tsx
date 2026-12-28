@@ -4,7 +4,7 @@ import { isProblemError } from "../api/client";
 import { DetailSkeleton } from "../components/Loading";
 import { InlineLoading, RefreshLine } from "../components/ui/skeleton";
 import { DetailNotFound } from "../components/DetailNotFound";
-import { stopRecording } from "../api/recordingStop";
+import { recordingStopState, RecordingStopError, stopRecording } from "../api/recordingStop";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RadioTower, Pencil, Power, Layers3 } from "lucide-react";
 import { SectionHeading } from "../components/SectionHeading";
@@ -56,6 +56,27 @@ const binding = {
   CONFLICT: "归属冲突",
 };
 
+type StopResult = {
+  session: string;
+  name: string;
+  state: "已封存" | "待确认" | "封存失败" | "仍在录制";
+};
+
+function confirmationScope(creator: Creator, accounts: Account[]) {
+  return JSON.stringify([
+    creator.revision,
+    accounts
+      .map((a) => [
+        a.id,
+        a.revision,
+        a.active_session_id,
+        a.recording_session_id,
+        a.closing_session_id,
+      ])
+      .sort(),
+  ]);
+}
+
 function Profile({ id }: { id: string }) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
@@ -89,7 +110,13 @@ function Profile({ id }: { id: string }) {
     account: Account;
     session: string | null | undefined;
   } | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const [confirmation, setConfirmation] = useState("");
+  const [results, setResults] = useState<StopResult[]>([]);
+  const [checking, setChecking] = useState(false);
+  const setConfirming = (open: boolean) =>
+    setConfirmation(
+      open && detail.data ? confirmationScope(detail.data.creator, detail.data.accounts) : "",
+    );
   const [draft, setDraft] = useState<{ base: Creator; name: string } | null>(null);
   const change = useMutation({
     mutationFn: (save: () => Promise<Creator | Account>) => save(),
@@ -136,7 +163,73 @@ function Profile({ id }: { id: string }) {
   const closing = !!switchTarget?.account.closing_session_id;
   const canManage = connected && creator.active;
   const name = draft?.name ?? creator.name;
-  const locked = change.isPending || detail.isError;
+  const scopeChanged = !!confirmation && confirmation !== confirmationScope(creator, accounts);
+  const unresolved = results.some((r) => r.state === "待确认" || r.state === "封存失败");
+  const verifyStops = async () => {
+    setChecking(true);
+    try {
+      const next = await Promise.all(
+        results.map(async (r): Promise<StopResult> => {
+          if (r.state === "已封存") return r;
+          const state = await recordingStopState(r.session).catch(() => undefined);
+          return {
+            ...r,
+            state:
+              state === "STOPPED"
+                ? "已封存"
+                : state === "ACTIVE"
+                  ? "仍在录制"
+                  : state === "FAILED"
+                    ? "封存失败"
+                    : "待确认",
+          };
+        }),
+      );
+      setResults(next);
+      await detail.refetch();
+    } finally {
+      setChecking(false);
+    }
+  };
+  const deactivate = async () => {
+    if (creator.active && recording) {
+      const current = await creatorDetail(id, AbortSignal.timeout(10000));
+      if (confirmationScope(current.creator, current.accounts) !== confirmation) {
+        void detail.refetch();
+        throw new RecordingStopError("账号或录制范围已变化，未提交停录。请重新核对。");
+      }
+      const receipts = await Promise.all(
+        accounts.flatMap((a) => {
+          const session = a.recording_session_id;
+          if (!session) return [];
+          const previous = results.find((r) => r.session === session);
+          if (previous && previous.state !== "仍在录制") return [Promise.resolve(previous)];
+          const name = platform[a.platform] + " · #" + session.slice(0, 8);
+          return [
+            stopRecording(session, csrfToken).then<StopResult, StopResult>(
+              () => ({ session, name, state: "已封存" }),
+              (error: unknown) => ({
+                session,
+                name,
+                state: error instanceof RecordingStopError && error.failed ? "封存失败" : "待确认",
+              }),
+            ),
+          ];
+        }),
+      );
+      setResults([
+        ...results.filter((r) => r.state === "已封存" && !recordings.includes(r.session)),
+        ...receipts,
+      ]);
+      void client.invalidateQueries({ queryKey: ["live"] });
+      if (receipts.some((r) => r.state !== "已封存")) {
+        void detail.refetch();
+        throw new RecordingStopError("博主未停用。请先核对各平台封存结果，不要重复停录。");
+      }
+    }
+    return editCreator(creator, csrfToken, { active: !creator.active });
+  };
+  const locked = change.isPending || detail.isError || checking;
   const disabled = locked || !!draft;
   const reloadingName = !!draft && detail.isFetching && (change.isError || detail.isError);
   const refreshName = async () => {
@@ -237,7 +330,7 @@ function Profile({ id }: { id: string }) {
         status={<StateBadge active={creator.active} />}
         actions={
           <>
-            <Dialog open={confirming} onOpenChange={setConfirming}>
+            <Dialog open={!!confirmation} onOpenChange={setConfirming}>
               <DialogTrigger asChild>
                 <Button
                   className="@max-[32rem]:h-8 @max-[32rem]:gap-1 @max-[32rem]:px-2 @max-[32rem]:text-xs"
@@ -266,6 +359,21 @@ function Profile({ id }: { id: string }) {
                       ? "停用后会保留账号、监控设置和历史记录，可随时重新启用。"
                       : "启用后可继续绑定和管理平台账号。"}
                   </DialogDescription>
+                  {creator.active && sessionId && !plan && (
+                    <p className="text-sm text-accent">建议下播后停用，保留本场录制。</p>
+                  )}
+                  {creator.active &&
+                    accounts.map(
+                      (a) =>
+                        a.recording_session_id && (
+                          <p className="text-sm" key={a.id}>
+                            {platform[a.platform]} · #{a.recording_session_id.slice(0, 8)} ·{" "}
+                            {results.find((r) => r.session === a.recording_session_id)?.state ??
+                              "录制中"}
+                          </p>
+                        ),
+                    )}
+                  {scopeChanged && <p role="alert">账号或场次已变化，请关闭后重新核对。</p>}
                 </DialogBody>
                 <DialogFooter>
                   <DialogClose asChild>
@@ -273,7 +381,8 @@ function Profile({ id }: { id: string }) {
                   </DialogClose>
                   {creator.active && sessionId && !plan && (
                     <Button
-                      disabled={disabled}
+                      variant="primary"
+                      disabled={disabled || scopeChanged}
                       onClick={() => {
                         setConfirming(false);
                         change.mutate(() =>
@@ -289,19 +398,11 @@ function Profile({ id }: { id: string }) {
                   )}
                   <Button
                     variant={creator.active ? "danger" : "primary"}
-                    disabled={disabled}
+                    disabled={disabled || scopeChanged || (creator.active && unresolved)}
                     onClick={() => {
                       setConfirming(false);
-                      change.mutate(async () => {
-                        if (creator.active) {
-                          const results = await Promise.allSettled(
-                            recordings.map((id) => stopRecording(id, csrfToken)),
-                          );
-                          const failed = results.find((result) => result.status === "rejected");
-                          if (failed?.status === "rejected") throw failed.reason;
-                        }
-                        return editCreator(creator, csrfToken, { active: !creator.active });
-                      });
+                      if (!creator.active) setResults([]);
+                      change.mutate(deactivate);
                     }}
                   >
                     {creator.active ? (recording ? "停止录制并停用" : "确认停用") : "确认启用"}
@@ -414,6 +515,20 @@ function Profile({ id }: { id: string }) {
           retrying={detail.isFetching}
           retry={reload}
         />
+      )}
+      {results.length > 0 && !detail.isError && (
+        <div role="status" className="flex flex-wrap items-center gap-3 text-sm">
+          {results.map((r) => (
+            <span key={r.session}>
+              {r.name} · {r.state}
+            </span>
+          ))}
+          {unresolved && (
+            <Button size="compact" loading={checking} onClick={() => void verifyStops()}>
+              核对封存结果
+            </Button>
+          )}
+        </div>
       )}
       {!draft && <Failure error={change.error} retrying={detail.isFetching} reload={reload} />}
       {plan && (

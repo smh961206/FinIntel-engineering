@@ -1,6 +1,6 @@
 import { BlockedDelete } from "../components/BlockedDelete";
 import { isProblemError } from "../api/client";
-import { stopRecording } from "../api/recordingStop";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -9,6 +9,7 @@ import { listCredentials } from "../api/credentials";
 import {
   archiveCreator,
   replaceAccount,
+  previewReplacement,
   unlinkAccount,
   type Account,
   type Creator,
@@ -82,19 +83,40 @@ export function ManagementAction({
         ? "暂时无法确认删除条件，请刷新后再试。"
         : cause;
   const changed =
-    !replace &&
     target &&
     (account
-      ? target.account?.revision !== account.revision
+      ? target.account?.id !== account.id ||
+        target.account.revision !== account.revision ||
+        (target.recording ?? null) !== (recording ?? null)
       : target.creator.revision !== creator.revision);
+  const preview = useMutation({
+    mutationFn: (snapshot: Target) => {
+      if (!snapshot.account || !snapshot.recording) throw new Error("场次已变化");
+      return previewReplacement(snapshot.account, csrfToken, key, url.trim(), snapshot.recording);
+    },
+    retry: false,
+  });
   const change = useMutation({
     mutationFn: async (snapshot: Target) => {
-      if (replace && snapshot.recording) await stopRecording(snapshot.recording, csrfToken);
+      if (replace && snapshot.recording && !preview.data) throw new Error("缺少预核验结果");
       if (!snapshot.account) await archiveCreator(snapshot.creator, csrfToken);
-      else if (replace) await replaceAccount(snapshot.account, csrfToken, key, url.trim());
+      else if (replace)
+        await replaceAccount(
+          snapshot.account,
+          csrfToken,
+          key,
+          url.trim(),
+          snapshot.recording ? preview.data : undefined,
+        );
       else await unlinkAccount(snapshot.account, csrfToken);
     },
+    retry: false,
     onError: (error) => {
+      if (target?.recording && replace) {
+        preview.reset();
+        check();
+        void client.invalidateQueries({ queryKey: ["live"] });
+      }
       if (!replace && isProblemError(error) && [404, 409, 412].includes(error.status)) check();
     },
     onSuccess: (_, snapshot) => {
@@ -108,7 +130,7 @@ export function ManagementAction({
       void client.invalidateQueries({ queryKey: root });
     },
   });
-  const pending = change.isPending;
+  const pending = change.isPending || preview.isPending;
   const identifier = old && accountIdentifier(old);
   const conflict =
     !replace && isProblemError(change.error) && [404, 409, 412].includes(change.error.status);
@@ -126,6 +148,7 @@ export function ManagementAction({
       open={!!target}
       onOpenChange={(open) => {
         if (pending) return;
+        preview.reset();
         change.reset();
         setTarget(open ? { creator, account, recording } : null);
         setUrl("");
@@ -174,9 +197,7 @@ export function ManagementAction({
               : old
                 ? "仅解除该平台的绑定并停止对应监控，保留历史记录和其他平台账号。"
                 : "将归档博主及全部平台账号，停止所有相关监控并保留历史记录，成功后关闭该档案标签。"}
-            {replace &&
-              target?.recording &&
-              "将先停止并保存本场录制，再核验新主页。核验失败也不会自动恢复录制。"}
+            {replace && target?.recording && "核验新账号不会停止本场录制。建议下播后再更换。"}
           </DialogDescription>
           {replace &&
             old &&
@@ -196,6 +217,7 @@ export function ManagementAction({
                   onChange={(e) => {
                     setUrl(e.target.value);
                     setKey(newIdempotencyKey());
+                    preview.reset();
                     change.reset();
                   }}
                   aria-invalid={!!url && !valid}
@@ -218,10 +240,31 @@ export function ManagementAction({
                 检查{platform[old.platform]}授权
               </Button>
             ))}
+          {preview.isError && (
+            <p role="alert" className="text-sm text-danger">
+              无法安全核验新账号，请检查授权和账号归属，下播后再操作。未请求停录。
+            </p>
+          )}
+          {preview.data && !changed && old && (
+            <div role="status" className="space-y-1 text-sm break-all">
+              <p>
+                新{platform[old.platform]}账号 · {preview.data.nickname ?? "昵称未获取"} · UID{" "}
+                {preview.data.uid}
+              </p>
+              <p>身份核验通过，未发现重复绑定。</p>
+              <p className="text-danger">
+                立即换绑将停止场次 #{preview.data.session_id.slice(0, 8)}{" "}
+                并封存。即使换绑失败，本场也不会自动恢复录制。
+              </p>
+            </div>
+          )}
           {!change.error && (reason || changed) && (
             <p role="alert" className="text-sm text-danger">
               {reason ?? "记录已更新，请关闭弹窗并重新核对。"}
             </p>
+          )}
+          {change.isError && target?.recording && replace && !isProblemError(change.error) && (
+            <p role="alert">停录和换绑结果未确认，请重新加载核对，不要重复提交。</p>
           )}
           <Failure
             error={change.error}
@@ -236,17 +279,30 @@ export function ManagementAction({
             取消
           </Button>
           <Button
-            variant={replace ? "primary" : "danger"}
+            variant={replace && !preview.data ? "primary" : "danger"}
             loading={pending}
             loadingLabel={target?.recording ? "处理中" : replace ? "核验中" : "删除中"}
             disabled={
-              disabled || !!reason || !!changed || conflict || (replace && (!valid || !ready))
+              disabled ||
+              !!reason ||
+              !!changed ||
+              conflict ||
+              (replace && !!target?.recording && change.isError) ||
+              (replace && (!valid || !ready))
             }
             onClick={() => {
-              if (target) change.mutate(target);
+              if (!target) return;
+              if (replace && target.recording && !preview.data) preview.mutate(target);
+              else change.mutate(target);
             }}
           >
-            {replace ? (target?.recording ? "停录并核验换绑" : "核验并更换") : "确认删除"}
+            {replace
+              ? target?.recording
+                ? preview.data
+                  ? "停录并换绑"
+                  : "核验新账号"
+                : "核验并更换"
+              : "确认删除"}
           </Button>
         </DialogFooter>
       </DialogContent>
