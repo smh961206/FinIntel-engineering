@@ -1151,6 +1151,7 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
+    poll_history_20261228: 本机 e0a5a509 已部署。三账号更新后轮询成功，模拟双平台含最终关场，待真实新场次核对。见 docs/development/M1-05.md。
     status: in_progress
     history: docs/history/progress/M1-02.yaml
     remaining: 已交六场基线，独立应录清单缺失，漏录率与真实开播延迟待验。12 月 27 日抖音 11:08 与 12 月 26 日 B 站 21:19 场的录制运行已全部退役，停止这两场的恢复补登、媒体核验与回放复验，保留历史证据。取得授权且录制保护通过后，优先复核 12 月 27 日抖音 10:54 与 12 月 26 日 B 站 18:58 场封存、双轨缺口和实际回放。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。扩展临时库并发、关场更正、候选部署与作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
@@ -1329,7 +1330,7 @@ tasks:
     evidence: [docs/development/M1-05.md, backend/tests/integration/test_recording_reclaim.py]
     requirement_documents: [docs/adr/ADR-134.md, docs/adr/ADR-322.md, docs/architecture/capture-media.md, docs/product/PRD.md]
     entry_gate: P0 离线验证提前，真实回收仍等 M1-02 passed、授权及逐文件证明。
-    scope: 合成场次验证 TS 与原始分卷回收、审计、重试、重建及跨场保护。未启用生产自动回收。
+    scope: FLV、MP4、MPEG-TS 三组合成分卷可重建样本已验证。录制器双输出另两组 TS 重封装摘要不符，已验证拒绝回收。未启用生产自动回收。
     remaining: 真实媒体等价证明、读取互斥、长场与故障恢复、双平台 CAP-10、DB-08、AT-014。
   M1-06:
     status: in_progress
@@ -1568,7 +1569,7 @@ tasks:
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
     remaining: ADR-321 的选场、版本交集与四区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
-    recording_process: UI-042、D07-09、D07-15 录制过程和文件诊断已做离线验证，见 docs/development/R2.md。待真实逐次轮询、跨场隔离、部署后封存及回放验证。健康提示、异常关联和缺口两侧回放见 docs/development/M1-05.md。外部上传和生产回收未接入。
+    recording_process: UI-042、D07-09、D07-15。3d218ad1 合入，诊断、轮询历史及封存统计按 e0a5a509 范围本机部署。待自然实播和真机，外部上传和生产回收未接入。见 docs/development/M1-05.md。
     playback_controls: 2026-12-28 16:34 UI-042 播放器 P0 随 eace112b 本机 Web 独立上线，含 0bc66ad8 移除底栏和 e1fb14e7 四项优化。挂载包通过合成 MP4、HLS 浏览器回归。真实长场、登录态及真机待验，见 R2.md。
     ai_progress_320:
       status: in_progress
