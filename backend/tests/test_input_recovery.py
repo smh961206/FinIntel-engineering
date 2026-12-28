@@ -653,7 +653,7 @@ def test_preview_explains_each_run_without_exposing_logs() -> None:
 def test_flv_rebuild_uses_archive_bytes_and_consumes_both_tracks() -> None:
     from io import BytesIO
 
-    from finintel.recording.native_replay import _restore
+    from finintel.recording.native_replay import _restore, _transfer
 
     header = b"FLV" + bytes(10)
 
@@ -666,6 +666,14 @@ def test_flv_rebuild_uses_archive_bytes_and_consumes_both_tracks() -> None:
         return header + tag(9, b"\x17\x01\0\0\0" + v) + tag(8, b"\xaf\x01" + a)
 
     source = stream(b"bad", b"xx")
+    packed = BytesIO()
+    _transfer(BytesIO(source), packed)
+    assert b"bad" not in packed.getvalue()
+    assert b"xx" not in packed.getvalue()
+    # 音视频负载任意改变但包长相同，独立封装信息应逐字节相同。
+    other = BytesIO()
+    _transfer(BytesIO(stream(b"abc", b"de")), other)
+    assert packed.getvalue() == other.getvalue()
     out = BytesIO()
     assert _restore(BytesIO(source), BytesIO(b"abc"), BytesIO(b"de"), out) == len(source) - 5
     assert out.getvalue() == stream(b"abc", b"de")
@@ -674,9 +682,10 @@ def test_flv_rebuild_uses_archive_bytes_and_consumes_both_tracks() -> None:
             _restore(BytesIO(source), BytesIO(video), BytesIO(audio), BytesIO())
 
 
+@pytest.mark.parametrize("independent", [False, True])
 @pytest.mark.parametrize("protect_at", [1, 2])
 def test_native_review_yields_to_new_recording(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, protect_at: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, protect_at: int, independent: bool
 ) -> None:
     import signal
 
@@ -717,9 +726,10 @@ def test_native_review_yields_to_new_recording(
     monkeypatch.setattr(cli, "inspect_run", lambda *a, **kw: None)
     monkeypatch.setattr(cli, "read_archive_manifest", lambda *_: ({}, [], None))
     monkeypatch.setattr(cli, "verify_native_replicas", verify)
+    monkeypatch.setattr(cli, "independent_check", verify)
     old = signal.getsignal(signal.SIGALRM)
     with pytest.raises(RuntimeError, match="录制受保护"):
-        cli.check(uuid4(), 1)
+        cli.check(uuid4(), 1, independent=independent)
     assert calls == protect_at
     assert signal.getsignal(signal.SIGALRM) == old
     assert signal.getitimer(signal.ITIMER_REAL) == (0, 0)
@@ -772,6 +782,7 @@ def test_native_replay_preserves_b_frames_split_tags_and_session_offset(
     assert proof.ts_equal
     assert proof.input_equal
     assert proof.replay.exact_ts == 3
+    _assert_independent_rebuild(tmp_path.resolve(), folder, run)
     # 相同长度的伪造片，即使摘要被写入一份新清单，复演仍按原生输出拒绝。
     from finintel.recording.rolling import publish_manifest, sealed_digest
 
@@ -785,3 +796,51 @@ def test_native_replay_preserves_b_frames_split_tags_and_session_offset(
     run.process_info["manifest_sha256"] = publish_manifest(manifest, doc)
     with pytest.raises(ValueError, match="第 2 片 TS 未能逐字节重建"):
         verify_native_replicas(folder, run)
+
+
+def _assert_independent_rebuild(root: Path, folder: Path, run: RecordingRun) -> None:
+    from dataclasses import replace
+
+    from finintel.recording.independent import NAME, prepare, rebuild
+    from finintel.recording.input_journal import InputEvidence
+
+    bundle, output = root / "bundle", root / "output"
+    bundle.mkdir()
+    output.mkdir()
+    seal = prepare(folder, run, bundle)
+    assert {p.name for p in bundle.iterdir()} == {NAME, "video-000000.mkv"}
+    envelope = bundle / NAME
+    proof = InputEvidence.from_metadata(run.process_info["input_capture"])
+    assert envelope.stat().st_size < proof.size // 10
+    # 完整移走合成源目录，断开相对路径和原清单。还原只使用 MKV 和封装文件。
+    original = root / "unavailable"
+    folder.rename(original)
+    try:
+        with pytest.raises(ValueError, match="代次"):
+            rebuild(bundle, replace(seal, fence=seal.fence + 1), output)
+        raw = envelope.read_bytes()
+        # 缺少封装时严禁回退到原始输入，目录夹带其他文件也不能证明独立。
+        envelope.rename(bundle / "capture-input.flv")
+        with pytest.raises(FileNotFoundError):
+            rebuild(bundle, seal, output)
+        envelope.write_bytes(raw)
+        with pytest.raises(ValueError, match="独立目录"):
+            rebuild(bundle, seal, output)
+        (bundle / "capture-input.flv").rename(root / "extra")
+        envelope.write_bytes(raw[:-1])
+        with pytest.raises(ValueError, match="摘要"):
+            rebuild(bundle, seal, output)
+        envelope.write_bytes(raw)
+        clip = bundle / "video-000000.mkv"
+        data = clip.read_bytes()
+        clip.write_bytes(data[:-1])
+        with pytest.raises(ValueError, match="正式录像摘要"):
+            rebuild(bundle, seal, output)
+        clip.write_bytes(data)
+        rebuild(bundle, seal, output)
+        for path in [*proof.paths(original), *original.glob("spool-*.ts")]:
+            assert (output / path.name).read_bytes() == path.read_bytes()
+        with pytest.raises(ValueError, match="空目录"):
+            rebuild(bundle, seal, output)
+    finally:
+        original.rename(folder)

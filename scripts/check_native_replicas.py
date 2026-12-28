@@ -5,7 +5,11 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import FrameType
 from typing import Any
 from uuid import UUID
@@ -15,7 +19,9 @@ import check_live_recovery as guard
 from finintel.db.models import RecordingRun
 from finintel.recording.cleanup_preview import _verification_blocks, inspect_run
 from finintel.recording.equivalence import NativeComparison, verify_native_replicas
-from finintel.recording.replicas import read_archive_manifest
+from finintel.recording.independent import NAME, Seal, prepare
+from finintel.recording.input_journal import InputEvidence, verify_input
+from finintel.recording.replicas import _fingerprint, read_archive_manifest
 
 # 不向命令行返回录制地址、账号、文件路径或完整 process_info。
 _QUERY = """
@@ -72,7 +78,94 @@ def _read(db: str, query: str, *args: str) -> dict[str, Any]:
     return result
 
 
-def check(session: UUID, number: int) -> NativeComparison:
+_PROFILE = """
+(version 1)
+(allow default)
+(deny network*)
+(deny file-read* (subpath (param "MEDIA")))
+(deny file-write* (require-not (subpath (param "OUTPUT"))))
+"""
+
+
+@dataclass(frozen=True)
+class IndependentProof:
+    envelope_bytes: int
+    flv_bytes: int
+    parts: int
+    pieces: int
+
+
+def _isolated(root: Path, temp: Path, seal: Seal) -> None:
+    # 禁止子进程及 FFmpeg 访问原始媒体。父进程保留保护检查和最后的逐件比对。
+    worker = Path(__file__).resolve().with_name("independent_rebuild.py")
+    cmd = [
+        "/usr/bin/sandbox-exec",
+        "-D",
+        "MEDIA=" + str(root),
+        "-D",
+        "OUTPUT=" + str(temp / "output"),
+        "-p",
+        _PROFILE,
+        sys.executable,
+        "-B",
+        "-P",
+        str(worker),
+        str(root),
+    ]
+    env = {
+        "PYTHONPATH": str(worker.parents[1] / "backend/src"),
+        "PATH": os.environ["PATH"],
+        "TMPDIR": str(temp / "output"),
+        "HOME": str(temp / "output"),
+    }
+    with subprocess.Popen(
+        cmd,
+        cwd=temp,
+        env=env,
+        start_new_session=True,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ) as child:
+        try:
+            child.communicate(json.dumps(asdict(seal)).encode(), timeout=600)
+        except BaseException:
+            # 护栏中断时同时终止本次隔离 FFmpeg，不能遗留后台读取。
+            if child.poll() is None:
+                os.killpg(child.pid, signal.SIGKILL)
+            raise
+        if child.returncode:
+            raise ValueError("隔离重建失败")
+
+
+def independent_check(folder: Path, run: RecordingRun) -> IndependentProof:
+    with TemporaryDirectory() as scratch:
+        temp = Path(scratch).resolve()
+        bundle, output = temp / "bundle", temp / "output"
+        bundle.mkdir()
+        output.mkdir()
+        seal = prepare(folder, run, bundle)
+        _isolated(folder.parent, temp, seal)
+        manifest, videos, _ = read_archive_manifest(folder, run)
+        proof = InputEvidence.from_metadata(manifest["input_capture"])
+        verify_input(folder, run=seal.run, session=seal.session, fence=seal.fence, evidence=proof)
+        pieces = manifest["segments"][len(videos) :]
+        for name in [*(part.name for part in proof.paths(folder)), *(row[0] for row in pieces)]:
+            original, *_, size = _fingerprint(folder, name)
+            rebuilt, *_, length = _fingerprint(output, name)
+            if (original, size) != (rebuilt, length):
+                raise ValueError("逐件对照不一致")
+        for video in videos:
+            if _fingerprint(folder, video.name)[0] != video.digest:
+                raise ValueError("正式录像发生变化")
+        return IndependentProof(
+            (bundle / NAME).stat().st_size, proof.size, len(proof.paths(folder)), len(pieces)
+        )
+
+
+def check(
+    session: UUID, number: int, *, independent: bool = False
+) -> NativeComparison | IndependentProof:
     db = guard.target()
     root = guard.ROOT / "data/finintel-demo/media"
     mount = guard.docker(
@@ -116,7 +209,9 @@ def check(session: UUID, number: int) -> NativeComparison:
             [v.start_ms, v.end_ms, v.digest, v.size, run.id.hex + "/" + v.name] for v in videos
         ]:
             raise ValueError("录像登记与清单不符")
-        result = verify_native_replicas(folder, run)
+        result = (
+            independent_check(folder, run) if independent else verify_native_replicas(folder, run)
+        )
         if snapshot() != before:
             raise ValueError("登记发生变化")
         idle()
@@ -130,11 +225,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session", type=UUID, required=True)
     parser.add_argument("--run", type=int, required=True)
+    parser.add_argument(
+        "--independent", action="store_true", help="仅用 MKV 和封装文件在隔离进程重建 FLV 与 TS"
+    )
     args = parser.parse_args()
     os.umask(0o077)
     os.nice(12)
     try:
-        result = check(args.session, args.run)
+        result = check(args.session, args.run, independent=args.independent)
     except (
         ValueError,
         OSError,
@@ -147,6 +245,22 @@ def main() -> int:
     ):
         print("核验停止。录制保护、登记、媒体或重建证据未通过，保留所有原件。")
         return 2
+    if isinstance(result, IndependentProof):
+        print(
+            json.dumps(
+                {
+                    "运行": args.run,
+                    "封装文件字节": result.envelope_bytes,
+                    "原始输入字节": result.flv_bytes,
+                    "逐字节匹配FLV分卷": result.parts,
+                    "逐字节匹配TS": result.pieces,
+                    "原件隔离": True,
+                    "可据此清理": False,
+                },
+                ensure_ascii=False,
+            )
+        )
+        return 0
     print(
         json.dumps(
             {
