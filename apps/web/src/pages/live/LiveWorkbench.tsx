@@ -24,6 +24,7 @@ import { LiveSummary } from "./LiveSummary";
 import { ReadingPlaceholder } from "./ReadingPlaceholder";
 import { liveTitle } from "./sessionTitle";
 import { TimelineRow, TranscriptCopy, TranscriptParagraph } from "./ReadingItems";
+import { playbackReading } from "./playbackReading";
 import { playingSentence, keywordPattern, type ReadingSentence } from "./transcriptGroups";
 import { TranscriptSearchProgress, type TranscriptPagination } from "./TranscriptSearch";
 import { useReading } from "./useReading";
@@ -198,6 +199,7 @@ export function LiveWorkbench({
       (openPanel === "时间轴" ? loading?.timeline : loading?.transcript));
   // 仅在跨过分片或主题边界时刷新正文，不跟随每次播放器时钟更新重绘。
   const [playingLine, setPlayingLine] = useState<string | undefined>();
+  const readingIndex = useMemo(() => playbackReading(lines, sentences), [lines, sentences]);
   const subtitleAt = useMemo(() => buildSubtitleTracks(lines, gaps.transcript), [lines, gaps]);
   const [subtitle, setSubtitle] = useState<SubtitleCue>();
   const [needsPlaybackPage, setNeedsPlaybackPage] = useState(false);
@@ -227,17 +229,22 @@ export function LiveWorkbench({
       setNeedsPlaybackPage(ms !== null && hasMore && ms >= loadedEnd);
       const preferred = preferredPlaybackLine.current;
       const preferredSentence = preferred
-        ? editionSentence({ line: preferred, raw: false }, false, sentences, sources)
+        ? editionSentence(
+            { line: preferred, raw: false },
+            false,
+            readingIndex.bySource.get(preferred.firstSource.id) ?? [],
+            sources,
+          )
         : undefined;
-      const source =
-        (preferredSentence &&
-          lines.find(
-            (line) => preferredSentence.sourceIds.includes(line.id) && covers(line, ms),
-          )) ??
-        lines.find((line) => covers(line, ms));
+      const source = readingIndex.sourceAt(ms, preferredSentence);
       const activeSentence =
         source && ms !== null
-          ? playingSentence(sentences, source, ms, preferredSentence)
+          ? playingSentence(
+              readingIndex.bySource.get(source.id) ?? [],
+              source,
+              ms,
+              preferredSentence,
+            )
           : undefined;
       const selected = preferredSentence?.sourceIds.includes(source?.id ?? "")
         ? preferredSentence
@@ -249,7 +256,7 @@ export function LiveWorkbench({
       setPlayingLine(activeSentence?.id);
       setPlayingTopic(topics.find((topic) => covers(topic, ms))?.entry_key);
     },
-    [lines, sources, sentences, subtitleAt, topics, hasMore, loadedEnd],
+    [readingIndex, sources, subtitleAt, topics, hasMore, loadedEnd],
   );
   const tab = useTabIdentity();
   const savedTranscriptScroll = readTabValue<number>(tab, "live.reading.transcriptScroll", 0);
@@ -941,7 +948,7 @@ export function LiveWorkbench({
                 mode={mode}
                 changeModeView={setPlayerMode}
                 bookmarkLabel={(ms) => {
-                  const source = lines.find((line) => covers(line, ms));
+                  const source = readingIndex.sourceAt(ms);
                   return (
                     (source && subtitleAt(source.id, ms, undefined, false).corrected) ||
                     topics.find((topic) => covers(topic, ms))?.heading
@@ -951,7 +958,9 @@ export function LiveWorkbench({
                 topics={topicPlayback.markers}
                 subtitle={subtitle}
                 indexFailure={failures?.playback}
-                key={request.revision}
+                key={session.id}
+                startRevision={request.revision}
+                nextBoundary={readingIndex.nextBoundary}
                 playback={playback}
                 start={request.ms ?? taskPosition}
                 startPlaying={request.play}

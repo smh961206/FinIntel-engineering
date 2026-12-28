@@ -163,6 +163,8 @@ export function Playback({
   subtitle,
   start,
   startPlaying = false,
+  startRevision = 0,
+  nextBoundary,
   startMuted = null,
   indexFailure,
   onReview,
@@ -184,6 +186,8 @@ export function Playback({
   playback: PlaybackView;
   start: number | null;
   startPlaying?: boolean;
+  startRevision?: number;
+  nextBoundary?: (ms: number) => number | undefined;
   startMuted?: boolean | null;
   indexFailure?: React.ReactNode;
   onReview: (reason?: "seek") => void;
@@ -416,14 +420,17 @@ export function Playback({
   }
   const followSource = !!live && seek.follow;
   const following = followSource && !delayed;
-  const archivedCount = live ? items.length - 1 : items.length;
+  const archivedCount = playback.items.length;
   const seekIndex = followSource
     ? items.length - 1
     : items.findIndex((s) => s.start_ms <= seek.ms && (s.end_ms === null || seek.ms < s.end_ms));
-  const candidateProgram =
-    seekIndex >= 0 && seekIndex < archivedCount
-      ? archiveProgramAt(items.slice(0, archivedCount), seekIndex, resolve)
-      : null;
+  const candidateProgram = useMemo(
+    () =>
+      seekIndex >= 0 && seekIndex < archivedCount
+        ? archiveProgramAt(playback.items, seekIndex, resolve)
+        : null,
+    [playback.items, archivedCount, seekIndex, resolve],
+  );
   const archiveActive =
     !!candidateProgram &&
     candidateProgram.length > 1 &&
@@ -484,7 +491,7 @@ export function Playback({
       : null;
   useEffect(() => {
     onPosition(readingTime, playing && !following, wantsPlay, muted);
-  }, [readingTime, playing, following, wantsPlay, muted, onPosition]);
+  }, [readingTime, playing, following, wantsPlay, muted, onPosition, seek]);
   const wake = useCallback(() => {
     setIdle(false);
     window.clearTimeout(timer.current);
@@ -520,28 +527,87 @@ export function Playback({
     const timeout = window.setTimeout(() => setReloading(false), 10000);
     return () => window.clearTimeout(timeout);
   }, [reloading]);
-  function jump(ms: number, play = wantsPlay, advance: boolean | "gap" = false, retry = false) {
+  function currentVideo(video: HTMLVideoElement) {
+    return video.isConnected && !video.hidden && frame.current?.contains(video);
+  }
+  function playVideo(video: HTMLVideoElement) {
+    const attempt = ++playAttempt.current;
+    void Promise.resolve(video.play()).catch((error: unknown) => {
+      const blocked = !muted && error instanceof DOMException && error.name === "NotAllowedError";
+      if (
+        attempt === playAttempt.current &&
+        currentVideo(video) &&
+        !video.error &&
+        !(error instanceof DOMException && error.name === "AbortError")
+      ) {
+        setPendingSeek(null);
+        setBuffering(false);
+        setReloading(false);
+        setHint(blocked ? "浏览器阻止了有声自动播放，请点击播放继续。" : "请点击播放继续。");
+      }
+    });
+  }
+  // 只复用已缓冲、可解码的同一归档。直播窗口、缺口确认和错误恢复仍走完整加载。
+  function bufferedSeek(target: number, play: boolean) {
+    if (
+      stream ||
+      !current ||
+      !playable ||
+      gap ||
+      error ||
+      checking ||
+      finished ||
+      !canLoadAt(target)
+    )
+      return false;
+    const spans = archiveProgram ?? [current];
+    if (!spans.some((s) => s.start_ms <= target && target < (s.end_ms ?? 0))) return false;
+    const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
+    if (!video || video.error || video.ended || video.readyState < 1) return false;
+    const seconds = archiveMediaMs(spans, target) / 1000;
+    if (!(seconds < video.duration)) return false;
+    const ranges = video.buffered;
+    for (let i = 0; i < ranges.length; i++) {
+      if (seconds < ranges.start(i) || seconds >= ranges.end(i)) continue;
+      video.currentTime = seconds;
+      const continuing = play && !video.paused && playing;
+      setPlaying(continuing);
+      setPendingSeek(play && !continuing ? "play" : null);
+      if (play && video.paused) playVideo(video);
+      if (!play && !video.paused) video.pause();
+      setSeek((old) => ({ ...old, ms: target, play, follow: false }));
+      return true;
+    }
+    return false;
+  }
+  function jump(
+    ms: number,
+    play = wantsPlay,
+    advance: boolean | "gap" = false,
+    reload?: "retry" | "audio",
+  ) {
     if (loop?.end != null && (ms < loop.start || ms >= loop.end)) setLoop(null);
     setLoopMessage("");
     // 连续归档跨到下一片时保留最近一次提示，显式跳转或再次遇到缺口时撤下。
     if (advance !== true || !play) setTransition(null);
     if (source.failedEnd !== null) setSource((old) => ({ ...old, failedEnd: null }));
-    if (!retry) setClipRetries(0);
+    if (reload !== "retry") setClipRetries(0);
     const edge = !!live && ms >= end;
     const target = resolve(Math.max(0, Math.min(ms, last?.end_ms === null ? end : end - 1)));
     if (edge) onLive();
     else onReview(advance ? undefined : "seek");
     setDelayed(false);
-    if (!retry) setCaughtUp(false);
+    if (reload !== "retry") setCaughtUp(false);
     setReloading(false);
     setPosition(target);
     setBuffering(false);
-    setPlaying(false);
-    setPendingSeek(edge || canLoadAt(target) ? (edge || play ? "play" : "pause") : null);
     setOutside(false);
     setFinished(false);
     setError("");
     setHint("");
+    if (!advance && !reload && !edge && bufferedSeek(target, play)) return;
+    setPlaying(false);
+    setPendingSeek(edge || canLoadAt(target) ? (edge || play ? "play" : "pause") : null);
     setSeek((old) => ({
       ms: target,
       play: edge || play,
@@ -549,6 +615,19 @@ export function Playback({
       revision: old.revision + (advance === true ? 0 : 1),
     }));
   }
+  // 逐字稿、主题和诊断定位都交给同一播放头。刷新文稿或更新任务参数不重放旧请求。
+  const appliedRevision = useRef(startRevision);
+  const applyRequest = useEffectEvent(() => {
+    setCollapsed(false);
+    wake();
+    if (start !== null) jump(start, startPlaying);
+  });
+  useLayoutEffect(() => {
+    if (startRevision === appliedRevision.current) return;
+    appliedRevision.current = startRevision;
+    applyRequest();
+  }, [startRevision]);
+
   function stopAtGap(failed = false) {
     if (!checking) return;
     jump(checking.start, false, "gap");
@@ -616,26 +695,6 @@ export function Playback({
     setTransition({ ...range, segment: after.segment_id, phase: "checking" });
     return true;
   }
-  function currentVideo(video: HTMLVideoElement) {
-    return video.isConnected && !video.hidden && frame.current?.contains(video);
-  }
-  function playVideo(video: HTMLVideoElement) {
-    const attempt = ++playAttempt.current;
-    void Promise.resolve(video.play()).catch((error: unknown) => {
-      const blocked = !muted && error instanceof DOMException && error.name === "NotAllowedError";
-      if (
-        attempt === playAttempt.current &&
-        currentVideo(video) &&
-        !video.error &&
-        !(error instanceof DOMException && error.name === "AbortError")
-      ) {
-        setPendingSeek(null);
-        setBuffering(false);
-        setReloading(false);
-        setHint(blocked ? "浏览器阻止了有声自动播放，请点击播放继续。" : "请点击播放继续。");
-      }
-    });
-  }
   function archiveFailure(video: HTMLVideoElement) {
     if (!video.isConnected || video.hidden) return;
     if (checking) return stopAtGap(true);
@@ -674,7 +733,7 @@ export function Playback({
     // 从当前会话时间重新请求一次，持续错误仍展示明确的手动重试入口。
     if ((video.error?.code === 2 || video.error?.code === 4) && clipRetries === 0) {
       setClipRetries(1);
-      jump(cursor, wantsPlay, false, true);
+      jump(cursor, wantsPlay, false, "retry");
       return;
     }
     // 原生错误不提供 HTTP 状态。仅在取得明确的鉴权响应时提示重新登录。
@@ -753,6 +812,20 @@ export function Playback({
     else if (readingTime !== null) remember(progressKey, readingTime);
   }, [readingTime, live, recording, progressKey, finished]);
 
+  const canReplay = (ms: number) => ms >= windowStart && ms < end && canLoadAt(ms);
+  function currentTime() {
+    const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
+    if (!video || !current || video.readyState < 2 || video.seeking || readingTime === null)
+      return null;
+    const elapsed = Math.round(video.currentTime * 1000);
+    const ms = archiveActive
+      ? archiveSessionMs(archiveProgram ?? [], elapsed)
+      : current.start_ms + elapsed;
+    return canReplay(ms) ? ms : null;
+  }
+  function stepPosition() {
+    return following || pendingSeek !== null ? cursor : (currentTime() ?? cursor);
+  }
   const keydown = useEffectEvent((e: KeyboardEvent) => {
     if (
       !frame.current ||
@@ -772,7 +845,7 @@ export function Playback({
       )
     )
       return;
-    const arrowTarget = playbackArrowTarget(e, cursor, origin, end);
+    const arrowTarget = playbackArrowTarget(e, stepPosition(), origin, end);
     if (e.shiftKey && arrowTarget === null) return;
     const key = e.key.toLowerCase();
     if (key === " " && (e.repeat || target?.closest("button,a"))) {
@@ -909,22 +982,6 @@ export function Playback({
     setLoop({ start: loop.start, end: ms });
     jump(loop.start, true);
   }
-  // timeupdate 在后台或高倍速时可能稀疏。只在循环播放时补查解码时钟。
-  const checkLoop = useEffectEvent(() => {
-    if (loop?.end == null || pendingSeek !== null || !playing || gap || error) return;
-    const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
-    if (!video || video.paused || video.seeking || !current) return;
-    const elapsed = Math.round(video.currentTime * 1000);
-    const ms = archiveActive
-      ? archiveSessionMs(archiveProgram ?? [], elapsed)
-      : current.start_ms + elapsed;
-    if (ms >= loop.end) rewind(video);
-  });
-  useEffect(() => {
-    if (loopEnd == null || !playing) return;
-    const timer = window.setInterval(checkLoop, 40);
-    return () => window.clearInterval(timer);
-  }, [loopEnd, playing]);
   function rewind(video: HTMLVideoElement) {
     if (!loop || !current) return;
     const start = loop.start;
@@ -941,6 +998,79 @@ export function Playback({
       setPosition(start);
     } else jump(start, true);
   }
+  // timeupdate 在后台或高倍速时可能稀疏。只在循环播放时补查解码时钟。
+  const checkLoop = useEffectEvent(() => {
+    if (loop?.end == null || pendingSeek !== null || !playing || gap || error) return;
+    const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
+    if (!video || video.paused || video.seeking || !current) return;
+    const elapsed = Math.round(video.currentTime * 1000);
+    const ms = archiveActive
+      ? archiveSessionMs(archiveProgram ?? [], elapsed)
+      : current.start_ms + elapsed;
+    if (ms >= loop.end) rewind(video);
+  });
+  useEffect(() => {
+    if (loopEnd == null || !playing) return;
+    const timer = window.setInterval(checkLoop, 40);
+    return () => window.clearInterval(timer);
+  }, [loopEnd, playing]);
+  function updateClock(video: HTMLVideoElement) {
+    if (video.seeking || !current || finished || gap || error || checking) return;
+    const stop = archiveProgram?.at(-1)?.end_ms ?? current.end_ms;
+    if (stop == null) return;
+    const mediaMs = Math.round(video.currentTime * 1000);
+    const ms = archiveActive
+      ? archiveSessionMs(archiveProgram ?? [], mediaMs)
+      : current.start_ms + mediaMs;
+    if (loopEnd != null && ms >= loopEnd && playing && pendingSeek === null) {
+      rewind(video);
+      return;
+    }
+    // 一次解码更新可能越过整个 PTS 空洞。只处理第一处缺失，主动定位不进续播流程。
+    const crossed =
+      !stream &&
+      mediaGaps.find((item) => item.start_ms >= position && item.start_ms <= Math.min(stop, ms));
+    if (crossed) {
+      if (tryResume(video, crossed.start_ms)) return;
+      video.pause();
+      setPosition(crossed.start_ms);
+      setPlaying(false);
+      setBuffering(false);
+      setPendingSeek(null);
+    } else {
+      // 只按当前直播窗口的真实解码位置判断追上。保持当前帧和播放源，避免重载后倒退。
+      if (
+        stream &&
+        recording &&
+        !following &&
+        playing &&
+        wantsPlay &&
+        !buffering &&
+        rate > 1 &&
+        ms > position &&
+        ms >= stop - LIVE_SYNC_SECONDS * 1000
+      ) {
+        video.playbackRate = 1;
+        setCaughtUp(true);
+      }
+      setPosition(Math.min(stop, ms));
+    }
+  }
+  // timeupdate 可能跨过短句。仅在临近句界时补读媒体时钟，卡顿时不靠墙钟推进文字。
+  const checkBoundary = useEffectEvent(() => {
+    const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
+    if (playing && video && !video.paused && video.readyState >= 2) updateClock(video);
+  });
+  useEffect(() => {
+    if (!playing || readingTime === null || !nextBoundary || buffering || pendingSeek !== null)
+      return;
+    const next = nextBoundary(readingTime);
+    if (next === undefined) return;
+    const delay = (next - readingTime) / rate;
+    if (delay > 350) return;
+    const timer = window.setTimeout(checkBoundary, Math.max(16, Math.ceil(delay)));
+    return () => window.clearTimeout(timer);
+  }, [playing, readingTime, nextBoundary, buffering, pendingSeek, rate]);
   const notice = indexFailure && <div className="surface-panel px-4 py-3">{indexFailure}</div>;
   if (!last)
     return (
@@ -1017,6 +1147,54 @@ export function Playback({
         },
       ]
     : sources;
+  function playbackEnded(event: React.SyntheticEvent<HTMLVideoElement>) {
+    const stop = playerSpans[0]?.end_ms;
+    if (stop == null || gap || error) return;
+    if (checking) return stopAtGap(true);
+    if (loopEnd != null && stop >= loopEnd) {
+      rewind(event.currentTarget);
+      return;
+    }
+    // 片尾不保证收到最后一次 timeupdate，不能漏掉此前未处理的片内缺口。
+    const missed = !stream && mediaGaps.find((g) => g.start_ms >= position && g.start_ms < stop);
+    if (missed) {
+      if (!tryResume(event.currentTarget, missed.start_ms)) jump(missed.start_ms, false, "gap");
+      return;
+    }
+    const next = renderArchive ? programRight : right;
+    if (next?.kind === "GAP" && next.start_ms === stop && tryResume(event.currentTarget, stop))
+      return;
+    if (renderArchive) {
+      setPosition(stop);
+      if (programRight) {
+        const continues = programRight.kind === "VIDEO" && programRight.start_ms === resolve(stop);
+        jump(stop, continues, true);
+        return;
+      }
+      setPlaying(false);
+      setPendingSeek(null);
+      setBuffering(false);
+      setFinished(true);
+      return;
+    }
+    if (right) {
+      jump(stop, continuous, true);
+      return;
+    }
+    if (stream && following) {
+      jump(end, true);
+      return;
+    }
+    setPosition(stop);
+    setPlaying(false);
+    setPendingSeek(null);
+    setBuffering(false);
+    setFinished(true);
+  }
+  function seekCompleted({ currentTarget: video }: React.SyntheticEvent<HTMLVideoElement>) {
+    mediaReady(video);
+    if (video.readyState >= 2) updateClock(video);
+  }
   function playbackStarted({ currentTarget: video }: React.SyntheticEvent<HTMLVideoElement>) {
     if (video.hidden || !current) return;
     playAttempt.current++;
@@ -1064,20 +1242,10 @@ export function Playback({
   }
   const action = finished ? "重新播放" : wantsPlay ? "暂停" : "播放";
   // 收起只改变布局。保留原画面节点、音量、播放意图、进度和缺口处置能力。
-  const canReplay = (ms: number) => ms >= windowStart && ms < end && canLoadAt(ms);
-  function currentTime() {
-    const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
-    if (!video || !current || video.readyState < 2 || video.seeking || readingTime === null)
-      return null;
-    const elapsed = Math.round(video.currentTime * 1000);
-    const ms = renderArchive
-      ? archiveSessionMs(archiveProgram ?? [], elapsed)
-      : current.start_ms + elapsed;
-    return canReplay(ms) ? ms : null;
-  }
   function toggleAudio() {
     if (following) reloadLive();
-    else if ((playable && !gap) || error) jump(currentTime() ?? position, wantsPlay);
+    else if ((playable && !gap) || error)
+      jump(currentTime() ?? position, wantsPlay, false, "audio");
     setCollapsed(false);
     changeModeView?.(audio ? "normal" : "audio");
     wake();
@@ -1216,9 +1384,7 @@ export function Playback({
                 onSeeking={() => {
                   if (active) setBuffering(true);
                 }}
-                onSeeked={(event) => {
-                  if (active) mediaReady(event.currentTarget);
-                }}
+                onSeeked={active ? seekCompleted : undefined}
                 onPlaying={active ? playbackStarted : undefined}
                 onCanPlay={(event) => {
                   if (active) mediaReady(event.currentTarget);
@@ -1235,104 +1401,9 @@ export function Playback({
                   }
                 }}
                 onTimeUpdate={(event) => {
-                  if (!active || finished || gap || error || checking) return;
-                  const mediaMs = Math.round(event.currentTarget.currentTime * 1000);
-                  const ms = renderArchive
-                    ? archiveSessionMs(archiveProgram ?? [], mediaMs)
-                    : span.start_ms + mediaMs;
-                  if (
-                    loopEnd != null &&
-                    ms >= loopEnd &&
-                    !event.currentTarget.seeking &&
-                    playing &&
-                    pendingSeek === null
-                  ) {
-                    rewind(event.currentTarget);
-                    return;
-                  }
-                  // 一次解码更新可能越过整个 PTS 空洞。只处理第一处缺失，主动定位不进续播流程。
-                  const crossed =
-                    !stream &&
-                    mediaGaps.find(
-                      (item) => item.start_ms >= position && item.start_ms <= Math.min(stop, ms),
-                    );
-                  if (crossed) {
-                    if (tryResume(event.currentTarget, crossed.start_ms)) return;
-                    event.currentTarget.pause();
-                    setPosition(crossed.start_ms);
-                    setPlaying(false);
-                    setBuffering(false);
-                    setPendingSeek(null);
-                  } else {
-                    // 只按当前直播窗口的真实解码位置判断追上。保持当前帧和播放源，避免重载后倒退。
-                    if (
-                      stream &&
-                      recording &&
-                      !following &&
-                      playing &&
-                      wantsPlay &&
-                      !buffering &&
-                      !event.currentTarget.seeking &&
-                      rate > 1 &&
-                      ms > position &&
-                      ms >= stop - LIVE_SYNC_SECONDS * 1000
-                    ) {
-                      event.currentTarget.playbackRate = 1;
-                      setCaughtUp(true);
-                    }
-                    setPosition(Math.min(stop, ms));
-                  }
+                  if (active) updateClock(event.currentTarget);
                 }}
-                onEnded={(event) => {
-                  if (!active || gap || error) return;
-                  if (checking) return stopAtGap(true);
-                  if (loopEnd != null && stop >= loopEnd) {
-                    rewind(event.currentTarget);
-                    return;
-                  }
-                  // 片尾不保证收到最后一次 timeupdate，不能漏掉此前未处理的片内缺口。
-                  const missed =
-                    !stream && mediaGaps.find((g) => g.start_ms >= position && g.start_ms < stop);
-                  if (missed) {
-                    if (!tryResume(event.currentTarget, missed.start_ms))
-                      jump(missed.start_ms, false, "gap");
-                    return;
-                  }
-                  const next = renderArchive ? programRight : right;
-                  if (
-                    next?.kind === "GAP" &&
-                    next.start_ms === stop &&
-                    tryResume(event.currentTarget, stop)
-                  )
-                    return;
-                  if (renderArchive) {
-                    setPosition(stop);
-                    if (programRight) {
-                      const continues =
-                        programRight.kind === "VIDEO" && programRight.start_ms === resolve(stop);
-                      jump(stop, continues, true);
-                      return;
-                    }
-                    setPlaying(false);
-                    setPendingSeek(null);
-                    setBuffering(false);
-                    setFinished(true);
-                    return;
-                  }
-                  if (right) {
-                    jump(stop, continuous, true);
-                    return;
-                  }
-                  if (stream && following) {
-                    jump(end, true);
-                    return;
-                  }
-                  setPosition(stop);
-                  setPlaying(false);
-                  setPendingSeek(null);
-                  setBuffering(false);
-                  setFinished(true);
-                }}
+                onEnded={active ? playbackEnded : undefined}
               />
             );
           })}
@@ -1620,6 +1691,7 @@ export function Playback({
             origin={origin}
             windowStart={windowStart}
             position={cursor}
+            stepPosition={stepPosition}
             live={!!live}
             seek={jump}
           />

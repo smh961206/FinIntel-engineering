@@ -7,9 +7,9 @@ type Segment = ApiSchemas["TranscriptSegment"];
 type Gaps = Parameters<typeof transcriptSentences>[1];
 
 // 跨片句在每个来源分片都可命中。建轨时建一次索引，播放时只检查当前片。
-function indexSentences(lines: readonly Segment[], gaps: Gaps) {
+export function indexSentences(sentences: readonly ReadingSentence[]) {
   const bySource = new Map<string, ReadingSentence[]>();
-  for (const sentence of transcriptSentences(lines, gaps)) {
+  for (const sentence of sentences) {
     for (const id of sentence.sourceIds) {
       const group = bySource.get(id);
       if (group) group.push(sentence);
@@ -39,10 +39,12 @@ function captionText(
 
 export function buildSubtitleTracks(lines: readonly Segment[], gaps: Gaps) {
   const sources = new Map(lines.map((line) => [line.id, line]));
-  const raw = indexSentences(originalSegments(lines), gaps);
+  const raw = indexSentences(transcriptSentences(originalSegments(lines), gaps));
   const corrected = indexSentences(
-    lines.map((line) => (line.corrected_version_id ? line : { ...line, text: "" })),
-    gaps,
+    transcriptSentences(
+      lines.map((line) => (line.corrected_version_id ? line : { ...line, text: "" })),
+      gaps,
+    ),
   );
 
   return (sourceId: string, ms: number, preferred?: ReadingSentence, preferOriginal = false) => {

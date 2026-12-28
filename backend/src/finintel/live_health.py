@@ -340,6 +340,7 @@ async def stage_overview(
     *,
     summary_states: dict[UUID, tuple[int, str]] | None = None,
     detailed: bool = False,
+    bundle_completed: bool = False,
 ) -> tuple[list[StageHealth], list[tuple[str, str, UUID]]]:
     """详情的阶段健康与任务分组复用同批已核实状态，避免两次扫描和状态漂移。"""
     rows = list(await db.execute(_STAGE_QUERY, {"stage_content": content}))
@@ -377,6 +378,13 @@ async def stage_overview(
         for kind, state, key, _, _, _, manifest, _ in rows
         if (stage := task_stage(kind, manifest)) in LABELS and state != RECOVERED
     ]
+    # 已结束长场本就要读整场覆盖。只有有效任务全部完成，才随同一次读取统计。
+    if (
+        bundle_completed
+        and len(tasks) >= 3000
+        and all(state in ("SUCCESS", "CANCELLED") for _, state, _ in tasks)
+    ):
+        detailed = True
     replaced: set[UUID] = set()
     if detailed:
         superseded = [

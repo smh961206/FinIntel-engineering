@@ -23,6 +23,7 @@ from finintel.db.models import (
     Task,
 )
 from finintel.db.session import Database, DatabaseSettings
+from finintel.live_media_cleanup import recording_media_delete_blocker
 from finintel.live_read import detail_query
 from finintel.recording.archive_check import check_run
 from finintel.recording.cleanup_preview import cleanup_preview
@@ -256,6 +257,27 @@ async def _exercise(root: Path, container: str, *, priming: bool = False) -> Non
                 content_id=other, blob_id=blob.id, kind="audio", retention_class="seven_days"
             )
             db.add(shared)
+        # 只在未提交的测试事务中组合保护，核对聚合查询优先级与释放条件。
+        async with database.session() as db:
+            live = await db.get_one(LiveSession, sid)
+            linked = await db.get_one(MediaArtifact, artifact.id)
+            media = await db.get_one(MediaBlob, linked.blob_id)
+            hold = MediaHold(artifact_id=linked.id, reason="playback")
+            db.add(hold)
+            media.state = "quarantined"
+            linked.pinned = True
+            await db.flush()
+            assert "锁定" in (await recording_media_delete_blocker(db, live) or "")
+            linked.pinned = False
+            await db.flush()
+            assert "播放" in (await recording_media_delete_blocker(db, live) or "")
+            hold.released_at = now
+            await db.flush()
+            assert "隔离" in (await recording_media_delete_blocker(db, live) or "")
+            linked.released_at = now
+            await db.flush()
+            assert await recording_media_delete_blocker(db, live) is None
+            await db.rollback()
         assert "有其他媒体引用同一文件" in (await cleanup_preview(database, root, sid)).blocks
         with pytest.raises(ValueError, match="其他媒体引用"):
             await prepare(database, root, sid)

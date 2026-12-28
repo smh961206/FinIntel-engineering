@@ -13,7 +13,7 @@ from itertools import batched
 from pathlib import Path, PurePosixPath
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import (
@@ -62,12 +62,9 @@ def _run_prefixes(run_ids: list[UUID]) -> list[str]:
     return [f"{run_id.hex}/%" for run_id in run_ids]
 
 
-async def _recording_rows(
-    db: AsyncSession,
-    live: LiveSession,
-    *,
-    lock: bool = False,
-) -> list[tuple[MediaArtifact, MediaBlob]]:
+async def _recording_query(
+    db: AsyncSession, live: LiveSession
+) -> Select[MediaArtifact, MediaBlob] | None:
     run_ids = list(
         await db.scalars(
             select(RecordingRun.id)
@@ -76,10 +73,10 @@ async def _recording_rows(
         )
     )
     if not run_ids:
-        return []
+        return None
     segment_artifacts = select(MediaSegment.artifact_id).where(MediaSegment.run_id.in_(run_ids))
     prefixes = _run_prefixes(run_ids)
-    statement = (
+    return (
         select(MediaArtifact, MediaBlob)
         .join(MediaBlob, MediaBlob.id == MediaArtifact.blob_id)
         .where(
@@ -89,8 +86,19 @@ async def _recording_rows(
                 *(MediaBlob.relative_path.like(prefix) for prefix in prefixes),
             ),
         )
-        .order_by(MediaArtifact.id)
     )
+
+
+async def _recording_rows(
+    db: AsyncSession,
+    live: LiveSession,
+    *,
+    lock: bool = False,
+) -> list[tuple[MediaArtifact, MediaBlob]]:
+    statement = await _recording_query(db, live)
+    if statement is None:
+        return []
+    statement = statement.order_by(MediaArtifact.id)
     if lock:
         statement = statement.with_for_update()
     return [(artifact, blob) for artifact, blob in (await db.execute(statement)).all()]
@@ -154,20 +162,38 @@ async def missing_asr_protection(db: AsyncSession, live: LiveSession, ids: list[
 
 async def recording_media_delete_blocker(db: AsyncSession, live: LiveSession) -> str | None:
     """检查会阻止删除本场录像的锁定、hold 和隔离状态。"""
-    rows = await _recording_rows(db, live)
-    active = [(artifact, blob) for artifact, blob in rows if artifact.released_at is None]
-    if any(artifact.pinned for artifact, _ in active):
-        return "本场有已锁定的录像，请先解除媒体锁定后再删除。"
-    active_ids = [artifact.id for artifact, _ in active]
-    if active_ids and await db.scalar(
+    statement = await _recording_query(db, live)
+    if statement is None:
+        return None
+    # 本场可能有数千条引用。只读保护不加载文件元数据，也不将全部 UUID 回传 SQL。
+    active = (
+        statement.with_only_columns(MediaArtifact.id, MediaArtifact.pinned, MediaBlob.state)
+        .where(MediaArtifact.released_at.is_(None))
+        .cte()
+    )
+    hold = (
         select(MediaHold.id)
-        .where(MediaHold.artifact_id.in_(active_ids), MediaHold.released_at.is_(None))
-        .limit(1)
-    ):
+        .join(active, active.c.id == MediaHold.artifact_id)
+        .where(MediaHold.released_at.is_(None))
+        .exists()
+    )
+    pinned, held, isolated, active_ids = (
+        await db.execute(
+            select(
+                func.bool_or(active.c.pinned),
+                hold,
+                func.bool_or(active.c.state == "quarantined"),
+                func.array_agg(active.c.id),
+            )
+        )
+    ).one()
+    if pinned:
+        return "本场有已锁定的录像，请先解除媒体锁定后再删除。"
+    if held:
         return "本场录像仍被播放、转写或导出使用，请稍后再删除。"
-    if await missing_asr_protection(db, live, active_ids):
+    if await missing_asr_protection(db, live, active_ids or []):
         return "本场还有转写失败的原始音频，请先核对转写和媒体保护记录。"
-    if any(blob.state == "quarantined" for _, blob in active):
+    if isolated:
         return "本场录像处于隔离保护状态，无法直接删除。"
     return None
 

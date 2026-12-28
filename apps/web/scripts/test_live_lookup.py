@@ -532,6 +532,47 @@ def verify(
             page.wait_for_function(ready)
             original = video.element_handle()
             assert original
+            # 同片往返不能重挂播放器、额外请求录像或丢失暂停意图。
+            requests: list[str] = []
+            page.on(
+                "request",
+                lambda request: (
+                    requests.append(request.url)
+                    if "/playback/" in request.url
+                    else None
+                ),
+            )
+            rail = media.get_by_role("slider", name="会话回放位置")
+            for target in (350, 1250, 650, 1450, 300, 1000, 420, 0):
+                rail.fill(str(target))
+                page.wait_for_function(
+                    """ms => {
+                      const v = document.querySelector("video:not([hidden])");
+                      return v?.readyState >= 2 && v.paused && !v.seeking &&
+                        Math.abs(v.currentTime * 1000 - ms) <= 1;
+                    }""",
+                    arg=target,
+                )
+                expect(rail).to_have_value(str(target))
+                assert original.evaluate("v=>v.isConnected")
+            activate(tabs.get_by_role("button", name="逐字稿", exact=True))
+            pane = page.get_by_label("逐字稿分片", exact=True)
+            for ms, text in [(1000, "离线分片 1"), (0, "双行字幕")]:
+                row = pane.locator(f'[data-source="{ms}"]').first
+                activate(row)
+                expect(row).to_have_attribute("data-playing-transcript", "true")
+                expect(media.get_by_role("note", name="视频字幕")).to_contain_text(text)
+                expect(rail).to_have_value(str(ms))
+                page.wait_for_function(ready)
+                assert original.evaluate(
+                    "(v,t)=>v.isConnected && v.paused && Math.abs(v.currentTime*1000-t)<=1",
+                    ms,
+                )
+            assert not requests, requests
+            print(
+                width,
+                "同片八次定位与两次点句复用播放器，额外录像请求为零，播放时钟误差不超过 1 毫秒",
+            )
             before = media.bounding_box()
             assert media.locator(".player-actions").evaluate(
                 "n=>n.scrollWidth<=n.clientWidth+1"
