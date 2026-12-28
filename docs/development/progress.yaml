@@ -1566,6 +1566,7 @@ tasks:
     evidence: []
     remaining: UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
   M1-14:
+    master_release_20261228: 3b7977d2 修正常驻调度选取。API、Scheduler、Collector 各 389 份运行文件与主线一致，Web 558 份文件核对通过。候选 219 项通过，旧 Worker 副本分章 1 通过、36 失败。三个消费者无排空接口，出口和数据库未切换。见 docs/development/M1-14.md。
     stream_pg_20261228: 基线 adc2f83a。独立匿名磁盘卷 PG17.12 三项通过。三批到件与期初任务共 14 件各成功一次，独立进程退出后一笔已结算复用、一笔未知保留待核账，恢复零重发。新版受控排空跨业务初始租约后完成，另一消费者接手新单。入口离线 44 项通过。见 docs/development/M1-14.md。
     bootstrap_b7: 2026-12-28 基线 6305d93a。旧版批消费者参数、锁定依赖及内存队列，隔离子进程收到一次真实 SIGTERM 后等待 31 秒仍在处理，回调完成后自然退出，新单未取。长时样本与两项模拟拒绝切换回归共 3 项通过。见 docs/development/M1-14-bootstrap.md。
     release_f0c9fa27: 交接保护已合主线，旧 Worker 未切换，首次排空证据仍缺失，真实续接和防重复计费待验。
@@ -1583,6 +1584,7 @@ tasks:
     - scripts/test_worker_bootstrap_signal.py
     - scripts/test_m1_pipeline.sh
     - backend/tests/integration/test_worker_stream_pg.py
+    - backend/tests/test_worker_catchup.py
     - scripts/test_worker_resume_entry.py
     - backend/tests/integration/test_worker_resume.py
     - backend/tests/integration/test_worker_dispatch_recovery_pg.py
@@ -1590,7 +1592,7 @@ tasks:
     - backend/tests/integration/test_worker_catchup_pg.py
     - backend/tests/integration/test_worker_terminal_fence.py
     - backend/tests/integration/test_worker_manifest_gap.py
-    remaining: 原 35 项 PG 证据止于 4fc668de，当前仅新增三项独立 PG 验证。B7 和新版受控续租未覆盖旧镜像信号转发、防重启、旧业务续租及兼容回退，首次切换仍阻塞。未部署，实机切换回退、长时积压与过载、真实续接、费用和录制不受影响待核验。
+    remaining: 原 35 项 PG 证据止于 4fc668de，当前仅新增三项独立 PG 验证。B7 和新版受控续租未覆盖旧镜像信号转发、防重启、旧业务续租及兼容回退，首次切换仍阻塞。Worker 未部署，实机切换回退、长时积压与过载、真实续接、费用和录制不受影响待核验。
   M2-07:
     status: not_started
     evidence: []
