@@ -7,7 +7,7 @@
 
 ## 任务入口
 
-后续开发严格按[五个方向的交付计划](docs/development/delivery-plan.md)和[73 项对照表](docs/development/delivery-map.md)选题。用户明确恢复前只做所要求的文档工作，不能沿用旧排程自动开工。恢复后默认单人、单任务，按需读目标行和相关验收段。先明确用户能验证的结果、依赖、用量边界和停止条件。执行[Token 控制规则](docs/development/delivery-plan.md#执行纪律与-token-开销)，不为保持并行度派工，不重复构建相同版本。按[交付记录](docs/development/delivery-plan.md#交付记录)区分合入、上线与真实验收。
+按[五个方向的交付计划](docs/development/delivery-plan.md)和[73 项对照表](docs/development/delivery-map.md)选题。每轮按用户授权启动，默认单人、单任务。先明确可验结果、依赖、用量边界和停止条件，遵守[Token 规则与角色配置](docs/development/delivery-plan.md#执行纪律与-token-开销)。按[交付记录](docs/development/delivery-plan.md#交付记录)区分合入、上线与真实验收。
 
 先读 [START-HERE.md](START-HERE.md)、`docs/architecture/decisions.md` 的修订表和 `docs/development/backlog.yaml` 中对应任务。用 `backend/.venv/bin/python scripts/task_context.py <ID>` 同查计划、依赖和待验项，需要完整任务字段时加 `--full`。每次只实现一个明确 ID（或用户明确批准的一组），遵守依赖与 POC gate；先读关联 PRD BR/AT、UI、领域契约和 ADR。用户新决策 > 已批准决策/PRD/UI > 对应版本化契约 > 建议参数；冲突记录 ADR，不自行扩大范围。ARCH-01～84 全部已批准，所有 POC 门槛保留；允许离线设计/POC准备，不自动运行真实服务。
 
