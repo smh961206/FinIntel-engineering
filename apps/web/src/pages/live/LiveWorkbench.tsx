@@ -7,7 +7,16 @@ import { SummaryStatus } from "./SummaryStatus";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { measurePlayer } from "../../lib/stickyOffset";
 import { PanelHeading } from "../../components/PanelHeader";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { gapTarget, type GapPlayer } from "./confirmedGap";
+import {
+  useImperativeHandle,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FileText, ListTree, Film, AudioLines, ArrowRight, LocateFixed, X } from "lucide-react";
 
 import { documentGaps, readingListGaps, withGaps } from "./InlineGaps";
@@ -64,12 +73,14 @@ type Topic = ApiSchemas["TimelineEntry"];
 const maxSliceLookupPages = 10;
 
 interface Props {
+  diagnosticPlayer?: React.Ref<GapPlayer>;
   origin?: TaskResultOrigin | null;
   summaryAction?: React.ReactNode;
   summary?: ApiSchemas["LiveTranscriptSummary"] | undefined;
   session: ApiSchemas["LiveSession"];
   segments: readonly Segment[];
   timeline: ApiSchemas["Timeline"] | null | undefined;
+  progressSeek?: React.Ref<(ms: number) => void> | undefined;
   taskStart?: number | null;
   taskSequence?: number | null;
   openPanel?: PanelName;
@@ -82,9 +93,11 @@ interface Props {
 }
 
 export function LiveWorkbench({
+  diagnosticPlayer,
   origin,
   summary,
   summaryAction,
+  progressSeek,
   taskStart = null,
   taskSequence = null,
   openPanel,
@@ -497,6 +510,44 @@ export function LiveWorkbench({
       seek(ms, true);
     },
     [pause, seek],
+  );
+
+  useImperativeHandle(
+    progressSeek,
+    () => (ms: number) => {
+      if (!playback || playback.resolve(ms) !== ms || !hasVideoAt(playback, ms)) return;
+      holdTranscript("inspect");
+      setTimelineHold(true);
+      showPlayback(ms);
+    },
+    [playback, holdTranscript, showPlayback],
+  );
+  useImperativeHandle(
+    diagnosticPlayer,
+    () => (request) => {
+      if (
+        !source ||
+        !player.current ||
+        awaitingTarget ||
+        failures?.playback ||
+        session.id !== request.sessionId
+      )
+        return false;
+      const ms = gapTarget(source, request);
+      if (ms === null || !hasVideoAt(playback, ms)) return false;
+      setSliceStatus("done");
+      setClickedLine(null);
+      pause();
+      setRequest((old) => ({
+        ms,
+        revision: old.revision + 1,
+        reveal: true,
+        play: true,
+        muted: playbackIntent.current.muted,
+      }));
+      return true;
+    },
+    [source, awaitingTarget, failures?.playback, session.id, playback, pause],
   );
 
   const lineTargets = useMemo(() => {
@@ -918,7 +969,7 @@ export function LiveWorkbench({
           <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-clip rounded-lg">
             <ContentTabs
               aria-label="切换工作区"
-              className="reading-tabs mb-3 flex-nowrap items-center gap-4 border-b border-border bg-surface px-3"
+              className="reading-tabs mb-2 flex-nowrap items-center gap-1 border-b border-border bg-surface px-2 pt-1.5"
               onKeyDown={(event) => {
                 if (event.key === "Home") switchPanel(panels[0] ?? defaultReadingPanel);
                 else if (event.key === "End") switchPanel(panels.at(-1) ?? defaultReadingPanel);
@@ -943,13 +994,16 @@ export function LiveWorkbench({
                   }
                   aria-description={statuses[name].label}
                   title={statuses[name].detail}
-                  className="h-11 min-w-0 gap-1 whitespace-nowrap rounded-none px-1.5 text-sm after:inset-x-1.5 aria-pressed:font-semibold"
+                  className="h-11 min-w-0 flex-1 gap-1.5 whitespace-nowrap rounded-t-md rounded-b-none px-1 text-sm after:inset-x-1/4 aria-pressed:bg-accent/7 aria-pressed:font-semibold aria-pressed:hover:bg-accent/10"
                   active={panelName === name}
                   tabIndex={panelName === name ? 0 : -1}
                   onClick={() => switchPanel(name)}
                 >
+                  <TabStatus
+                    status={statuses[name]}
+                    icon={name === "总结" ? FileText : name === "时间轴" ? ListTree : AudioLines}
+                  />
                   {name}
-                  <TabStatus status={statuses[name]} />
                 </ContentTab>
               ))}
             </ContentTabs>

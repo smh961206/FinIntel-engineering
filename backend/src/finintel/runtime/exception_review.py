@@ -37,7 +37,13 @@ def reviewable(task: Task) -> bool:
     return (
         task.state == "FAILED"
         and task.content_id is not None
-        and task_stage(task.kind, task.input_manifest) in STAGE_LABELS
+        and (
+            task_stage(task.kind, task.input_manifest) in STAGE_LABELS
+            or (
+                task.kind == "prompt.test.rebuild"
+                and task.control_reason == "PROMPT_REVIEW_SOURCE_UNAVAILABLE"
+            )
+        )
     )
 
 
@@ -55,6 +61,24 @@ async def read_reviews(
                 LiveSession.state.in_(("CLOSED", "INTERRUPTED")),
             )
         )
+    )
+    # 提示词重建属于辅助任务，仅已删除直播的旧输入不可用时允许归档。
+    # 始终保留已归档记录的撤销入口，不改变五阶段统计范围。
+    rebuilds = [
+        t.content_id for t in failed if t.kind == "prompt.test.rebuild" and t.content_id in ended
+    ]
+    deleted = (
+        set(
+            await db.scalars(
+                select(LiveSession.content_id).where(
+                    LiveSession.content_id.in_(rebuilds),
+                    ~visible("live", LiveSession.id),
+                    LiveSession.state.in_(("CLOSED", "INTERRUPTED")),
+                )
+            )
+        )
+        if rebuilds
+        else set()
     )
     markers = {
         r.key: r.value
@@ -100,6 +124,8 @@ async def read_reviews(
         else:
             marker = markers.get(REVIEW_KEY + str(t.id), {})
             archived = marker.get("revision") == t.revision and marker.get("archived") is True
+            if t.kind == "prompt.test.rebuild" and t.content_id not in deleted and not archived:
+                continue
             token = marker.get("token", "new")
             status: ExceptionStatus = "SOURCE_LOST" if t.id in lost else "REPROCESS"
             result[t.id] = Review(
@@ -137,7 +163,9 @@ async def change_review(db: AsyncSession, key: UUID, archived: bool, match: str)
     ).one()
     if held or recovered:
         raise HTTPException(409, "任务已恢复或仍待核对，请刷新后查看")
-    review = (await read_reviews(db, [task], set(), set()))[key]
+    review = (await read_reviews(db, [task], set(), set())).get(key)
+    if review is None or review.tag is None:
+        raise HTTPException(409, "当前记录不支持归档，请刷新任务后核对")
     if review.tag != match:
         raise HTTPException(412, "任务或归档状态已变化，请刷新后再操作")
     if review.archived == archived:

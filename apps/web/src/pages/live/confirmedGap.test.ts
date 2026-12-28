@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ApiSchemas } from "../../api/client";
-import { confirmedGap } from "./confirmedGap";
+import { confirmedGap, gapTarget } from "./confirmedGap";
 import { playbackView } from "./playbackTime";
 
 type Span = ApiSchemas["PlaybackSpan"];
@@ -137,4 +137,22 @@ it("不以直播窗口作恢复点，另有后续在播窗口不改变历史归�
   expect(confirmedGap({ ...index(before, gap), live }, 1000)).toBeNull();
   expect(confirmedGap({ ...internal, live }, 1000)).toBeNull();
   expect(confirmedGap({ ...between, live: { ...live, start_ms: 2600 } }, 1000)).toEqual(expected);
+});
+
+it("诊断回放限定本场和当前端点，最多回看五秒且不跨前一缺口", () => {
+  const request = { sessionId: "session", start: 1000, end: 1500, side: "before" as const };
+  expect(gapTarget(between, request)).toBe(0);
+  expect(gapTarget(internal, { ...request, side: "after" })).toBe(1500);
+  expect(gapTarget(internal, { ...request, sessionId: "other" })).toBeNull();
+  expect(gapTarget(internal, { ...request, end: 1501 })).toBeNull();
+  expect(gapTarget({ ...internal, media_gap_pending: true }, request)).toBeNull();
+  expect(
+    gapTarget({ ...internal, media_gaps: [{ ...gap, start_ms: 300, end_ms: 700 }, gap] }, request),
+  ).toBe(700);
+  expect(gapTarget(index(before, gap), request)).toBeNull();
+  const longer = {
+    ...index(video("v", 0, 30000)),
+    media_gaps: [{ ...gap, start_ms: 18000, end_ms: 19500 }],
+  };
+  expect(gapTarget(longer, { ...request, start: 18000, end: 19500 })).toBe(13000);
 });

@@ -47,7 +47,7 @@ function stageActivity(row: Stage) {
   if (row.pending > 0)
     return {
       badge: "等待处理",
-      tone: "accent" as const,
+      tone: "warning" as const,
       text: title + "等待处理" + (row.pending > 1 ? `（${row.pending} 项）` : ""),
     };
   return null;
@@ -64,6 +64,14 @@ export function stageCurrentStatus(row: Stage) {
     return { badge: "已完成", tone: "success" as const, text: title + "成功" };
   const label = knownState(row.state) ? taskStateLabels[row.state] : row.state;
   return { badge: label, tone: "neutral" as const, text: title + label };
+}
+
+export function sessionTasksRunning(session: ApiSchemas["LiveSession"]) {
+  return (
+    !!session.stage_health?.some((row) => row.running > 0) ||
+    !!session.task_groups?.some((group) => group.state === "RUNNING") ||
+    session.analysis_progress?.summary_state === "PROCESSING"
+  );
 }
 
 export function sessionTasksActive(session: ApiSchemas["LiveSession"]) {

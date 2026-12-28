@@ -1151,6 +1151,7 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
+    poll_history_20261228: 本机 e0a5a509 已部署。三账号更新后轮询成功，模拟双平台含最终关场，待真实新场次核对。见 docs/development/M1-05.md。
     status: in_progress
     history: docs/history/progress/M1-02.yaml
     remaining: 已交六场基线，独立应录清单缺失，漏录率与真实开播延迟待验。12 月 27 日抖音 11:08 与 12 月 26 日 B 站 21:19 场的录制运行已全部退役，停止这两场的恢复补登、媒体核验与回放复验，保留历史证据。取得授权且录制保护通过后，优先复核 12 月 27 日抖音 10:54 与 12 月 26 日 B 站 18:58 场封存、双轨缺口和实际回放。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。扩展临时库并发、关场更正、候选部署与作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
@@ -1280,16 +1281,17 @@ tasks:
       - backend/tests/integration/test_live_pipeline.py
   M1-04:
     ai_progress_320:
-      status: not_started
+      status: in_progress
       acceptance: NOT_RUN
-      scope: 2026-12-28 仅确认需求、交互和计划。P0 全量及纠错、分句分段、主题统计纳入，其他另排。
+      scope: 2026-12-28 已实现 P0 及纠错、分句分段、主题统计的离线版本，其他另排。未部署，真实长场与移动真机待验。
+      evidence: docs/development/M1-04/ai-progress.md
     release_f0c9fa27: 跨场返回时先复核场次详情与回放索引再预载已上线。窄屏首次详情替代响应已核验，跨场不一致数据仍待核验。
     playback_controls_319: 5e25f5a4 已部署本机 Web。字幕一键开关与五档回看经隔离 Chrome 合成视频复验通过，真机与真实长场待验。见 docs/development/R2.md。
     status: in_progress
     delivery_316: bec666b1 已合入空识别开关、总结精简、旧标题与同场导航。12 月 28 日首轮本机 API 和 Web 已发布。首轮真实登录后直播查询超时，fb2b8345 上线后未再现。分组标题与总结发布归属通过。02:50 受限预载中 390 像素首次访问样本时索引先到，3 次预载被隔离，首次告警保留，03:35～03:37 终验通过。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-04.yaml
     requirement_documents: [docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md, docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-299.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-308.md, docs/adr/ADR-319.md]
-    remaining: ADR-320 尚未开发。待验同场任务统计、连续位置、覆盖、异常定位及三类产出。11:08 场已用候选版本只读核对时间轴摘录提示，待实际页面复验。时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
+    remaining: ADR-320 已有离线证据。实播待验同场任务统计、连续位置、覆盖、异常定位及三类产出。11:08 场已用候选版本只读核对时间轴摘录提示，待实际页面复验。时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
     evidence:
       - docs/development/R2.md
       - docs/development/M1-07-topic-recovery-20261228.md
@@ -1324,14 +1326,12 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-05:
-    status: not_started
-    evidence: []
-    requirement_documents:
-      - docs/adr/ADR-134.md
-      - docs/architecture/capture-media.md
-      - docs/product/PRD.md
-    entry_gate: M1-02 passed 后按 ADR-168 安排 P1，不等待 M2-01/M2-02；M1-03/M1-04 的现有实施依赖保持。真实转写与使用依赖未证明释放的文件禁止自动清理。
-    scope: 直播关场后冗余录制文件自动回收专项，所有运行时验证及实际节省空间尚未执行。
+    status: in_progress
+    evidence: [docs/development/M1-05.md, backend/tests/integration/test_recording_reclaim.py]
+    requirement_documents: [docs/adr/ADR-134.md, docs/adr/ADR-322.md, docs/architecture/capture-media.md, docs/product/PRD.md]
+    entry_gate: P0 离线验证提前，真实回收仍等 M1-02 passed、授权及逐文件证明。
+    scope: FLV、MP4、MPEG-TS 三组合成分卷可重建样本已验证。录制器双输出另两组 TS 重封装摘要不符，已验证拒绝回收。未启用生产自动回收。
+    remaining: 真实媒体等价证明、读取互斥、长场与故障恢复、双平台 CAP-10、DB-08、AT-014。
   M1-06:
     status: in_progress
     history: docs/history/progress/M1-06.yaml
@@ -1349,6 +1349,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
     evidence: [docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-07-gap-20261228.md, docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
+    deleted_live_review_20261228: 已删除直播的同场提示词重建输入不可用失败沿用归档与撤销。执行及核验见 docs/development/M1-08.md。
     task_center_321: UI-037 第一批手选直播与条件组合已做离线回归。未部署，真实跨页、工程来源及后续批次未验。见 docs/development/M1-08/task-center.md。
     exception_review_20261228: 41a2348f 本机分服务上线。五阶段 254 条历史失败中 204 条已恢复、41 条未恢复、9 条原响应待核。三场均可读。未付费重做，合成归档和只读验证范围见 docs/development/M1-08.md。
     history_projection_20261228: 177ee628 已部署至 API、Web 和三台 Worker，bd7adeac 仅补发 API。PG17 隔离回归 12 项通过，三场 12 条已恢复、8 条已替代、报告均可读。全库剩余和未验见 docs/development/M1-08.md。
@@ -1569,12 +1570,15 @@ tasks:
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
     remaining: ADR-321 的选场、版本交集与四区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
-    playback_controls: 2026-12-28 UI-042 移除回放下方模式栏，设置与断流反馈移入画面，长场主题刻度抽稀。离线 Chrome 合成录像验证通过，未部署，真实长场及真机待验。见 R2.md。
+    recording_process: UI-042、D07-09、D07-15。3d218ad1 合入，诊断、轮询历史及封存统计按 e0a5a509 范围本机部署。待自然实播和真机，外部上传和生产回收未接入。见 docs/development/M1-05.md。
+    playback_controls: 2026-12-28 16:34 UI-042 播放器 P0 随 eace112b 本机 Web 独立上线，含 0bc66ad8 移除底栏和 e1fb14e7 四项优化。挂载包通过合成 MP4、HLS 浏览器回归。真实长场、登录态及真机待验，见 R2.md。
     ai_progress_320:
-      status: not_started
+      status: in_progress
       acceptance: NOT_RUN
-      scope: 2026-12-28 仅确认需求、交互和计划。P0 全量及纠错、分句分段、主题统计纳入，其他另排。
+      scope: 2026-12-28 已实现 P0 及纠错、分句分段、主题统计的离线版本，其他另排。未部署，真实长场与移动真机待验。
+      evidence: docs/development/M1-04/ai-progress.md
     requirement_documents: [docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md]
+    reading_tab_icons_317: 2026-12-28 阅读页签等宽排列，状态图标原位切换，列表保留一枚总结标签。Web 022ead97 已上线，后续 e1fb14e7 保留此改动。可访问的页面资源和三场只读数据经隔离浏览器复验，见 R2.md。登录后与真机待验。
     reading_status_compact_317: 2026-12-28 列表单条提示与单行阅读页签已通过本地构建、181 项回归和三场数据隔离浏览器验证。未发布，登录后与真机待验。详见 R2.md。
     reading_status_317: 2026-12-28 16:05 已核对本机 API 定向更新 58e9330f 和 Web 8daa3a77。三场的分项状态、正文、恢复链接和五阶段统计经运行服务只读查询及隔离 Chrome 验证。证据见 R2.md，登录后端到端与真机待验。
     reading_actions_317: 2026-12-28 15:36 本机 Web 独立上线 4b218899。在总结页直接预览重新生成，其余四个阶段从处理进度进入。详见 R2.md，真实重做与账单待验。
@@ -1589,7 +1593,7 @@ tasks:
     resume_candidate: 候选 f1a5dee1 含 87caea29 的可见合句分片定位和手动移开后首行续读，未据此认定发布或真机通过。见 docs/development/consistency-20261228/README.md。
     evidence: [docs/development/R1.md, docs/development/R2.md]
     completed_scope: UI-042 离线开发。总览任务范围隔离、监控直达及在播账号核对。近期直播带入平台与北京发现日，原查询隔离，复核最近三场本机续读。分来源恢复筛选及页码。桌面分栏、窄屏收起画面、手动阅读、按原分片跨页续读、回看倍速、快捷键、按证据连续观看和核对原始时间，以及独立字幕、原稿校时读取见 R2.md。旧版换稿和主题跳稿记录仅适用于原版本。已修正失效引用、旧选区、续播首帧与同起点字幕。合入 cf79b71c，发布子集通过离线跨包回归，尚未切换。
-    remaining: ADR-320 弹窗专项未开始，待验五阶段样式、异常展开、窄屏和返回。按 R2.md 复查发布条件。待核对长场字幕、双稿查询的 PG17 实测、移动真机短总结、校对正文与选区、按主题归集、真实长场断流和跨端恢复、导出发布及其余确认项。正式依赖 M1-02、M1-04、M1-07、M1-10 未通过。真机、实播和外部发布未验收。
+    remaining: ADR-320 弹窗已有离线证据，真机待验五阶段样式、异常展开、窄屏和返回。按 R2.md 复查发布条件。待核对长场字幕、双稿查询的 PG17 实测、移动真机短总结、校对正文与选区、按主题归集、真实长场断流和跨端恢复、导出发布及其余确认项。正式依赖 M1-02、M1-04、M1-07、M1-10 未通过。真机、实播和外部发布未验收。
   M1-12:
     status: in_progress
     evidence: [docs/development/R1.md]

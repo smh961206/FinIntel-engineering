@@ -25,7 +25,7 @@ backend/.venv/bin/python scripts/task_context.py M1-02
 
 ## 直播监控
 
-[开发路线](docs/development/roadmap.md)按 ADR-168 优先推进 M1 直播闭环，M1-05 须等 M1-02 正式通过。
+[开发路线](docs/development/roadmap.md)按 ADR-168 优先推进 M1 直播闭环，[M1-05 离线专项](docs/development/M1-05.md) 提前至 P0，真实回收须等 M1-02 正式通过。
 [M1-14](docs/development/M1-14.md) 为 P0，跟进 Worker 逐实例发布、中断续接、积压追赶和费用核对。按专项报告区分隔离验证、部署和真实验收。
 
 [实际轮询](backend/src/finintel/collection/live_poll.py)按平台账号隔离，正常周期 5 秒。自动绑定未命中允许手填核验（ADR-058）。B 站核验标准房间和 UID。抖音已核验房间优先走 `web/enter`，保留按数字 UID 查询开播状态及当次房间经 reflow 解析长期绑定的路径（ADR-029、ADR-030、ADR-149、ADR-150）。异常不清空已有绑定，UNKNOWN 不确认下播。详见[绑定与取流](docs/architecture/live-room-binding-v2.md)。

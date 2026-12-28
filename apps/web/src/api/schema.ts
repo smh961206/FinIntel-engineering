@@ -515,6 +515,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/live-sessions/{session_id}/polls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 本场已提交的逐次轮询，按时间倒序，每页 30 条 */
+        get: operations["listLivePolls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/live-sessions/{session_id}/playback": {
         parameters: {
             query?: never;
@@ -3172,6 +3189,70 @@ export interface components {
             ffmpeg_error_code?: string | null;
             ffmpeg_exit_code?: number | null;
         };
+        LivePollEntry: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            checked_at: string;
+            duration_ms: number | null;
+            /** @enum {string} */
+            status: "LIVE" | "OFFLINE" | "UNKNOWN";
+            /** @enum {string|null} */
+            reason: "AUTH" | "BINDING" | "ERROR" | "LIMITED" | "PAUSED" | "VERIFY" | null;
+            /** Format: date-time */
+            next_at: string | null;
+        };
+        LivePollPage: {
+            /** Format: uuid */
+            session_id: string;
+            items: components["schemas"]["LivePollEntry"][];
+            /** Format: uuid */
+            next_cursor: string | null;
+        };
+        /**
+         * @description 按运行序号返回的本场录制证据。字节数为清单或登记值，不代表磁盘实占或可回收量。时间缺失不补算。
+         * @example {
+         *       "run_no": 1,
+         *       "started_at": "2026-12-28T01:00:01Z",
+         *       "first_at": "2026-12-28T01:00:03Z",
+         *       "protocol": "FLV",
+         *       "archive": "PENDING",
+         *       "retired": false
+         *     }
+         */
+        RecordingRunTrace: {
+            run_no: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ended_at?: string | null;
+            /** Format: date-time */
+            first_at?: string | null;
+            /** Format: date-time */
+            last_at?: string | null;
+            /** Format: date-time */
+            recovered_at?: string | null;
+            /** Format: date-time */
+            stalled_at?: string | null;
+            /** @enum {string|null} */
+            protocol?: "FLV" | "HLS" | null;
+            /** @enum {string|null} */
+            stop_reason?: "NETWORK" | "TIMEOUT" | "STREAM_ENDED" | "STATUS_STALE" | "AUTH_UNKNOWN" | "AUTH_BLOCKED" | "OFFLINE" | "TARGET_CHANGED" | "MANUAL" | "PERMISSION_DENIED" | "PRECHECK" | "STORAGE" | "FAILURE" | null;
+            candidate_failure?: string | null;
+            stop_error?: components["schemas"]["RecordingStopError"] | null;
+            /** @enum {string} */
+            archive: "FINAL" | "PARTIAL" | "PENDING" | "UNKNOWN";
+            /** @description 运行已纳入本场删除计划，不等于磁盘已释放 */
+            retired: boolean;
+            /** Format: date-time */
+            first_registered_at?: string | null;
+            input_bytes?: number | null;
+            input_parts?: number | null;
+            mkv_count?: number | null;
+            mkv_bytes?: number | null;
+            ts_count?: number | null;
+            ts_bytes?: number | null;
+        };
         /**
          * @description 仅直播详情。DNS 按最终失败的 FLV 候选计数。媒体缺口只汇总已登记双轨 PTS 区间，跨运行和未核验部分不推算。
          * @example {
@@ -3242,6 +3323,94 @@ export interface components {
             /** Format: uuid */
             task_id: string | null;
         };
+        LiveStageCounts: {
+            completed: number;
+            cancelled: number;
+            checking: number;
+            executions: number;
+            replaced: number;
+            registering: number;
+            queued: number;
+            dependency: number;
+            retrying: number;
+            auth: number;
+            budget: number;
+            other: number;
+        };
+        /**
+         * @description 按需返回同场只读快照。位置截至首个未核验区间，缺口终点未知时不推算。统计缺证据返回 null。
+         * @example {
+         *       "duration_ms": 4800000,
+         *       "audio_ms": 4800000,
+         *       "text_ms": 4800000,
+         *       "recognized": 120,
+         *       "audio_pieces": 120,
+         *       "corrected": 118,
+         *       "text_pieces": 120,
+         *       "proposals": null,
+         *       "accepted": 0,
+         *       "unchanged": 118,
+         *       "edit_samples": 118,
+         *       "proposal_samples": 0,
+         *       "layout_windows": 19,
+         *       "layout_total": 20,
+         *       "sentences": null,
+         *       "paragraphs": null,
+         *       "sentence_breaks": 43,
+         *       "paragraph_breaks": 12,
+         *       "topics": null,
+         *       "excerpts": null,
+         *       "latest_topic_ms": null,
+         *       "topic_windows": 0,
+         *       "topic_waiting": 1,
+         *       "topic_failed": 0,
+         *       "asr_until_ms": 4800000,
+         *       "correct_until_ms": 4760000,
+         *       "correct_gap_end_ms": 4800000,
+         *       "layout_until_ms": 4560000,
+         *       "topics_until_ms": 0
+         *     }
+         */
+        LiveProcessingSnapshot: {
+            asr_gap_end_ms?: number | null;
+            correct_gap_end_ms?: number | null;
+            layout_gap_end_ms?: number | null;
+            topics_gap_end_ms?: number | null;
+            layout_unknown?: number | null;
+            layout_simulated?: number | null;
+            layout_pending?: number | null;
+            duration_ms: number | null;
+            audio_ms: number | null;
+            text_ms: number | null;
+            recognized: number | null;
+            audio_pieces: number | null;
+            corrected: number | null;
+            text_pieces: number | null;
+            proposals: number | null;
+            accepted: number | null;
+            unchanged: number | null;
+            edit_samples: number | null;
+            proposal_samples: number | null;
+            layout_windows: number | null;
+            layout_total: number | null;
+            sentences: number | null;
+            paragraphs: number | null;
+            sentence_breaks: number | null;
+            paragraph_breaks: number | null;
+            topics: number | null;
+            excerpts: number | null;
+            latest_topic_ms: number | null;
+            topic_windows: number | null;
+            topic_waiting: number | null;
+            topic_failed: number | null;
+            asr_until_ms: number | null;
+            correct_until_ms: number | null;
+            layout_until_ms: number | null;
+            topics_until_ms: number | null;
+            /** Format: uuid */
+            timeline_version_id?: string | null;
+            valid_topic_keys?: string[];
+        };
         LiveStageIssue: {
             /** Format: uuid */
             task_id: string;
@@ -3251,6 +3420,8 @@ export interface components {
             start_ms: number | null;
             end_ms: number | null;
             scope: string | null;
+            /** @description 本场唯一且与来源版本及范围匹配，定位仍须核对回放索引。 */
+            verified_start?: boolean;
             /** @description 已知错误发生在外部请求之前、且满足受控重试条件时为真；确认时服务端仍重新核对保护、成本和尝试。 */
             asr_retry_available?: boolean;
         };
@@ -3278,6 +3449,7 @@ export interface components {
             pending: number;
             running: number;
             failures: number;
+            counts?: components["schemas"]["LiveStageCounts"] | null;
             unrecovered_failures: number;
             reconciling: number;
             retries: number;
@@ -3379,8 +3551,39 @@ export interface components {
             reading_stages?: components["schemas"]["LiveReadingStage"][];
             /** @description 仅详情返回逐字稿和时间轴任务，按类型与处理状态分组，省略成功和取消。 */
             task_groups?: components["schemas"]["LiveTaskGroup"][];
+            /** @description 直播中按需读取的时长、覆盖和缺口，仅供进度窗口使用。总结状态仍取 analysis_progress。 */
+            processing_media?: components["schemas"]["LiveAnalysisProgress"] | null;
+            processing?: components["schemas"]["LiveProcessingSnapshot"] | null;
             stage_health?: components["schemas"]["LiveStageHealth"][];
             analysis_progress?: components["schemas"]["LiveAnalysisProgress"] | null;
+            /**
+             * Format: date-time
+             * @description 诊断使用的数据库采样时刻，仅详情返回。
+             */
+            recording_sampled_at?: string | null;
+            /** @description 当前未结束运行的同代租约截至采样时有效。结束或缺少采样时为空。 */
+            recording_lease_valid?: boolean | null;
+            /** @description 已提交审计的冗余文件逻辑字节数，按文件去重，不代表磁盘剩余空间增量。 */
+            recording_reclaimed_bytes?: number | null;
+            /**
+             * @description 本场诊断的只读清理保护提示，空列表不能授权删除。仅详情返回。
+             * @example [
+             *       "仍有未结束的录制"
+             *     ]
+             */
+            recording_cleanup_blocks?: string[];
+            /** @description 仅详情，逐运行的脱敏过程记录。旧服务可省略。 */
+            recording_runs?: components["schemas"]["RecordingRunTrace"][];
+            /**
+             * Format: date-time
+             * @description 仅详情，当前绑定同场监控最近一次成功时间。
+             */
+            poll_last_success_at?: string | null;
+            /**
+             * Format: date-time
+             * @description 仅详情，同场监控下次计划时间，不代表已执行。
+             */
+            poll_next_at?: string | null;
             recording_quality?: components["schemas"]["RecordingQuality"] | null;
             /** @description 仅详情返回。非空文本为当前禁止删除的原因，null 表示可确认删除。删除时服务端重新检查。 */
             delete_blocker?: string | null;
@@ -6404,7 +6607,10 @@ export interface operations {
     };
     getLive: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 打开单场进度时请求与详情同快照的任务分类和当前版本产出。未知值返回 null。 */
+                include_processing?: boolean;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -6459,6 +6665,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    listLivePolls: {
+        parameters: {
+            query?: {
+                before?: string;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅返回本场和本账号的轮询结果，旧场次不回填。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LivePollPage"];
+                };
             };
             400: components["responses"]["HTTP400"];
             401: components["responses"]["HTTP401"];

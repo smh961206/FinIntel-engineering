@@ -1,6 +1,14 @@
-import { CircleAlert, CircleX, Clock3, LoaderCircle } from "lucide-react";
+import {
+  CircleAlert,
+  CircleX,
+  Clock3,
+  LoaderCircle,
+  Sparkles,
+  type LucideIcon,
+} from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import { LiveHint } from "./LiveHint";
@@ -14,6 +22,10 @@ const tones = {
   danger: "text-danger",
   warning: "text-warning",
 };
+
+function statusColor(status: ReadingStatus) {
+  return status.tone === "accent" && !status.spinning ? "text-warning" : tones[status.tone];
+}
 
 export function ReadingStages({ session }: { session: ApiSchemas["LiveSession"] }) {
   const statuses = (["逐字稿", "时间轴", "总结"] as const).map((name) => ({
@@ -46,22 +58,36 @@ export function ReadingStages({ session }: { session: ApiSchemas["LiveSession"] 
           {statuses.map((s) => (
             <span className="flex justify-between gap-4" key={s.name}>
               {s.name}
-              <span className={tones[s.tone]}>{s.label}</span>
+              <span className={statusColor(s)}>{s.label}</span>
             </span>
           ))}
         </span>
       }
     >
-      <span aria-hidden className={current ? tones[current.tone] : "text-muted"}>
-        {label}
-      </span>
+      {!current && summary?.tone === "success" ? (
+        <Badge aria-hidden className="border-accent/15 bg-accent/7 font-medium text-accent">
+          <Sparkles className="size-3.5" />
+          {label}
+        </Badge>
+      ) : (
+        <span aria-hidden className={current ? statusColor(current) : "text-muted"}>
+          {label}
+        </span>
+      )}
       <span className="sr-only">{details}</span>
     </LiveHint>
   );
 }
 
-export function TabStatus({ status }: { status: ReadingStatus }) {
-  if (status.tone === "success" || status.tone === "neutral") return null;
+export function TabStatus({
+  status,
+  icon: PanelIcon,
+}: {
+  status: ReadingStatus;
+  icon: LucideIcon;
+}) {
+  if (status.tone === "success" || status.tone === "neutral")
+    return <PanelIcon aria-hidden className="shrink-0" />;
   const Icon = status.spinning
     ? LoaderCircle
     : status.tone === "accent"
@@ -73,11 +99,7 @@ export function TabStatus({ status }: { status: ReadingStatus }) {
     <Icon
       aria-hidden
       strokeWidth={2}
-      className={cn(
-        "size-3.5! shrink-0",
-        tones[status.tone],
-        status.spinning && "motion-safe:animate-spin",
-      )}
+      className={cn("shrink-0", statusColor(status), status.spinning && "motion-safe:animate-spin")}
     />
   );
 }
@@ -86,7 +108,7 @@ export function ReadingUpdate({ status, sessionId }: { status: ReadingStatus; se
   if (!status.kind || status.tone === "success") return null;
   return (
     <div className="mx-4 mb-2 flex shrink-0 items-center gap-2 text-xs leading-5">
-      <span role="status" className={cn("min-w-0 flex-1", tones[status.tone])}>
+      <span role="status" className={cn("min-w-0 flex-1", statusColor(status))}>
         {status.spinning ? "正在更新，可继续阅读现有内容" : status.detail}
       </span>
       <Button asChild variant="ghost" size="compact" className="-mr-2 text-accent">

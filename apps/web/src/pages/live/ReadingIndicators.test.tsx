@@ -97,6 +97,8 @@ it("已生成内容继续可读，分项状态与任务入口跟随键盘切换�
   fireEvent.keyDown(text, { key: "Home" });
   const topics = screen.getByRole("button", { name: "时间轴", pressed: true });
   expect(topics).toHaveAttribute("aria-description", "等待处理");
+  expect(topics.querySelectorAll("svg")).toHaveLength(1);
+  expect(topics.querySelector("svg")).toHaveClass("lucide-clock-3");
   expect(topics.querySelector('[class*="animate-spin"]')).toBeNull();
   expect(screen.getByRole("link", { name: "查看任务" })).toHaveAttribute(
     "href",
@@ -131,7 +133,8 @@ it("同一阶段待对账和失败优先于活动，恢复后仍可核查历史"
   view.rerender(workbench({ state: "SUCCESS", running: 0 }));
   expect(tab).toHaveAttribute("aria-description", "已恢复");
   expect(tab).toHaveTextContent(/^逐字稿$/);
-  expect(tab.querySelector("svg")).toBeNull();
+  expect(tab.querySelectorAll("svg")).toHaveLength(1);
+  expect(tab.querySelector("svg")).toHaveClass("lucide-audio-lines");
   expect(screen.queryByRole("link", { name: "查看任务" })).toBeNull();
 });
 
@@ -177,6 +180,8 @@ it("三项已处理或恢复时，列表只显示一条总结提示，悬停可�
   );
   const hint = screen.getByText("有总结");
   expect(hint).toBeVisible();
+  expect(hint.querySelectorAll("svg")).toHaveLength(1);
+  expect(hint.querySelector("svg")).toHaveClass("lucide-sparkles");
   expect(screen.queryByRole("tooltip")).toBeNull();
   fireEvent.pointerEnter(hint, { pointerType: "mouse" });
   expect(screen.getByRole("tooltip")).toHaveTextContent("时间轴已恢复");

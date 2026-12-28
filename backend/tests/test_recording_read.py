@@ -66,6 +66,7 @@ def test_access_denied_before_lookup() -> None:
     client, db = api(allowed=False)
     assert client.get("/live-sessions", params={"cursor": str(uuid4())}).status_code == 401
     assert client.get(f"/live-sessions/{uuid4()}").status_code == 401
+    assert client.get(f"/live-sessions/{uuid4()}/polls").status_code == 401
     db.execute.assert_not_awaited()
     db.scalar.assert_not_awaited()
 
@@ -686,13 +687,17 @@ def test_list_checks_only_current_page_and_keeps_failures_by_content() -> None:
     first, second, extra = row(3), row(2), row(1)
     db.execute.return_value.mappings.return_value = [first, second, extra]
     db.execute.return_value.__iter__.return_value = [
-        (first["content_id"], "SUCCESS"),
-        (first["content_id"], "RECOVERED"),
-        (second["content_id"], "SUCCESS"),
-        (second["content_id"], "FAILED"),
+        (first["content_id"], "live_segment.asr", "SUCCESS", False),
+        (first["content_id"], "live_segment.asr", "RECOVERED", False),
+        (second["content_id"], "live_segment.asr", "SUCCESS", False),
+        (second["content_id"], "live_segment.asr", "FAILED", False),
     ]
     result = client.get("/live-sessions?limit=2").json()
     assert [item["ai_state"] for item in result["items"]] == ["SUCCESS", "FAILED"]
+    assert [item["reading_stages"][0]["state"] for item in result["items"]] == [
+        "RECOVERED",
+        "FAILED",
+    ]
     compiled = db.execute.await_args.args[0].compile(dialect=PG_DIALECT())
     assert "SELECT DISTINCT" in str(compiled)
     params = list(compiled.params.values())
@@ -829,3 +834,75 @@ def test_detail_task_groups_keep_failures_separate_from_summary() -> None:
         data = client.get(f"/live-sessions/{UUID(int=1)}").json()
     assert data["task_groups"] == [failed]
     assert data["ai_state"] == "FAILED"
+
+
+def test_process_is_session_scoped_and_does_not_expose_raw_metadata() -> None:
+    client, db = api()
+    runs = [
+        dict(
+            run_no=1,
+            started_at=DETECTED.isoformat(),
+            ended_at=(DETECTED + timedelta(seconds=8)).isoformat(),
+            input_protocol="FLV",
+            input_first_media_at=DETECTED.isoformat(),
+            input_last_media_at="bad",
+            stop_reason="NETWORK",
+            last_candidate_failure="DOUYIN:FLV:DNS_TIMEOUT",
+            input_bytes=8192,
+            input_parts=2,
+            videos={"count": 2, "size": 8000, "first": DETECTED.isoformat()},
+            final=True,
+            ts_count=0,
+            ts_bytes=0,
+            media_validation_state="PARTIAL",
+            retired=True,
+        ),
+        dict(
+            run_no=2,
+            started_at=(DETECTED + timedelta(seconds=10)).isoformat(),
+            stream_first_media_after_reconnect_at=(DETECTED + timedelta(seconds=15)).isoformat(),
+            input_protocol="private-address",
+            last_candidate_failure="DOUYIN:FLV:private-address",
+            stop_reason="private-address",
+            stop_error_type="https://private-address",
+            input_bytes=True,
+            ts_count=42,
+            deferred=True,
+        ),
+    ]
+    db.execute.return_value.mappings.return_value = [
+        dict(row(1), quality_runs=runs, poll_last_success_at=DETECTED)
+    ]
+    response = client.get(f"/live-sessions/{UUID(int=1)}")
+    assert response.status_code == 200
+    assert "private-address" not in response.text
+    detail = response.json()
+    first, second = detail["recording_runs"]
+    assert first["run_no"] == 1
+    assert second["run_no"] == 2
+    assert first["stop_reason"] == "NETWORK"
+    assert first["last_at"] is None
+    assert first["candidate_failure"] == "FLV:DNS_TIMEOUT"
+    assert first["input_parts"] == 2
+    assert first["input_bytes"] == 8192
+    assert first["mkv_count"] == 2
+    assert first["mkv_bytes"] == 8000
+    assert first["ts_bytes"] == 0
+    assert first["ts_count"] == 0
+    assert first["archive"] == "PARTIAL"
+    assert first["retired"]
+    assert first["first_registered_at"] == detail["poll_last_success_at"]
+    assert second["archive"] == "PENDING"
+    assert not second["retired"]
+    assert second["ts_count"] is None
+    assert second["input_bytes"] is None
+    assert second["recovered_at"]
+    assert second["candidate_failure"] is None
+    assert second["stop_reason"] is None
+    assert second["protocol"] is None
+    query = sql(db, 0)
+    assert "media_segments.run_id = finintel.recording_runs.id" in query
+    assert "ORDER BY finintel.recording_runs.run_no" in query
+    assert "poll_last_success_at" in query
+    assert "poll_next_at" in query
+    assert "relative_path" not in query

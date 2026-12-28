@@ -312,6 +312,7 @@ tasks:
   approval: offline
   status: passed
 - id: M1-02
+  poll_history: ADR-322，逐次记录同场轮询、限频和最终关场观测。按场次与账号隔离，空闲不写场次历史，迟到结果不覆盖。
   continuity_306: ADR-306，隔离跨时钟跳变的直播片，保留原件与归档。区分接收间隔、片内缺失和录像跨度。
   priority: P0
   recording_quality_165: ADR-165，双平台优先高画质，故障保留降档，待实录复验。
@@ -462,7 +463,7 @@ tasks:
   ai_progress_320:
     decision: ADR-320
     plan: docs/development/M1-04/ai-progress.md
-    status: not_started
+    status: in_progress
     p0: 同场互斥任务统计、连续位置及延迟、覆盖归入阶段、五阶段紧凑布局、统一样式、只读异常定位与筛选。
     included_p1: 有数据基础的纠错、分句分段和主题统计，按当前有效版本去重。
     deferred: 词库与热词、正式实体统计、速度预测、停滞提醒和费用概况。
@@ -501,11 +502,11 @@ tasks:
   offline_depends_on: [M0-05]
   status: in_progress
 - id: M1-05
-  priority: P1
+  priority: P0
   title: 直播录制存储优化
   depends_on:
   - M1-02
-  decision: docs/adr/ADR-134.md
+  decision: docs/adr/ADR-322.md
   deliverable: 保留录中原始输入、MKV和TS；关场完整性核验及依赖释放后优先回收TS，满足原始输入恢复保障后释放冗余原始分卷；正式录像默认7天，清理审计、幂等补偿及可恢复性验收
   acceptance:
   - CAP-10
@@ -521,8 +522,8 @@ tasks:
       - 转写/预算等待、重试及其它依赖未持久确认完成时保留所需媒体；可独立离线模拟任务状态，真实链路未证明依赖释放前禁用对应自动回收。
   acceptance_scope: 仅直播录制冗余物理媒体回收专项；M2-04仍执行CAP-10、DB-08、AT-014完整产品验收，M5-03压力门槛保留。
   approval: offline
-  offline_depends_on: [M1-02]
-  status: not_started
+  offline_depends_on: []
+  status: in_progress
 - id: M1-06
   task_center_321: 逐笔核对账单与原请求、尝试及预留，未决费用和合并结算独立处理。见 docs/development/M1-08/task-center.md。
   unknown_review_301: ADR-301，待对账筛选隔离在途、无关和模拟调用，旧租约按任务核对。
@@ -1121,8 +1122,9 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-11
-  playback_controls: D07-12、D08-12，画面内切换断流处理、回看原始缺口，长场常显刻度最多 12 个。见 docs/design/ui-ux/live.md。
-  ai_progress_320: ADR-320，承接 M1-04 单场进度弹窗、阶段状态、三类产出、窄屏和跨页返回。专项未开始，见 docs/development/M1-04/ai-progress.md。
+  recording_process: UI-042、D07-09、D07-15 在诊断内按运行查看过程、重连、封存、回放和多格式清理保护。P0 关联逐次轮询、异常恢复、租约和缺口两侧回放，合成清理及审计按 M1-05，上传按 M2-04。
+  playback_controls: D07-12、D08-10～12、14，画面内切换断流处理、回看原始缺口，长场常显刻度最多 12 个。播放器 P0 覆盖画幅、控制栏、目标帧和字幕避让，见 docs/design/ui-ux/live.md。
+  ai_progress_320: ADR-320，承接 M1-04 单场进度弹窗、阶段状态、三类产出、窄屏和跨页返回。专项离线验证中，见 docs/development/M1-04/ai-progress.md。
   priority: P1
   title: 总览、直播及统一阅读
   reading_scope: ADR-317 列表单条提示，阅读页签单行排列，有正文时保留在途与异常提示，恢复历史可查。短总结和精选分节与搜索复制一致，时间轴不跳稿，逐字稿只读校对内容，无阅读模式标签和空识别开关。

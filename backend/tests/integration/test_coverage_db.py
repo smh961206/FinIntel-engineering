@@ -42,6 +42,7 @@ async def seed_ended(
     *,
     verified_silence: bool = False,
     failed_recovery: bool = False,
+    marked_source: bool = False,
 ) -> UUID:
     _, content, session = await create_live(database)
     end = datetime.now(UTC) - timedelta(minutes=10)
@@ -114,7 +115,7 @@ async def seed_ended(
             db.add(raw)
             await db.flush()
             body = text
-            payload: dict[str, object] = {}
+            payload: dict[str, object] = {"simulated": False} if marked_source else {}
             if asr_run:
                 payload = {
                     "text": "",

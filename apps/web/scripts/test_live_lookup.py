@@ -1,7 +1,9 @@
 """本地 Chromium 实测工作台跨页阅读。所有响应由测试拦截，无服务器。"""
 
 import json
+import os
 import subprocess
+import sys
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -58,6 +60,8 @@ def verify(
     check_continuous: bool = False,
     check_captions: bool = False,
     check_editions: bool = False,
+    check_preview: bool = False,
+    live_sample: bool = False,
 ) -> None:
     mobile = width < 1024
     context = browser.new_context(
@@ -210,6 +214,12 @@ def verify(
                 },
             ],
         }
+    if live_sample:
+        api[playback] = {
+            "session_id": key(1),
+            "items": [],
+            "live": {"run_id": key(4), "start_ms": 0, "end_ms": 30000},
+        }
     calls: list[int] = []
     pending: list[Route] = []
     streams: list[Route] = []
@@ -227,6 +237,10 @@ def verify(
                 errors.append("双行字幕未请求原稿")
                 route.fulfill(json={"items": [], "next_cursor": None})
                 return
+        if check_preview and n == 0:
+            items[0]["text"] = (
+                "竖屏回放时核对两行字幕，拖动进度条预览对应的时间、主题和原始画面。"
+            )
         if check_editions and n == 0:
             items[0].update(
                 corrected_version_id=key(502),
@@ -290,6 +304,20 @@ def verify(
             bundle / path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
+        elif (
+            live_sample
+            and clip
+            and path.startswith(
+                playback.removesuffix("/playback") + "/hls/" + key(4) + "/"
+            )
+        ):
+            part = clip.parent / Path(path).name
+            route.fulfill(
+                body=part.read_bytes(),
+                content_type="application/vnd.apple.mpegurl"
+                if part.suffix == ".m3u8"
+                else "video/mp2t",
+            )
         elif clip and path.startswith(
             playback.removesuffix("/playback") + "/archive-hls/"
         ):
@@ -413,6 +441,94 @@ def verify(
         tabs = page.get_by_role("group", name="切换工作区")
         expect(page.get_by_role("region", name="AI 问答")).to_have_count(0)
         expect(video).to_be_visible()
+        if live_sample:
+            # 直播窗口与已封存 MP4 分别验收。原生 HLS 能力探测阳性也未必能回看早期位置。
+            page.wait_for_function(
+                """() => {
+                const v=document.querySelector("video:not([hidden])");
+                return v?.readyState>=2 && !v.paused;
+            }""",
+                timeout=12000,
+            )
+            original = video.element_handle()
+            rail = media.get_by_role("slider", name="会话回放位置")
+            box = rail.bounding_box()
+            assert box and original
+            y = box["y"] + box["height"] / 2
+            page.mouse.move(box["x"] + box["width"] - 7, y)
+            page.mouse.down()
+            page.mouse.move(box["x"] + 7 + (box["width"] - 14) * 7.5 / 30, y, steps=4)
+            tooltip = media.get_by_role("tooltip")
+            expect(tooltip).to_contain_text("跨页主题")
+            expect(tooltip).to_contain_text("00:00:07")
+            expect(tooltip.locator("canvas")).to_be_visible()
+            assert original.evaluate("v=>v.isConnected && !v.paused && v.currentTime>9")
+            page.mouse.up()
+            assert not errors, errors
+            context.close()
+            print(width, "合成 HLS 直播拖动目标帧解码通过，原播放保留")
+            return
+        if check_preview:
+            caption = media.get_by_role("note", name="视频字幕")
+            expect(caption).to_contain_text("竖屏回放")
+            page.wait_for_function("""() => {
+                const v = document.querySelector('video[aria-label="录像播放器"]');
+                return v?.readyState >= 2 && v.videoHeight > v.videoWidth && !v.seeking;
+            }""")
+            frame = video.bounding_box()
+            assert frame and frame["height"] > max(240, frame["width"] * 9 / 16)
+            assert frame["height"] <= height * (0.44 if mobile else 0.68) + 1
+            settings = media.get_by_role("button", name="回放设置")
+            activate(settings)
+            panel = media.get_by_role("dialog", name="回放设置")
+            expect(panel).to_be_visible()
+            panel_box = panel.bounding_box()
+            assert (
+                panel_box
+                and panel_box["y"] + panel_box["height"] <= caption.bounding_box()["y"]
+            )
+            activate(settings)
+            rail = media.get_by_role("slider", name="会话回放位置")
+            box = rail.bounding_box()
+            assert box
+
+            def point(second: float) -> tuple[float, float]:
+                return (
+                    box["x"] + 7 + (box["width"] - 14) * second / 9,
+                    box["y"] + box["height"] / 2,
+                )
+
+            original = video.element_handle()
+            assert original
+            page.mouse.move(*point(0))
+            page.mouse.down()
+            page.mouse.move(*point(7.6), steps=5)
+            tooltip = media.get_by_role("tooltip")
+            expect(tooltip).to_contain_text("跨页主题")
+            expect(tooltip).to_contain_text("00:00:07")
+            image = tooltip.locator("canvas")
+            expect(image).to_be_visible()
+            assert image.evaluate("""node => node.getContext('2d')
+                .getImageData(0,0,node.width,node.height).data.some((n,i)=> i%4!==3 && n>50)""")
+            tip = tooltip.bounding_box()
+            assert (
+                tip
+                and tip["y"] >= frame["y"]
+                and tip["y"] + tip["height"] <= caption.bounding_box()["y"]
+            )
+            assert original.evaluate(
+                "v => v.isConnected && v.paused && v.currentTime === 0"
+            )
+            check_width()
+            page.mouse.move(*point(5.5))
+            expect(tooltip).to_contain_text("断流")
+            expect(image).to_have_count(0)
+            page.mouse.up()
+            expect(media.get_by_text("此处断流，已停止回放")).to_be_visible()
+            assert not errors, errors
+            context.close()
+            print(width, "竖屏画幅、设置避让、目标帧、主题、字幕和断流优先通过")
+            return
         if check_editions:
             versions = page.get_by_role("group", name="逐字稿版本", exact=True)
             pane = page.get_by_label("逐字稿分片", exact=True)
@@ -712,9 +828,13 @@ def verify(
             assert subtitle_box["y"] + subtitle_box["height"] <= rail_box["y"]
         for name in ("时间轴", "逐字稿"):
             tab = tabs.get_by_role("button", name=name, exact=True)
-            # 名称图标和处理状态图标分开，后者不能替代前者。
-            label = tab.get_by_text(name, exact=True)
-            expect(label.locator('svg[aria-hidden="true"]')).to_be_visible()
+            # 新页签就地替换一个图标，历史运行包的名称和处理状态各有一个图标。
+            icon = tab.locator(':scope > svg[aria-hidden="true"]')
+            if not icon.count():
+                icon = tab.get_by_text(name, exact=True).locator(
+                    'svg[aria-hidden="true"]'
+                )
+            expect(icon).to_be_visible()
         for name in ("阅读设置", "导出逐字稿", "专注阅读"):
             expect(page.get_by_role("button", name=name, exact=True)).to_have_count(0)
         left, player = (node.bounding_box() for node in (tabs, media))
@@ -1312,23 +1432,27 @@ if __name__ == "__main__":
     require_local_browser()
     with TemporaryDirectory() as folder, sync_playwright() as playwright:
         root = Path(folder).resolve()
-        subprocess.run(
-            [
-                "node_modules/.bin/vite",
-                "build",
-                "--outDir",
-                str(root),
-                "--logLevel",
-                "error",
-            ],
-            cwd=WEB,
-            check=True,
-        )
+        bundle = os.getenv("FININTEL_UI_BUNDLE")
+        if bundle:
+            root = Path(bundle).resolve(strict=True)
+        else:
+            subprocess.run(
+                [
+                    "node_modules/.bin/vite",
+                    "build",
+                    "--outDir",
+                    str(root),
+                    "--logLevel",
+                    "error",
+                ],
+                cwd=WEB,
+                check=True,
+            )
         browser = playwright.chromium.launch(
             channel="chrome", chromium_sandbox=True, headless=True
         )
         try:
-            clip = root / "sample.mp4"
+            clip = Path(folder) / "sample.mp4"
             subprocess.run(
                 [
                     "ffmpeg",
@@ -1354,6 +1478,68 @@ if __name__ == "__main__":
                 check=True,
                 timeout=15,
             )
+            portrait = Path(folder) / "portrait.mp4"
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-i",
+                    str(clip),
+                    "-vf",
+                    "transpose=1",
+                    "-c:v",
+                    "libx264",
+                    "-c:a",
+                    "copy",
+                    "-movflags",
+                    "+faststart",
+                    str(portrait),
+                ],
+                check=True,
+                timeout=15,
+            )
+            for w, h in [(320, 640), (390, 844), (1440, 900)]:
+                verify(browser, root, True, w, h, portrait, check_preview=True)
+            playlist = Path(folder) / "index.m3u8"
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=160x90:rate=10:duration=30",
+                    "-c:v",
+                    "libx264",
+                    "-threads",
+                    "1",
+                    "-g",
+                    "60",
+                    "-sc_threshold",
+                    "0",
+                    "-f",
+                    "hls",
+                    "-hls_time",
+                    "6",
+                    "-hls_playlist_type",
+                    "event",
+                    "-hls_flags",
+                    "omit_endlist",
+                    str(playlist),
+                ],
+                check=True,
+                timeout=15,
+            )
+            verify(browser, root, True, 1440, 900, playlist, live_sample=True)
+            if "--player-only" in sys.argv:
+                for w, h in [(320, 640), (1440, 900)]:
+                    verify(browser, root, True, w, h, clip, check_continuous=True)
+                    verify(browser, root, True, w, h, clip, check_captions=True)
+                sys.exit(0)
             for w, h in [(320, 640), (390, 844), (768, 900), (1120, 800), (1440, 900)]:
                 verify(browser, root, True, w, h, clip, empty_documents=True)
             verify(browser, root, True, 568, 844, clip, check_captions=True)

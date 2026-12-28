@@ -31,6 +31,7 @@ from .rolling import (
     sealed_digest,
     spool_bounds,
     spool_gaps,
+    spool_inventory,
 )
 from .session import Gap, Session
 
@@ -627,6 +628,7 @@ class RecorderSupervisor:
                 ticket,
                 {
                     "pending_final_sha256": manifest_hash,
+                    **spool_inventory(manifest),
                     **(
                         {"raw_recovery": manifest["raw_recovery"]}
                         if "raw_recovery" in manifest

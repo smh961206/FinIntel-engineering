@@ -2,11 +2,11 @@
 
 由[契约测试](../../backend/tests/test_openapi_contract.py)按启动配置生成。参见[更新方式与限制](api-endpoints.md)，勿手改。路径省略 `/api/v1`。
 
-契约共 179 项操作，其中 102 项已注册。无授权通道时 Fake 模式注册 93 项（含测试专用），其他模式注册 87 项。指定授权通道时统一注册 98 项。
+契约共 181 项操作，其中 104 项已注册。无授权通道时 Fake 模式注册 95 项（含测试专用），其他模式注册 89 项。指定授权通道时统一注册 100 项。
 
 注册仅说明路由存在。权限、参数支持、服务部署和业务验收另行核实。
 
-## 所有模式共有（87）
+## 所有模式共有（89）
 
 - `DELETE /accounts/{account_id}` · `unlinkAccount`
 - `PATCH /accounts/{account_id}` · `updateAccount`
@@ -56,6 +56,7 @@
 - `GET /live-sessions/{session_id}/hls/{run_id}/{sequence}.ts` · `readLivePart`
 - `GET /live-sessions/{session_id}/playback` · `getLivePlayback`
 - `GET /live-sessions/{session_id}/playback/{segment_id}` · `readLiveClip`
+- `GET /live-sessions/{session_id}/polls` · `listLivePolls`
 - `PUT /live-sessions/{session_id}/recording-stop` · `stopLiveRecording`
 - `POST /live-sessions/{session_id}/reprocess` · `reprocessLiveStage`
 - `GET /notifications` · `listNotifications`
@@ -90,6 +91,7 @@
 - `GET /tasks/{id}` · `getTasksItem`
 - `GET /tasks/{id}/attempts` · `listAttempts`
 - `POST /tasks/{id}/cancel` · `cancelTask`
+- `PUT /tasks/{id}/exception-review` · `reviewTaskException`
 - `POST /tasks/{id}/pause` · `pauseTask`
 - `POST /tasks/{id}/rerun` · `rerunTask`
 - `POST /tasks/{id}/resume` · `resumeTask`

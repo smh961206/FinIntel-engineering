@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.binding import public_nickname
 from finintel.collection.live_sessions import NOT_RECORDED
+from finintel.collection.poll_history import LivePollPage, poll_page
 from finintel.db.base import UTCDateTime
 from finintel.db.models import (
     Creator,
@@ -51,8 +52,17 @@ from finintel.live_health import (
     live_task_state,
     stage_overview,
 )
+from finintel.processing_results import ProcessingSnapshot
 from finintel.recording.live_hls import published_tail
-from finintel.recording.quality import RecordingQuality, quality_columns, summarize
+from finintel.recording.quality import (
+    RecordingQuality,
+    RecordingRunTrace,
+    StopReason,
+    quality_columns,
+    run_trace,
+    summarize,
+)
+from finintel.recording.reclaim_status import cleanup_blocks, cleanup_columns
 from finintel.recording.retirement import recording_files_retired
 from finintel.recording.retry import automatic_retry
 from finintel.search import contains, label_selected, search_terms
@@ -257,24 +267,7 @@ class SessionView(BaseModel):
     started_at: AwareDatetime | None
     ended_at: AwareDatetime | None
     recorded_ms: int = Field(ge=0)
-    recording_stop_reason: (
-        Literal[
-            "NETWORK",
-            "TIMEOUT",
-            "STREAM_ENDED",
-            "STATUS_STALE",
-            "AUTH_UNKNOWN",
-            "AUTH_BLOCKED",
-            "OFFLINE",
-            "TARGET_CHANGED",
-            "MANUAL",
-            "PERMISSION_DENIED",
-            "PRECHECK",
-            "STORAGE",
-            "FAILURE",
-        ]
-        | None
-    ) = None
+    recording_stop_reason: StopReason | None = None
     recording_validation_state: Literal["PENDING", "PARTIAL"] | None = None
     recording_input_stalled: bool = False
     recording_live_after_stop: bool = False
@@ -301,10 +294,19 @@ class LiveTaskGroup(BaseModel):
 
 
 class SessionDetail(SessionView):
+    processing: ProcessingSnapshot | None = None
+    processing_media: LiveAnalysisProgress | None = None
     stage_health: list[StageHealth] = Field(default_factory=list)
     task_groups: list[LiveTaskGroup] = Field(default_factory=list)
     analysis_progress: LiveAnalysisProgress | None = None
     recording_quality: RecordingQuality | None = None
+    recording_sampled_at: AwareDatetime | None = None
+    recording_lease_valid: bool | None = None
+    recording_cleanup_blocks: list[str] = Field(default_factory=list)
+    recording_reclaimed_bytes: int | None = Field(default=None, ge=0)
+    recording_runs: list[RecordingRunTrace] = Field(default_factory=list)
+    poll_last_success_at: AwareDatetime | None = None
+    poll_next_at: AwareDatetime | None = None
     delete_blocker: str | None
     failed_asr_abandon_count: int = Field(default=0, ge=0)
 
@@ -683,7 +685,16 @@ PENDING_STATES = {
 
 
 def detail_query(session_id: UUID) -> Select[*tuple[Any, ...]]:
-    return session_query().add_columns(*quality_columns()).where(LiveSession.id == session_id)
+    return (
+        session_query()
+        .add_columns(
+            *quality_columns(),
+            *cleanup_columns(),
+            MonitorCursor.last_success_at.label("poll_last_success_at"),
+            MonitorCursor.next_poll_at.label("poll_next_at"),
+        )
+        .where(LiveSession.id == session_id)
+    )
 
 
 def _group_state(state: str) -> str:
@@ -1055,6 +1066,11 @@ def build_live_router(
 ) -> APIRouter:
     router = APIRouter(tags=["live"], dependencies=[Depends(require_session)])
 
+    @router.get("/live-sessions/{session_id}/polls", operation_id="listLivePolls")
+    async def list_live_polls(session_id: UUID, before: UUID | None = None) -> LivePollPage:
+        async with database.session() as db:
+            return await poll_page(db, session_id, before)
+
     @router.get("/live-monitors", operation_id="listLiveMonitors")
     async def list_monitors() -> LiveMonitorPage:
         async with database.session() as db:
@@ -1112,7 +1128,7 @@ def build_live_router(
         )
 
     @router.get("/live-sessions/{session_id}", operation_id="getLive")
-    async def get_live(session_id: UUID) -> SessionDetail:
+    async def get_live(session_id: UUID, include_processing: bool = False) -> SessionDetail:
         async with database.session() as db:
             await page_snapshot(db)
             transaction = db.get_transaction()
@@ -1147,24 +1163,56 @@ def build_live_router(
             )
             states: dict[UUID, tuple[int, str]] = {}
             health, tasks = await stage_overview(
-                db, view.content_id, summary_states=states if needs_progress else None
+                db,
+                view.content_id,
+                summary_states=states if needs_progress else None,
+                detailed=include_processing,
             )
-            progress = None
-            if needs_progress:
+            progress = media = None
+            processing = ProcessingSnapshot() if include_processing else None
+            if needs_progress or processing is not None:
                 snapshot = (
                     SummarySnapshot(session_id, view.content_id, transaction, states)
                     if transaction is not None
                     else None
                 )
-                progress = await read_progress(db, session_id, view.content_id, snapshot=snapshot)
+                media = await read_progress(
+                    db,
+                    session_id,
+                    view.content_id,
+                    snapshot=snapshot,
+                    processing=processing,
+                    media_only=not needs_progress,
+                )
+                if needs_progress:
+                    progress = media
             view.ai_state = document_state([state for _, state, _ in tasks])
             return SessionDetail(
                 **view.model_dump(),
+                processing=processing,
+                processing_media=media if not needs_progress else None,
                 stage_health=health,
                 task_groups=_task_groups(tasks),
                 delete_blocker=blocker,
                 failed_asr_abandon_count=abandon_count,
                 recording_quality=quality,
+                recording_sampled_at=row.get("sampled"),
+                recording_lease_valid=(
+                    row.get("expires_at") is not None and row["expires_at"] > row["sampled"]
+                )
+                if row.get("run_id") and not row.get("run_ended") and row.get("sampled")
+                else None,
+                recording_cleanup_blocks=cleanup_blocks(
+                    row, blocker, row.get("quality_runs") or []
+                ),
+                recording_reclaimed_bytes=row.get("released_bytes")
+                if type(row.get("released_bytes")) is int and row["released_bytes"] >= 0
+                else None,
+                recording_runs=[
+                    trace for run in row.get("quality_runs") or [] if (trace := run_trace(run))
+                ],
+                poll_last_success_at=row.get("poll_last_success_at"),
+                poll_next_at=row.get("poll_next_at"),
                 analysis_progress=progress,
             )
 

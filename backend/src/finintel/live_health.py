@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from finintel.db.models import Task, TaskAttempt, TranscriptSegment
+from finintel.history import visible
 from finintel.runtime.states import TASK_TERMINAL_STATES
 from finintel.runtime.task_delivery import (
     _clear,
@@ -21,6 +22,7 @@ from finintel.runtime.task_delivery import (
     recovered_failure_clause,
     verified_exception,
 )
+from finintel.runtime.task_replacements import replacements
 from finintel.task_stages import (
     STAGE_LABELS,
     STAGE_ORDER,
@@ -72,7 +74,53 @@ RECOVERED = "RECOVERED"
 RECONCILING = "RECONCILING"
 
 
+class StageCounts(BaseModel):
+    """在途、待对账、失败和重试沿用 StageHealth。未核实交付从旧失败数拆出。"""
+
+    completed: int = 0
+    cancelled: int = 0
+    checking: int = 0
+    executions: int = 0
+    replaced: int = 0
+    registering: int = 0
+    queued: int = 0
+    dependency: int = 0
+    retrying: int = 0
+    auth: int = 0
+    budget: int = 0
+    other: int = 0
+
+    def register(self, state: str, attempts: int) -> None:
+        self.executions += attempts
+        match state:
+            case "SUCCESS":
+                self.completed += 1
+            case "CANCELLED":
+                self.cancelled += 1
+            case "REPLACED":
+                self.replaced += 1
+            case "PARTIAL_SUCCESS":
+                self.checking += 1
+            case "PENDING":
+                self.registering += 1
+            case "QUEUED":
+                self.queued += 1
+            case "WAITING_DEPENDENCY":
+                self.dependency += 1
+            case "RETRY_WAITING":
+                self.retrying += 1
+            case "WAITING_AUTH":
+                self.auth += 1
+            case "WAITING_BUDGET":
+                self.budget += 1
+            case "RUNNING" | "FAILED" | "RECONCILING" | "RECOVERED":
+                pass
+            case _:
+                self.other += 1
+
+
 class StageIssue(BaseModel):
+    verified_start: bool = False
     task_id: UUID
     state: str
     reason: str | None
@@ -84,6 +132,7 @@ class StageIssue(BaseModel):
 
 
 class StageHealth(BaseModel):
+    counts: StageCounts | None = None
     kind: str
     stage: str
     pending: int
@@ -176,7 +225,7 @@ def _reason_code(value: str | None, state: str) -> str:
 
 def _correction_segment_id(manifest: object) -> UUID | None:
     inputs = _mapping(_mapping(manifest).get("semantic_inputs"))
-    segment_id = inputs.get("segment_id")
+    segment_id = (_mapping(inputs.get("correction")) or inputs).get("segment_id")
     try:
         return UUID(segment_id) if isinstance(segment_id, str) else None
     except ValueError:
@@ -250,6 +299,7 @@ async def stage_overview(
     content: UUID,
     *,
     summary_states: dict[UUID, tuple[int, str]] | None = None,
+    detailed: bool = False,
 ) -> tuple[list[StageHealth], list[tuple[str, str, UUID]]]:
     """详情的阶段健康与任务分组复用同批已核实状态，避免两次扫描和状态漂移。"""
     attempts = (
@@ -268,11 +318,18 @@ async def stage_overview(
             Task.revision,
             Task.control_reason,
             # 阶段已由 SQL 归类。仅可能进入异常列表的任务需要读取输入以定位分片。
-            case((Task.state.in_(("FAILED", "PARTIAL_SUCCESS")), Task.input_manifest)),
+            case(
+                (
+                    Task.state.in_(("FAILED", "PARTIAL_SUCCESS")),
+                    Task.input_manifest,
+                )
+            ),
             attempts.c.n,
         )
         .outerjoin(attempts, Task.id == attempts.c.task_id)
-        .where(Task.content_id == content, Task.kind.in_(STAGE_SOURCE_KINDS))
+        .where(
+            Task.content_id == content, Task.kind.in_(STAGE_SOURCE_KINDS), visible("task", Task.id)
+        )
         .order_by(Task.updated_at.desc(), Task.id.desc())
     )
     rows = list(await db.execute(q))
@@ -288,7 +345,7 @@ async def stage_overview(
         segment
         for kind, state, _, _, _, _, manifest, _ in rows
         if kind == "live_segment.correct"
-        and state in ("FAILED", "PARTIAL_SUCCESS")
+        and state in ("FAILED", "PARTIAL_SUCCESS", RECONCILING)
         and (segment := _correction_segment_id(manifest)) is not None
     }
     segments: dict[UUID, tuple[int, int, int]] = {}
@@ -310,11 +367,37 @@ async def stage_overview(
         for kind, state, key, _, _, _, manifest, _ in rows
         if (stage := task_stage(kind, manifest)) in LABELS and state != RECOVERED
     ]
-    return _summarize_stage_health(rows, segments), tasks
+    replaced: set[UUID] = set()
+    if detailed:
+        superseded = [
+            key
+            for _, state, key, _, _, reason, _, _ in rows
+            if state == "CANCELLED" and reason == "input_superseded"
+        ]
+        if superseded:
+            replaced.update(await db.scalars(select(replacements(superseded).c.prior)))
+    health = _summarize_stage_health(rows, segments, replaced if detailed else None)
+    if detailed:
+        from finintel.processing_issues import verify_issues
+
+        manifests = {r[2]: r[6] for r in rows if r[6]}
+        # 只补查实际展示的待对账项，避免对整场成功记录重复执行费用对账子查询。
+        missing = [
+            i.task_id for group in health for i in group.issues if i.task_id not in manifests
+        ]
+        if missing:
+            extra = await db.execute(
+                select(Task.id, Task.input_manifest).where(
+                    Task.content_id == content, Task.id.in_(missing)
+                )
+            )
+            manifests.update({key: manifest for key, manifest in extra})
+        await verify_issues(db, content, health, manifests)
+    return health, tasks
 
 
 def _summarize_stage_health(
-    rows: Any, segments: dict[UUID, tuple[int, int, int]]
+    rows: Any, segments: dict[UUID, tuple[int, int, int]], replaced: set[UUID] | None = None
 ) -> list[StageHealth]:
     """按业务阶段聚合任务行；同场最终时间轴与整场总结分别统计。"""
     priority = {"CANCELLED": 0, "SUCCESS": 1, "FAILED": 2, "RETRY_WAITING": 4, "RUNNING": 5}
@@ -324,10 +407,13 @@ def _summarize_stage_health(
         stage = task_stage(kind, manifest)
         if stage not in LABELS:
             continue
+        original = state
         recovered = state == RECOVERED
         reconciling = state == RECONCILING or (
             state == "RETRY_WAITING" and reason == UNKNOWN_SIDE_EFFECT_REASON
         )
+        if reconciling:
+            original = RECONCILING
         if recovered:
             state = "SUCCESS"
         elif reconciling:
@@ -339,6 +425,7 @@ def _summarize_stage_health(
             stats[stage] = StageHealth(
                 kind=stage,
                 stage=LABELS[stage],
+                counts=StageCounts() if replaced is not None else None,
                 pending=0,
                 running=0,
                 failures=0,
@@ -352,6 +439,10 @@ def _summarize_stage_health(
             )
             pending_issues[stage] = []
         row = stats[stage]
+        if row.counts is not None:
+            row.counts.register(
+                "REPLACED" if replaced and key in replaced else original, count or 0
+            )
         if priority.get(state, 3) > priority.get(row.state, 3):
             row.state = state
         if recovered:
@@ -367,11 +458,12 @@ def _summarize_stage_health(
                 row.last_error = _reason_code(reason, state)
             row.failures += 1
             row.unrecovered_failures += 1
+        if (state == "FAILED" and not recovered) or (reconciling and replaced is not None):
             pending_issues[stage].append(
                 issue_from_task(
                     kind=kind,
                     task_id=key,
-                    state=state,
+                    state=original,
                     reason=reason,
                     manifest=_mapping(manifest),
                     segments=segments,

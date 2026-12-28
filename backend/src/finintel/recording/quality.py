@@ -4,16 +4,40 @@ import errno
 import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, cast, get_args
 
-from pydantic import BaseModel
-from sqlalchemy import func, select
+from pydantic import AwareDatetime, BaseModel
+from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.sql.elements import ColumnElement
 
-from finintel.db.models import LiveSession, RecordingGap, RecordingRun
+from finintel.db.models import (
+    LiveSession,
+    MediaArtifact,
+    MediaBlob,
+    MediaSegment,
+    RecordingGap,
+    RecordingRun,
+)
 
 from .media_discontinuity import MEDIA_DISCONTINUITY
+from .retirement import recording_files_retired
+
+StopReason = Literal[
+    "NETWORK",
+    "TIMEOUT",
+    "STREAM_ENDED",
+    "STATUS_STALE",
+    "AUTH_UNKNOWN",
+    "AUTH_BLOCKED",
+    "OFFLINE",
+    "TARGET_CHANGED",
+    "MANUAL",
+    "PERMISSION_DENIED",
+    "PRECHECK",
+    "STORAGE",
+    "FAILURE",
+]
 
 
 class RecordingStopError(BaseModel):
@@ -153,6 +177,107 @@ def _elapsed(start: datetime | None, end: datetime | None) -> int | None:
     return (end - start) // timedelta(milliseconds=1)
 
 
+class RecordingRunTrace(BaseModel):
+    run_no: int
+    started_at: AwareDatetime
+    ended_at: AwareDatetime | None
+    first_at: AwareDatetime | None
+    last_at: AwareDatetime | None
+    recovered_at: AwareDatetime | None
+    stalled_at: AwareDatetime | None
+    protocol: Literal["FLV", "HLS"] | None
+    stop_reason: StopReason | None
+    candidate_failure: str | None
+    stop_error: RecordingStopError | None
+    archive: Literal["FINAL", "PARTIAL", "PENDING", "UNKNOWN"]
+    retired: bool
+    first_registered_at: AwareDatetime | None
+    input_bytes: int | None
+    input_parts: int | None
+    mkv_count: int | None
+    mkv_bytes: int | None
+    ts_count: int | None
+    ts_bytes: int | None
+
+
+def _count(value: object) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
+def run_trace(info: Mapping[str, object]) -> RecordingRunTrace | None:
+    started = _stamp(info.get("started_at"))
+    number = _count(info.get("run_no"))
+    if not started or not number:
+        return None
+    reason = info.get("stop_reason")
+    if info.get("manual_stop") is True:
+        reason = "MANUAL"
+    elif info.get("permission_review") is True:
+        reason = "PERMISSION_DENIED"
+    protocol = info.get("input_protocol")
+    videos = info.get("videos")
+    if not isinstance(videos, dict):
+        videos = {}
+    validation = info.get("media_validation_state")
+    final = info.get("final") is True
+    size = _count(info.get("input_bytes"))
+    parts = _count(info.get("input_parts"))
+    return RecordingRunTrace(
+        run_no=number,
+        started_at=started,
+        ended_at=_stamp(info.get("ended_at")),
+        first_at=_stamp(info.get("input_first_media_at")),
+        last_at=_stamp(info.get("input_last_media_at")),
+        recovered_at=_stamp(info.get("stream_first_media_after_reconnect_at")),
+        stalled_at=_stamp(info.get("media_stall_at")),
+        protocol="FLV" if protocol == "FLV" else "HLS" if protocol == "HLS" else None,
+        stop_reason=cast(StopReason, reason) if reason in get_args(StopReason) else None,
+        candidate_failure=_candidate_failure(info),
+        stop_error=_stop_error(info),
+        archive="PENDING"
+        if validation == "PENDING" or info.get("deferred") is True
+        else "PARTIAL"
+        if validation == "PARTIAL"
+        else "FINAL"
+        if final
+        else "UNKNOWN",
+        retired=info.get("retired") is True,
+        first_registered_at=_stamp(videos.get("first")),
+        input_bytes=size,
+        input_parts=(parts or 1) if size else None,
+        mkv_count=_count(videos.get("count")),
+        mkv_bytes=_count(videos.get("size")),
+        ts_count=_count(info.get("ts_count")) if final else None,
+        ts_bytes=_count(info.get("ts_bytes")) if final else None,
+    )
+
+
+def _video_stats() -> ColumnElement[Any]:
+    # 按登记引用统计。共享文件可能被多次引用，不能当成可释放空间。
+    return (
+        select(
+            func.jsonb_build_object(
+                "count",
+                func.count(MediaSegment.id),
+                "size",
+                func.sum(MediaBlob.size_bytes),
+                "first",
+                func.min(MediaSegment.created_at),
+            )
+        )
+        .select_from(MediaSegment)
+        .join(MediaArtifact, MediaArtifact.id == MediaSegment.artifact_id)
+        .join(MediaBlob, MediaBlob.id == MediaArtifact.blob_id)
+        .where(
+            MediaSegment.run_id == RecordingRun.id,
+            MediaSegment.track == "video",
+            MediaBlob.mime_type == "video/x-matroska",
+        )
+        .correlate(RecordingRun)
+        .scalar_subquery()
+    )
+
+
 def summarize(
     detected: datetime, runs: Iterable[Mapping[str, object]], gaps: Iterable[tuple[int, int]]
 ) -> RecordingQuality | None:
@@ -222,6 +347,7 @@ def quality_columns() -> tuple[ColumnElement[Any], ColumnElement[Any]]:
         "input_first_media_at",
         "input_last_media_at",
         "media_stall_at",
+        "stream_first_media_after_reconnect_at",
         "input_protocol",
         "media_gap_validation",
         "last_stream_recovery_ms",
@@ -234,9 +360,36 @@ def quality_columns() -> tuple[ColumnElement[Any], ColumnElement[Any]]:
         "ffmpeg_error_code",
         "ffmpeg_exit_code",
         "last_candidate_failure",
+        "manual_stop",
+        "stop_reason",
+        "media_validation_state",
+        "ts_count",
+        "ts_bytes",
     )
+    data = RecordingRun.process_info
+    parts = data["input_capture"]["parts"]
     info = func.jsonb_build_object(
-        *(part for k in keys for part in (k, RecordingRun.process_info[k]))
+        "run_no",
+        RecordingRun.run_no,
+        "started_at",
+        RecordingRun.started_at,
+        "ended_at",
+        RecordingRun.ended_at,
+        "retired",
+        recording_files_retired(),
+        "permission_review",
+        RecordingRun.state == "PERMISSION_REVIEW",
+        "final",
+        data["manifest"].astext == "manifest.json",
+        "deferred",
+        data["deferred_archive"].astext.is_not(None),
+        "input_bytes",
+        data["input_capture"]["size"],
+        "input_parts",
+        case((func.jsonb_typeof(parts) == "array", func.jsonb_array_length(parts))),
+        "videos",
+        _video_stats(),
+        *(part for k in keys for part in (k, RecordingRun.process_info[k])),
     )
     runs = (
         select(func.jsonb_agg(aggregate_order_by(info, RecordingRun.run_no)))

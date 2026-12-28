@@ -445,6 +445,45 @@ async def _check(platform: str) -> None:
             assert not await db.scalar(select(Task.id).where(Task.id == item.id, archive_marker()))
             assert item.state == "FAILED"
 
+            from finintel.db.models import Setting
+            from finintel.recording.retirement import LIVE_DELETE_PREFIX
+
+            rebuild = add({}, kind="prompt.test.rebuild", state="FAILED")
+            rebuild.control_reason = "PROMPT_REVIEW_SOURCE_UNAVAILABLE"
+            await db.flush()
+            assert not await read_reviews(db, [rebuild], set(), set())
+            with pytest.raises(HTTPException) as denied:
+                await change_review(db, rebuild.id, True, "stale")
+            assert denied.value.status_code == 409
+            marker = Setting(key=LIVE_DELETE_PREFIX + str(session), value={"revision": 1})
+            db.add(marker)
+            await db.flush()
+            tag = (await read_reviews(db, [rebuild], set(), set()))[rebuild.id].tag
+            assert tag
+            rebuild.result_manifest = {"manual_reconciliation_required": True}
+            await db.flush()
+            with pytest.raises(HTTPException) as pending_review:
+                await change_review(db, rebuild.id, True, tag)
+            assert pending_review.value.status_code == 409
+            rebuild.result_manifest = {}
+            await db.flush()
+            tag = (await read_reviews(db, [rebuild], set(), set()))[rebuild.id].tag
+            assert tag
+            await change_review(db, rebuild.id, True, tag)
+            await db.flush()
+            assert await db.scalar(select(Task.id).where(Task.id == rebuild.id, archive_marker()))
+            await db.delete(marker)
+            await db.flush()
+            undo = (await read_reviews(db, [rebuild], set(), set()))[rebuild.id]
+            assert undo.archived
+            assert undo.tag
+            await change_review(db, rebuild.id, False, undo.tag)
+            await db.flush()
+            assert not await db.scalar(
+                select(Task.id).where(Task.id == rebuild.id, archive_marker())
+            )
+            assert not await read_reviews(db, [rebuild], set(), set())
+
             db.add(
                 AuditLog(
                     actor="operator",
