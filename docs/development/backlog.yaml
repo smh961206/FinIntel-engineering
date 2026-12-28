@@ -506,6 +506,7 @@ tasks:
   offline_depends_on: [M0-05]
   status: in_progress
 - id: M1-05
+  interruption_20261228: 合成 TS 隔离及移除后子进程退出、读写保护和诊断计量已验。真实文件仍受 ADR-134 约束。见 docs/development/M1-05.md。
   priority: P0
   title: 直播录制存储优化
   depends_on:

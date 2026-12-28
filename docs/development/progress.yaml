@@ -1357,6 +1357,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-05:
+    interruption_20261228: 合成 FLV 样本两次进程中断后按原计划恢复，播放与导出保护均阻止副本操作。见 docs/development/M1-05.md。
     replay_recovery_20261228: 真实恢复样本 PARTIAL，预览可释放 0 字节，保留所有原件。生产清理关闭。见 docs/development/M1-02/ldx-replay-20261228.md。
     status: in_progress
     evidence: [docs/development/M1-05.md, backend/tests/integration/test_recording_reclaim.py]
@@ -1632,6 +1633,7 @@ tasks:
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
     remaining: ADR-326 P0-05 登录后隔离模拟快照 503、403 及真实恢复通过。后续核对导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
+    reclaim_diagnostics_20261228: 临时 PG 核实中断期间不显示已释放字节，完成后诊断仅累计一次。见 docs/development/M1-05.md。
     reading_review: UI-042，三页签重复信息与窄屏遮挡修订已用真实回放复核候选。待发布后复查和移动真机验证。见 docs/development/M1-04/reading-states.md。
     offline_status_20261228: UI-042，1bbcf89b 已独立发布 Web。实际关场页头已结束，诊断按同场索引展示已下播及回放可用性。新自然下播、移动真机待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     replay_recovery_20261228: UI-042 已区分下播、封存异常和录像恢复。桌面 Chrome 实场抽测及 390 像素合成通过。见 docs/development/M1-02/ldx-replay-20261228.md。
