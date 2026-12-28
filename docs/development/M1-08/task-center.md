@@ -2,11 +2,21 @@
 
 2026-12-28 · [ADR-321](../../adr/ADR-321.md) · [FR-11.1](../../product/PRD.md#fr-111-任务中心与任务详情) · [交互分册](../../design/ui-ux/tasks.md) · [D11、D12](../../product/confirmed/research.md)
 
-**全部建议已确认，手选直播、提示词使用记录、同片追溯、校对版本对照、异常恢复历史和页面精简已进入离线验证。按最新精简要求保留三个分区，暂缓复杂关系图。** 复用 [M1-08](../M1-08.md) 的任务、调用与交付证据。下列批次是现有任务内的交付顺序，不新增任务、全局优先级或调度依赖。与现有功能重合的部分只验差额。本轮已授权进入开发，不含部署、真实平台或付费调用。
+**九批改动已完成专项离线回归，待合入主线、上线和真实验收。** 复用 [M1-08](../M1-08.md) 的任务、调用和交付证据。更多详情保留执行过程、调用信息、关联任务三区。输入与版本跟随结果和调用，复杂关系图暂缓。范围见[验收矩阵](#验收矩阵)，实测边界见[九批整体回归](#九批整体回归)。
+
+## 待上线及真实验收清单
+
+- [ ] **合入前**　复查最新主线和在途文件，按[回归记录](#九批整体回归)复测合并结果。核对旧链接、历史缺字段及新旧接口兼容性。
+- [ ] **上线时**　按 [R1 发布锁](../R1.md#并行开发与本轮交付核对)核对运行版本和回退包，按[部署门禁](../../architecture/deployment.md#开发测试部署保护门禁)逐服务复查。先 API 后 Web，分别用 `--no-deps` 切换并核验健康、接口与录制器不变。仅此专项无需切换 Worker 或录制器，无数据库迁移。回退时按同一门禁先还原 Web，再按需还原 API。
+- [ ] **UI-037 / UI-041**　登录后用同名跨平台场次和长列表，验证筛选、翻页、状态计数、原行位置与键盘焦点。用已有任务核对同片五阶段、冻结稿差异、恢复前后及缺历史提示。
+- [ ] **UI-042 / UI-037**　桌面与真机分别从直播进度进入任务中心、任务详情和费用明细。核对预留与尝试，回原任务后关闭抽屉，再回原直播核对展开项、焦点和逐字稿位置。另验待对账、错归属和失权，不触发付费重做。
+- [ ] **UI-044 / UI-041**　从同一提示词版本分别查正式与评测记录，切换场次后回原版本。检查跨版本、空结果和评测样本归属。尚未接入的来源按矩阵单列，不能据此通过整体验收。
+
+按路径记录服务版本、脱敏样本、设备、结果及未验原因。原句和主题直达、账单原行恢复及工程来源的剩余范围单独核验。
 
 ## 核对基线
 
-以主线 `41a2348f` 为基线，已有实现不代表全部上线或真实验收通过。实施前复查主线、在途改动、实际部署及 [R1 记录](../R1.md)。本次核对时另有单场进度、直播筛选与契约改动在途，按 ADR-320 先核对已合入字段和统计语义，未提交内容不作完成依据。
+立项时以主线 `41a2348f` 为基线，当时单场进度、直播筛选与契约改动仍在途。下表已按九批交付更新复用项，统计口径遵循 ADR-320。实际上线情况见 [R1 记录](../R1.md)。
 
 | 复用项 | 现有能力 | 只补以下缺口 |
 |---|---|---|
@@ -18,7 +28,7 @@
 
 ## 三批交付
 
-批次表示工作先后，P0～P2 表示该专项内的重要性。已有证据可用就复用，缺证据的入口明确降级，不用模拟结果代替交付。各批单独登记离线、合入、上线与真实样本。
+以下三批是原计划的交付顺序，后文九批是实际开发记录，P0～P2 表示该专项内的重要性。已有证据可用就复用，缺证据的入口明确降级，不用模拟结果代替交付。各批单独登记离线、合入、上线与真实样本。
 
 1. **范围与返回**。M1-08 先核对现有筛选、版本与可见范围契约，M1-10 接入来源条、分组和返回。P0 打通按场查任务、同分片全流程追溯、提示词版本使用记录和异常恢复历史。先验直播 → 版本交集 → 详情 → 调用 → 原位置。转写工程、词库工程复用同一来源规则，随入口所属任务上线。
 2. **分类详情与统一异常**。P0 校对差异、原音原稿定位、总结发布失败、恢复与待对账提示。执行概况保留在结果后。P1 复用现有三区和结果补充输入版本、逐笔费用、评测定位和新旧版本结果对照。先用现有冻结记录验证，缺字段呈现具体限制。
@@ -45,7 +55,7 @@
 
 ## 验收矩阵
 
-下列场景尚未整体验收，手选直播的离线范围见[验证记录](#首批手选直播)。每行沿用原验收号，避免与历史通过记录混淆。
+下列场景尚未整体验收，已覆盖范围见[九批整体回归](#九批整体回归)。每行沿用原验收号，避免与历史通过记录混淆。
 
 | 验收与需求 | 必须复现的结果 |
 |---|---|
@@ -235,3 +245,17 @@
 - `python -B scripts/test_external_services_browser.py` 模拟设置与费用页四档宽度回归通过。配置操作仅作用于合成响应。变更文件 ESLint、Prettier、Ruff、`pnpm docs:check`、`pnpm api:check`、`pnpm build`（含类型检查）通过，构建仍提示部分分块较大。
 
 仅修改费用页呈现和归属核对，无新增接口、存储、依赖、费用写入或数据库迁移。回退本批 Web 改动即可。未部署，真实账号、账单、手机真机及全仓回归未验。后续可按已有验收范围复核历史任务记录缺失时的降级提示。
+
+## 九批整体回归
+
+2026-12-28，M1-08 / UI-037。独立分支 `cc41267d` 与主线 `c8388dbe` 临时合并，候选树 `cadf42d9`。在导出目录验证，未改动主线。覆盖 UI-041、UI-042、UI-044 的任务侧路径。以下为专项结果，未连接在用数据库、真实供应商或登录账号。
+
+| 核对项 | 命令和结果 |
+|---|---|
+| 任务、提示词、直播、通知、账单与标签状态 | 在 `apps/web` 运行 `pnpm exec vitest run --maxWorkers=1 src/pages/{*[Tt]ask*,[pP]rompt*,LivePage,NotificationsPage}.test.* src/pages/live/{LiveWorkbench.transcript,LiveWorkbench.resume,LiveProcessing.partial,ProgressPanel,useTaskResultOrigin}.test.tsx src/pages/settings/{BillingPage,ExternalServicesPage}.test.tsx src/stores/ src/test/{webCurrent,experience}.test.ts`，32 个文件 649 项通过 |
+| 查询、投影、交付、契约与提示词 | 根目录设置 `PYTHONPATH=backend/src:backend/tests:scripts`，运行 `python -B -m pytest -q -p no:cacheprovider backend/tests/test_task*.py backend/tests/test_openapi_contract.py backend/tests/test_live_guardrails.py backend/tests/test_chapter_scope.py backend/tests/test_summary_stage_recovery.py backend/tests/test_live_delivery_scope.py backend/tests/test_transcript_evidence.py backend/tests/test_real_correction.py backend/tests/test_prompt*.py backend/tests/test_auxiliary_task_display.py`，427 项通过。相同命令改选 `backend/tests/test_web_current.py backend/tests/test_entrypoint_imports.py`，10 项通过 |
+| 隔离 PG 17.12 | `bash scripts/test_m1_pipeline.sh` 分别传 `--ai-progress`、`--prompt-workspace`、`--auxiliary-display`，分别通过 17、5、9 项。最后一组按标记未选的 3 项已包含在上行的 427 项中 |
+| 代码与契约 | 变更文件 Ruff 检查与格式、后端 mypy、Web ESLint 和 Prettier 通过。Web 的 `pnpm docs:check`、`pnpm api:check`、`pnpm build` 通过。保留构建分块过大、测试环境媒体加载未实现和 Starlette 弃用提示 |
+| 隔离 Chrome | 在 `apps/web` 以 `python -B scripts/test_<名称>_browser.py` 运行 `tasks`、`task_detail`、`prompts`、`processing`、`external_services`。合成响应，分别覆盖 6、6、5、5、4 档宽度，含窄屏、原生缩放、深色及连续返回，最终均退出 0 |
+
+首轮详情脚本退出 1。退出对照后两次独立取值跨过工作区重排，1024 像素复现时依次为 772、756，同一帧均为 756。[详情脚本](../../../apps/web/scripts/test_task_detail_browser.py)改为同帧取值，保留宽差小于 2 像素和结果在概况上方的断言，六档复测通过。核对任务列表及其他退出对照入口，未发现相同重排问题。只改测试和文档，无运行代码变更。回退本轮不影响业务数据。

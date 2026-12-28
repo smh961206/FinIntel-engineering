@@ -483,8 +483,17 @@ def verify(context, width, height, *, native_zoom=False):
         page.screenshot(path=Path(sys.argv[1]) / f"task-detail-{width}.png")
     overview = panel.get_by_role("region", name="执行概况")
     outputs = panel.get_by_role("region", name="实际处理结果")
-    assert abs(overview.bounding_box()["width"] - outputs.bounding_box()["width"]) < 2
-    assert outputs.bounding_box()["y"] < overview.bounding_box()["y"]
+    # 退出对照后工作区会重新排版，两块必须在同一帧量取。
+    expect(outputs).to_be_visible()
+    expect(overview).to_be_visible()
+    boxes = outputs.or_(overview).evaluate_all(
+        """sections => Object.fromEntries(sections.map(section => [
+            section.getAttribute("aria-label"), section.getBoundingClientRect().toJSON()
+        ]))"""
+    )
+    result_box, overview_box = boxes["实际处理结果"], boxes["执行概况"]
+    assert abs(overview_box["width"] - result_box["width"]) < 2, boxes
+    assert result_box["y"] < overview_box["y"], boxes
     expect(panel.get_by_text("执行步骤", exact=True)).to_be_hidden()
     # 费用待核可直接查调用，未发生失败时不显示空的异常记录入口。
     expect(overview.get_by_role("button", name="查看异常记录")).to_have_count(0)
