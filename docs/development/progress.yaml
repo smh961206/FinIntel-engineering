@@ -1361,7 +1361,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-05:
-    native_replay_20261228: 连续 FLV 的只读复演、完整解码与逐运行保护原因。仅限授权实测，依赖原始封装的结果不得放行清理。见 docs/development/M1-05.md。
+    native_replay_20261228: 3879513e 已部署 API 和 Web。5 场复查，2 场 4 次运行的 1532 片 TS 逐字节一致，另 3 场保留保护原因。依赖 FLV 封装信息，未开放清理。见 docs/development/M1-05.md。
     boundary_20261228: a3dceda2 的 API 和 Web 只读预览已发布。按 ADR-322 识别毫秒片界并保留回收阻断。5 场可见关场中 2 场恢复统计，3 场未核实，真实可释放 0。见 docs/development/M1-05.md。
     interruption_20261228: 合成 FLV 样本两次进程中断后按原计划恢复，播放与导出保护均阻止副本操作。见 docs/development/M1-05.md。
     replay_recovery_20261228: 真实恢复样本 PARTIAL，预览可释放 0 字节，保留所有原件。生产清理关闭。见 docs/development/M1-02/ldx-replay-20261228.md。
