@@ -294,3 +294,47 @@ def test_packet_verified_pcm_covers_video_gap() -> None:
     gap.reason = "MEDIA_DISCONTINUITY"
     sound.source_pts = {**sound.source_pts, "audio_packet_end": "1083101/2000"}
     assert not pcm_covered_gap(gap, sound)
+
+
+def test_short_discontinuity_requires_a_unique_nearby_audio_hole() -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from finintel.timeline.audio_gaps import audio_gaps, packet_hole
+
+    run = uuid4()
+    gap = RecordingGap(
+        id=uuid4(),
+        session_id=uuid4(),
+        start_ms=1000,
+        end_ms=1600,
+        reason="MEDIA_DISCONTINUITY",
+        precision="PTS",
+    )
+    parts = [
+        MediaSegment(
+            run_id=run,
+            sequence_no=i,
+            track="audio",
+            start_ms=a,
+            end_ms=b,
+            source_pts={},
+        )
+        for i, (a, b) in enumerate([(0, 1050), (1250, 1350), (1550, 2200)])
+    ]
+    left, middle, right = parts
+    assert audio_hole_boundary(gap, left, middle)
+    assert audio_hole_boundary(gap, middle, right)
+    db = AsyncMock()
+    db.scalars.side_effect = [[gap], [], parts]
+    assert asyncio.run(audio_gaps(db, gap.session_id)) == [gap]
+    assert not packet_hole(gap, left, middle)
+    middle.run_id = uuid4()
+    assert not audio_hole_boundary(gap, left, middle)
+    middle.run_id = run
+    middle.start_ms = 1100
+    assert audio_hole_boundary(gap, left, middle)
+    middle.start_ms = 1099
+    assert not audio_hole_boundary(gap, left, middle)
+    left.end_ms, middle.start_ms = 1450, 1800
+    assert not audio_hole_boundary(gap, left, middle)

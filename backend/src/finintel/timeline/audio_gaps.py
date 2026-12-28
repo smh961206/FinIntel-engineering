@@ -138,6 +138,7 @@ def packet_hole(gap: RecordingGap, left: MediaSegment, right: MediaSegment) -> b
 def audio_hole_boundary(gap: RecordingGap, left: MediaSegment, right: MediaSegment) -> bool:
     """登记缺口覆盖同一音频空洞时，允许按实际音频边界投影。
 
+    ADR-252 不要求登记缺口长达一秒。只有 ADR-224 的包时钟宽漂移匹配有该限制。
     相邻音频片已直接给出可用范围，不依赖两侧都带包时钟。只接受与同一空洞
     大部分重叠且两端时钟漂移均不超过 500ms 的登记，避免把邻近的其他缺口
     错配到本空洞；数据库中的原始 RecordingGap 不改写。
@@ -147,7 +148,7 @@ def audio_hole_boundary(gap: RecordingGap, left: MediaSegment, right: MediaSegme
         gap.reason not in ("MEDIA_GAP", "MEDIA_DISCONTINUITY")
         or gap.precision != "PTS"
         or gap.end_ms is None
-        or gap.end_ms - gap.start_ms < 1000
+        or gap.end_ms <= gap.start_ms
         or left.track != "audio"
         or right.track != "audio"
         or left.run_id != right.run_id
@@ -209,40 +210,28 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
                 and 0 < pair[1] - pair[0] <= MAX_AUDIO_JOIN_MS
             ):
                 joins.add((pair[0], pair[1]))
-    small = [
-        g
-        for g in gaps
-        if g.reason == "MEDIA_GAP"
-        and g.precision == "PTS"
-        and g.end_ms is not None
-        and 0 < g.end_ms - g.start_ms <= MAX_AUDIO_JOIN_MS
-    ]
-    covered = [
-        g
-        for g in gaps
-        if g.reason == "MEDIA_GAP"
-        and g.precision == "PTS"
-        and g.end_ms is not None
-        and g.end_ms > g.start_ms
-    ]
-    large = [
+    projectable = [
         g
         for g in gaps
         if g.end_ms is not None
-        and g.end_ms - g.start_ms >= 1000
+        and g.end_ms > g.start_ms
         and g.reason in ("MEDIA_GAP", "MEDIA_DISCONTINUITY")
         and g.precision == "PTS"
     ]
-    targets = small + covered + large
-    if not targets:
+    if not projectable:
         return gaps
+    covered = [g for g in projectable if g.reason == "MEDIA_GAP"]
+    small = [
+        g for g in covered if g.end_ms is not None and g.end_ms - g.start_ms <= MAX_AUDIO_JOIN_MS
+    ]
     parts = await db.scalars(
         select(MediaSegment)
         .join(RecordingRun, RecordingRun.id == MediaSegment.run_id)
         .where(
             RecordingRun.session_id == session,
-            MediaSegment.start_ms <= max(g.end_ms or 0 for g in targets) + 500,
-            MediaSegment.end_ms >= min(g.start_ms for g in targets) - 500,
+            MediaSegment.start_ms
+            <= max(g.end_ms or 0 for g in projectable) + MAX_AUDIO_HOLE_DRIFT_MS,
+            MediaSegment.end_ms >= min(g.start_ms for g in projectable) - MAX_AUDIO_HOLE_DRIFT_MS,
         )
     )
     video = {}
@@ -279,7 +268,9 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
         if (q := by_seq.get((run, seq + 1))) and q.start_ms > p.end_ms
     ]
     projected = {}
-    for gap in large:
+    for gap in projectable:
+        if gap.id in ignored:
+            continue
         matches = [
             (a, b) for a, b in adjacent if packet_hole(gap, a, b) or audio_hole_boundary(gap, a, b)
         ]

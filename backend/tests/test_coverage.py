@@ -110,3 +110,52 @@ def test_reject_contradictory_evidence() -> None:
         measure([(0, 100)], [], [gap(50, None)])
     with pytest.raises(ValueError, match="区间"):
         measure([(1, 1)], [], [])
+
+
+@pytest.mark.parametrize("reason", ["MEDIA_DISCONTINUITY", "MEDIA_GAP"])
+def test_short_gap_projects_before_freezing_transcript(reason: str) -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from finintel.db.models import MediaSegment, RecordingGap
+    from finintel.timeline.audio_gaps import audio_gaps
+    from finintel.timeline.transcript_final import windows
+
+    session, run = uuid4(), uuid4()
+    source = RecordingGap(
+        id=uuid4(),
+        session_id=session,
+        start_ms=1064753,
+        end_ms=1065622,
+        reason=reason,
+        precision="PTS",
+    )
+    audio = [(1061057, 1064331), (1065561, 1069973)]
+    pieces = [
+        MediaSegment(
+            track="audio",
+            run_id=run,
+            sequence_no=i,
+            start_ms=a,
+            end_ms=b,
+            source_pts={"sample_rate": 16000, "sample_count": (b - a) * 16},
+        )
+        for i, (a, b) in enumerate(audio, 191)
+    ]
+    db = AsyncMock()
+    db.scalars.side_effect = [[source], [], pieces]
+    lines = [line(*audio[1], corrected=True)]
+    with pytest.raises(ValueError, match="跨越断流"):
+        measure(audio, lines, [gap(source.start_ms, source.end_ms)], silent=[audio[0]])
+
+    (projected,) = asyncio.run(audio_gaps(db, session))
+    assert (projected.start_ms, projected.end_ms) == (1064331, 1065561)
+    assert (source.start_ms, source.end_ms) == (1064753, 1065622)
+    assert (projected.id, projected.reason, projected.precision) == (source.id, reason, "PTS")
+    missing = Missing.model_validate(projected, from_attributes=True)
+    frozen = measure(audio, lines, [missing], silent=[audio[0]])
+    assert frozen.partial
+    assert missing in frozen.gaps
+    assert windows(frozen) == (tuple(lines),)
+    with pytest.raises(ValueError, match="跨越断流"):
+        measure(audio, [line(1064300, 1065600)], [missing])
