@@ -61,6 +61,7 @@ def verify(
     check_captions: bool = False,
     check_editions: bool = False,
     check_preview: bool = False,
+    check_modes: bool = False,
     live_sample: bool = False,
 ) -> None:
     mobile = width < 1024
@@ -312,6 +313,8 @@ def verify(
             )
         ):
             part = clip.parent / Path(path).name
+            if parsed.query == "audio_only=true":
+                part = clip.parent / "audio" / Path(path).name
             route.fulfill(
                 body=part.read_bytes(),
                 content_type="application/vnd.apple.mpegurl"
@@ -323,7 +326,8 @@ def verify(
         ):
             route.fulfill(status=404)
         elif clip and path in {playback + "/" + key(n) for n in (10, 11, 12)}:
-            data = clip.read_bytes()
+            audio = parsed.query == "audio_only=true"
+            data = (clip.with_name("audio.mp4") if audio else clip).read_bytes()
             interval = route.request.headers.get("range")
             headers = {"Accept-Ranges": "bytes"}
             if interval:
@@ -339,7 +343,7 @@ def verify(
                     status=status,
                     body=data,
                     headers=headers,
-                    content_type="video/mp4",
+                    content_type="audio/mp4" if audio else "video/mp4",
                 )
         elif empty_documents and path == content + "/timeline":
             route.fulfill(status=204)
@@ -450,6 +454,22 @@ def verify(
             }""",
                 timeout=12000,
             )
+            activate(media.get_by_role("button", name="纯音频", exact=True))
+            page.wait_for_function(
+                """() => {
+              const v = document.querySelector("video:not([hidden])");
+              return v?.readyState>=2 && v.videoWidth===0 && !v.paused && v.currentTime>9;
+            }""",
+                timeout=12000,
+            )
+            activate(media.get_by_role("button", name="恢复视频"))
+            page.wait_for_function(
+                """() => {
+              const v = document.querySelector("video:not([hidden])");
+              return v?.readyState>=2 && v.videoWidth>0 && !v.paused && v.currentTime>9;
+            }""",
+                timeout=12000,
+            )
             original = video.element_handle()
             rail = media.get_by_role("slider", name="会话回放位置")
             box = rail.bounding_box()
@@ -467,6 +487,56 @@ def verify(
             assert not errors, errors
             context.close()
             print(width, "合成 HLS 直播拖动目标帧解码通过，原播放保留")
+            return
+        if check_modes:
+            ready = """()=>{const v=document.querySelector('video:not([hidden])');
+              return v?.readyState>=2 && !v.seeking}"""
+            page.wait_for_function(ready)
+            original = video.element_handle()
+            assert original
+            before = media.bounding_box()
+            assert media.locator(".player-actions").evaluate(
+                "n=>n.scrollWidth<=n.clientWidth+1"
+            )
+            activate(media.get_by_role("button", name="剧场模式", exact=True))
+            expect(tabs).to_be_hidden()
+            assert media.bounding_box()["height"] > before["height"]
+            assert original.evaluate("v=>v.isConnected")
+            page.keyboard.press("Escape")
+            expect(tabs).to_be_visible()
+            assert media.bounding_box()["width"] == before["width"]
+            video.evaluate("v=>{v.pause(); v.currentTime=0.8}")
+            page.wait_for_function(ready)
+            activate(media.get_by_role("button", name="收藏当前重点"))
+            expect(media.locator("[data-bookmark]")).to_have_count(1)
+            activate(media.get_by_role("button", name="纯音频", exact=True))
+            page.wait_for_function(ready)
+            assert video.evaluate("""v=>v.src.endsWith('?audio_only=true') && v.videoWidth===0
+                && v.paused && Math.abs(v.currentTime-0.8)<0.08""")
+            expect(media.get_by_role("button", name="全屏", exact=True)).to_have_count(
+                0
+            )
+            assert media.bounding_box()["height"] < before["height"]
+            expect(tabs).to_be_visible()
+            activate(media.get_by_role("button", name="恢复视频"))
+            page.wait_for_function(ready)
+            assert video.evaluate(
+                "v=>v.videoWidth>0 && v.paused && Math.abs(v.currentTime-0.8)<0.08"
+            )
+            page.reload()
+            page.wait_for_function(ready)
+            activate(media.get_by_role("button", name="重点收藏", exact=True))
+            panel = page.get_by_role("dialog", name="本场重点收藏")
+            activate(panel.get_by_role("button", name="00:00:00", exact=False).first)
+            page.wait_for_function("""()=>{const v=document.querySelector('video:not([hidden])');
+               return v && !v.paused && v.currentTime>=0.75}""")
+            video.evaluate("v=>v.pause()")
+            activate(media.get_by_role("button", name="重点收藏", exact=True))
+            activate(panel.get_by_role("button", name="移除重点", exact=False))
+            expect(media.locator("[data-bookmark]")).to_have_count(0)
+            assert not errors, errors
+            context.close()
+            print(width, "剧场切换、纯音频续位、重点收藏刷新后定位和移除通过")
             return
         if check_preview:
             caption = media.get_by_role("note", name="视频字幕")
@@ -1478,6 +1548,27 @@ if __name__ == "__main__":
                 check=True,
                 timeout=15,
             )
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-i",
+                    str(clip),
+                    "-map",
+                    "0:a",
+                    "-c",
+                    "copy",
+                    "-movflags",
+                    "+faststart",
+                    str(clip.with_name("audio.mp4")),
+                ],
+                timeout=10,
+                check=True,
+            )
+            for width, height in [(320, 640), (1440, 900)]:
+                verify(browser, root, True, width, height, clip, check_modes=True)
             portrait = Path(folder) / "portrait.mp4"
             subprocess.run(
                 [
@@ -1533,6 +1624,37 @@ if __name__ == "__main__":
                 ],
                 check=True,
                 timeout=15,
+            )
+            audio_dir = playlist.parent / "audio"
+            audio_dir.mkdir()
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=duration=30",
+                    "-c:a",
+                    "aac",
+                    "-f",
+                    "hls",
+                    "-hls_time",
+                    "6",
+                    "-hls_playlist_type",
+                    "event",
+                    "-hls_flags",
+                    "omit_endlist",
+                    str(audio_dir / "index.m3u8"),
+                ],
+                check=True,
+                timeout=15,
+            )
+            listing = audio_dir / "index.m3u8"
+            listing.write_text(
+                listing.read_text().replace(".ts\n", ".ts?audio_only=true\n")
             )
             verify(browser, root, True, 1440, 900, playlist, live_sample=True)
             if "--player-only" in sys.argv:

@@ -324,5 +324,6 @@
 | [ADR-320](ADR-320.md) | 单场 AI 处理进度与异常定位 | accepted_scope_only |
 | [ADR-321](ADR-321.md) | 任务中心范围筛选、分类诊断与证据追溯 | accepted_scope_only |
 | [ADR-322](ADR-322.md) | 录制过程诊断与多格式副本回收前移 | accepted_scope_only |
+| [ADR-323](ADR-323.md) | 纯音频、剧场模式与本场重点收藏 | accepted_scope_only |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

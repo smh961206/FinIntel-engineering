@@ -6815,7 +6815,10 @@ export interface operations {
     };
     readLivePlaylist: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 仅传输音轨，清单内的分片链接沿用该选项 */
+                audio_only?: boolean;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -6847,7 +6850,10 @@ export interface operations {
     };
     readLivePart: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 仅传输音轨，清单内的分片链接沿用该选项 */
+                audio_only?: boolean;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -6880,7 +6886,10 @@ export interface operations {
     };
     readLiveClip: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 仅传输音轨，清单内的分片链接沿用该选项 */
+                audio_only?: boolean;
+            };
             header?: {
                 Range?: string;
             };
@@ -6900,6 +6909,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "audio/mp4": string;
                     "video/mp4": string;
                 };
             };
@@ -6910,6 +6920,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "audio/mp4": string;
                     "video/mp4": string;
                 };
             };
@@ -6943,7 +6954,10 @@ export interface operations {
     };
     readArchivePlaylist: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 仅传输音轨，清单内的分片链接沿用该选项 */
+                audio_only?: boolean;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -6975,7 +6989,10 @@ export interface operations {
     };
     readArchivePart: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 仅传输音轨，清单内的分片链接沿用该选项 */
+                audio_only?: boolean;
+            };
             header?: never;
             path: {
                 session_id: string;

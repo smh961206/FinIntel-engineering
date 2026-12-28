@@ -1790,6 +1790,11 @@ paths:
       parameters:
       - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
       - {name: run_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - name: audio_only
+        in: query
+        required: false
+        description: 仅传输音轨，清单内的分片链接沿用该选项
+        schema: {type: boolean, default: false}
       responses:
         '200':
           description: 仅当前会话和有效录制租约可访问
@@ -1814,6 +1819,11 @@ paths:
       - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
       - {name: run_id, in: path, required: true, schema: {type: string, format: uuid}}
       - {name: sequence, in: path, required: true, schema: {type: integer, minimum: 0}}
+      - name: audio_only
+        in: query
+        required: false
+        description: 仅传输音轨，清单内的分片链接沿用该选项
+        schema: {type: boolean, default: false}
       responses:
         '200':
           description: 仅当前会话和有效录制租约可访问
@@ -1853,10 +1863,17 @@ paths:
         required: false
         schema:
           type: string
+      - name: audio_only
+        in: query
+        required: false
+        description: 仅传输音轨，清单内的分片链接沿用该选项
+        schema: {type: boolean, default: false}
       responses:
         '200':
           description: Success
           content:
+            audio/mp4:
+              schema: {type: string, format: binary}
             video/mp4:
               schema:
                 type: string
@@ -1891,6 +1908,8 @@ paths:
               schema:
                 type: string
           content:
+            audio/mp4:
+              schema: {type: string, format: binary}
             video/mp4:
               schema:
                 type: string
@@ -1915,6 +1934,11 @@ paths:
       parameters:
       - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
       - {name: program_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - name: audio_only
+        in: query
+        required: false
+        description: 仅传输音轨，清单内的分片链接沿用该选项
+        schema: {type: boolean, default: false}
       responses:
         '200':
           description: 仅已授权且仍可播放的正式录像可组成连续回放段
@@ -1939,6 +1963,11 @@ paths:
       - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
       - {name: program_id, in: path, required: true, schema: {type: string, format: uuid}}
       - {name: sequence, in: path, required: true, schema: {type: integer, minimum: 0}}
+      - name: audio_only
+        in: query
+        required: false
+        description: 仅传输音轨，清单内的分片链接沿用该选项
+        schema: {type: boolean, default: false}
       responses:
         '200':
           description: 由已核验正式录像临时转封装且未改写原片的播放分片
