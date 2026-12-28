@@ -62,6 +62,7 @@ def verify_reading(page: Page, routes: dict[str, object]) -> None:
         "platform_state": "OFFLINE",
         "session_state": "CLOSED",
         "recording_state": "STOPPED",
+        "recording_stop_reason": "STREAM_ENDED",
         "ai_state": "SUCCESS",
         "started_at": "2026-12-17T00:00:00Z",
         "ended_at": "2026-12-17T00:00:06Z",
@@ -107,9 +108,9 @@ def verify_reading(page: Page, routes: dict[str, object]) -> None:
     }
     expect(coverage.locator("dt")).to_have_count(len(expected))
     for label, value in expected.items():
-        expect(coverage.get_by_text(label, exact=True).locator("..").locator("dd")).to_have_text(
-            value
-        )
+        expect(
+            coverage.get_by_text(label, exact=True).locator("..").locator("dd")
+        ).to_have_text(value)
     expect(coverage).to_contain_text("覆盖率不代表质量")
     assert coverage.evaluate("""node => [node, ...node.querySelectorAll('dl, dl div')]
         .every(el => el.scrollWidth <= el.clientWidth + 1)""")
@@ -122,14 +123,24 @@ def verify_reading(page: Page, routes: dict[str, object]) -> None:
     pane = page.get_by_label("逐字稿分片", exact=True)
     sentence = pane.get_by_role("button", name="跨片合句。", exact=True)
     expect(sentence).to_have_attribute("aria-description", "原文边界 · 模型分段")
+    for text, label in (
+        ("临时正文。", "临时排版"),
+        ("旧版正文。", "来源未知"),
+        ("离线正文。", "模拟排版"),
+        ("恢复正文。", "系统补偿"),
+    ):
+        expect(pane.get_by_role("button", name=text, exact=True)).to_have_attribute(
+            "aria-description", label
+        )
     for label in (
-        "原文边界 · 模型分段",
+        "原文边界",
+        "模型分段",
         "临时排版",
         "来源未知",
         "模拟排版",
         "系统补偿",
     ):
-        expect(pane).to_contain_text(label)
+        expect(pane).not_to_contain_text(label)
     assert pane.evaluate("""node => [node, ...node.querySelectorAll('[data-transcript-paragraph]')]
         .every(el => el.scrollWidth <= el.clientWidth + 1)""")
     search = page.get_by_role("searchbox", name="搜索整场逐字稿")
@@ -175,8 +186,10 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
             request.method == "POST"
             and request.url == f"{ORIGIN}/api/v1/live-sessions/{key(1)}/reprocess"
             and request.post_data_json == {"stage": "asr", "sequence": 0}
-            and request.headers.get("x-csrf-token") == FIXTURES["sessionFixture"]["csrf_token"]
-            and request.headers.get("idempotency-key") not in (None, "", receipt["digest"])
+            and request.headers.get("x-csrf-token")
+            == FIXTURES["sessionFixture"]["csrf_token"]
+            and request.headers.get("idempotency-key")
+            not in (None, "", receipt["digest"])
         ):
             previews.append(request.post_data_json)
             route.fulfill(json=receipt)
@@ -187,6 +200,26 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
     page.route("**/*", preview_only)
     page.reload()
     trigger = page.get_by_role("button", name="重新处理", exact=True)
+    expect(trigger).to_be_visible()
+    header = page.locator("header.detail-header")
+    for name in ("录制诊断", "AI 处理进度", "重新处理", "删除直播记录"):
+        expect(header.get_by_role("button", name=name, exact=True)).to_be_visible()
+    # 页面恢复滚动位置时，分四次读取可能跨帧。一次测量同一行的所有操作。
+    metrics = trigger.evaluate("""trigger => Array.from(
+        trigger.parentElement.querySelectorAll("button"), el => {
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            const icon = el.querySelector("svg").getBoundingClientRect();
+            const label = el.querySelector("span").getBoundingClientRect();
+            return [rect.top, rect.height, style.fontSize, style.paddingLeft,
+                    style.columnGap, icon.width, icon.height, label.width > 1];
+        })""")
+    assert len(metrics) == 4, metrics
+    assert all(item == metrics[0] for item in metrics), metrics
+    assert metrics[0][-1] == (header.evaluate("el => el.clientWidth") >= 576), metrics
+    if page.evaluate("matchMedia('(pointer: coarse)').matches"):
+        assert metrics[0][1] >= 44, metrics
+    assert header.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     trigger.click()
     dialog = page.get_by_role("dialog")
 
@@ -230,6 +263,7 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
 def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> None:
     page = browser.new_page(
         viewport={"width": width, "height": height},
+        has_touch=width <= 390,
         service_workers="block",
         color_scheme="dark" if dark else "light",
     )
@@ -243,7 +277,9 @@ def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> 
         "/auth-sessions/verification": None,
         "/external-services": FIXTURES["externalServicesFixture"],
         "/external-services/deepseek-credential": FIXTURES["deepSeekCredentialFixture"],
-        "/external-services/financial-credentials": FIXTURES["financialCredentialsFixture"],
+        "/external-services/financial-credentials": FIXTURES[
+            "financialCredentialsFixture"
+        ],
         PROFILE: {
             "id": CREATOR,
             "name": "海风",
@@ -294,13 +330,17 @@ def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> 
     verify_reprocess(page, routes)
     assert not errors, errors
     page.close()
-    print(f"{width}×{height} 博主详情、旧入口、分段来源、覆盖率、搜索复制、重新处理预览与布局通过")
+    print(
+        f"{width}×{height} 博主详情、旧入口、分段来源、覆盖率、搜索复制、重新处理预览与布局通过"
+    )
 
 
 if __name__ == "__main__":
     require_local_browser()
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True, headless=True)
+        browser = playwright.chromium.launch(
+            channel="chrome", chromium_sandbox=True, headless=True
+        )
         try:
             for width, height in [(1440, 900), (768, 1024), (390, 844), (320, 640)]:
                 verify(browser, width, height)

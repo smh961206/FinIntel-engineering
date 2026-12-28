@@ -419,7 +419,8 @@ it("跨 ASR 完整句子和同片多句均使用真实分片起点，点击后�
     />,
   );
   const full = screen.getByRole("button", { name: "这个观点还没有说完。" });
-  expect(screen.getByText("临时排版")).toBeVisible();
+  expect(screen.queryByText("临时排版")).toBeNull();
+  expect(full).toHaveAccessibleDescription("临时排版");
   const gold = screen.getByRole("button", { name: "另一个观点是黄金。" });
   const silver = screen.getByRole("button", { name: "再看白银。" });
   expect(screen.getAllByRole("article")).toHaveLength(3);
@@ -470,11 +471,14 @@ it("跨 ASR 完整句子和同片多句均使用真实分片起点，点击后�
   );
   expect(screen.getAllByText("说话人")).toHaveLength(2);
   const transcript = within(screen.getByLabelText("逐字稿分片"));
-  expect(transcript.getByText("原文边界 · 模型分段")).toBeVisible();
+  expect(transcript.queryByText(/原文边界|模型分段|本段排版来源/)).toBeNull();
   expect(
     transcript.getByRole("button", { name: "这个观点还没有说完。" }),
   ).toHaveAccessibleDescription("原文边界 · 模型分段");
-  expect(transcript.getByText("模型分段")).toBeVisible();
+  expect(transcript.getByRole("button", { name: "再看白银。" })).toHaveAccessibleDescription(
+    "模型分段",
+  );
+  expect(transcript.getByRole("button", { name: "再看白银。" }).title).not.toContain("模型分段");
   expect(transcript.queryByText("临时排版")).toBeNull();
   expect(transcript.getByText("这个观点还没有说完。")).toBeVisible();
   expect(transcript.getByText("另一个观点是黄金。")).toBeVisible();

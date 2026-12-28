@@ -54,12 +54,12 @@ export function LiveReprocess({ session }: { session: Session }) {
     >
       <DialogTrigger asChild>
         <Button
-          size="compact"
           title="先预览范围和费用，再决定是否重新处理"
-          className="pointer-coarse:min-h-11"
+          aria-label="重新处理"
+          className="@max-[36rem]:size-8 @max-[36rem]:px-0"
         >
           <RotateCw aria-hidden />
-          重新处理
+          <span className="@max-[36rem]:sr-only">重新处理</span>
         </Button>
       </DialogTrigger>
       {open && <ReprocessForm key={session.id} session={session} setSubmitting={setSubmitting} />}
