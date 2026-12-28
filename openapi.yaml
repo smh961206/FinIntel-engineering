@@ -9762,10 +9762,28 @@ components:
           description: 该组中的一个任务，供查看原因及可用操作。
           type: string
           format: uuid
+    LiveReadingStage:
+      type: object
+      additionalProperties: false
+      required: [kind, state]
+      properties:
+        kind:
+          type: string
+        state:
+          type: string
+          enum: [RECONCILING, FAILED, RUNNING, PENDING, RECOVERED, SUCCESS, CANCELLED]
+        has_report:
+          description: 有匹配本场的当前总结版本指针。正文可读性仍须进详情核验。
+          type: boolean
     LiveSession:
       type: object
       additionalProperties: false
       properties:
+        reading_stages:
+          description: 场次列表按阶段汇总的任务状态，异常优先。空数组表示未发现任务，旧接口可省略。任务成功不承诺正文可读。
+          type: array
+          items:
+            $ref: "#/components/schemas/LiveReadingStage"
         task_groups:
           description: 仅详情返回逐字稿和时间轴任务，按类型与处理状态分组，省略成功和取消。
           type: array

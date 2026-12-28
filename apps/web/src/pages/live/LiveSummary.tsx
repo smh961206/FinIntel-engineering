@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
-import { summaryHighlights } from "./digestText";
+import { readableSummary } from "./digestText";
 import { ReadingText, SearchableReading } from "./ReadingNavigation";
 import type { SummaryLayout } from "./summaryLayout";
 
@@ -228,15 +228,10 @@ export function LiveSummary({
   panel?: RefObject<HTMLDivElement | null>;
   active?: boolean;
 }) {
-  const view = useMemo(() => summaryHighlights(summary), [summary]);
+  const view = readableSummary(summary);
   const fallback = useRef<HTMLDivElement>(null);
   const [manual, setManual] = useState<string | null>(null);
-  if (
-    !view.lead &&
-    ![view.points, view.topics, view.notes, view.responses, view.chapters].some(
-      (group) => group.length,
-    )
-  ) {
+  if (!view) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-6 text-sm text-secondary">
         <p role="status">暂无可用总结。</p>

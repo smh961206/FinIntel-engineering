@@ -1280,12 +1280,14 @@ tasks:
       - backend/tests/integration/test_live_pipeline.py
   M1-04:
     release_f0c9fa27: 跨场返回时先复核场次详情与回放索引再预载已上线。窄屏首次详情替代响应已核验，跨场不一致数据仍待核验。
+    playback_controls_319: 5e25f5a4 已部署本机 Web。字幕一键开关与五档回看经隔离 Chrome 合成视频复验通过，真机与真实长场待验。见 docs/development/R2.md。
     status: in_progress
     delivery_316: bec666b1 已合入空识别开关、总结精简、旧标题与同场导航。12 月 28 日首轮本机 API 和 Web 已发布。首轮真实登录后直播查询超时，fb2b8345 上线后未再现。分组标题与总结发布归属通过。02:50 受限预载中 390 像素首次访问样本时索引先到，3 次预载被隔离，首次告警保留，03:35～03:37 终验通过。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-04.yaml
-    requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-299.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-308.md]
+    requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-299.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-308.md, docs/adr/ADR-319.md]
     remaining: 11:08 场已用候选版本只读核对时间轴摘录提示，待实际页面复验。时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
     evidence:
+      - docs/development/R2.md
       - docs/development/M1-07-topic-recovery-20261228.md
       - docs/development/M1-02/douyin-live-20261227-1108.md
       - docs/development/M1-02/live-recovery-311.md
@@ -1560,7 +1562,9 @@ tasks:
     remaining: 正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
     recording_process: UI-042、D07-09、D07-15 录制过程和文件诊断已做离线验证，见 docs/development/R2.md。待真实逐次轮询、跨场隔离、部署后封存及回放验证。外部上传和逐文件回收未接入。
+    reading_status_317: 逐字稿、时间轴、总结的列表任务状态与阅读页签分开核验。隔离 PG17、合成浏览器和前后端回归见 R2.md。尚未部署本次 API 和 Web，待登录后核验及真机复测。
     reading_actions_317: 2026-12-28 15:36 本机 Web 独立上线 4b218899。在总结页直接预览重新生成，其余四个阶段从处理进度进入。详见 R2.md，真实重做与账单待验。
+    segment_picker_317: 2026-12-28 15:51 本机 Web 独立上线 4b01f0cc。转写、校对和分段可按校对稿、时间或编号选分片。见 R2.md，真实执行和费用待验。
     reading_header_317: 2026-12-28 15:18 本机 Web 已独立上线 7678cc55。逐字稿段头不显示排版来源，重新处理与同组操作等高并同步收起文字。隔离验证见 R2.md。
     reading_317: 2026-12-28 14:52 本机 Web 已独立上线 bc642f4d 的短总结、独立时间轴和校对稿。合并构建 38817543，实际包摘要 151245a40ccb。旧版换稿、主题跳稿与空识别开关不再作为当前验收要求。见 docs/development/R2.md，真实登录和长场质量待验。
     reading_fallback_317: 2026-12-28 15:08 本机 Web 已独立上线 66bedc69。场次 747c087f 已复现并修正独立声明挤掉正文的问题。按用户最终示例展示主题摘要、彩色专题、互动表和精选分节。实际报告配合隔离浏览器核验，见 R2.md。

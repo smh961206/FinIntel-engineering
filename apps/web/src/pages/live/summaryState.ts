@@ -1,3 +1,4 @@
+import { readableSummary } from "./digestText";
 import type { ApiSchemas } from "../../api/client";
 import type { StatusTone } from "../../components/ui/badge";
 type Progress = ApiSchemas["LiveAnalysisProgress"];
@@ -45,6 +46,8 @@ export function summaryReadIssue(
     return "总结与当前场次不匹配。";
   if (progress?.task_id && report.task_id !== progress.task_id)
     return "本场总结发布记录尚未同步，暂时无法核对发布任务。";
+  if (report.simulated) return "模拟总结不能确认正式交付。";
+  if (!readableSummary(report)) return "报告中暂未读到可展示的总结正文。";
 }
 
 export function summaryTiming(progress: Progress) {

@@ -137,3 +137,32 @@ def test_bad_correction_reference_never_falls_back_to_all_segments() -> None:
     assert issue.sequence == 0
     assert issue.start_ms is None
     assert issue.end_ms is None
+
+
+def test_reading_stages_surface_issues_without_changing_overall_activity() -> None:
+    first, second = UUID(int=7), UUID(int=8)
+    db = AsyncMock()
+    db.execute.return_value = [
+        (first, "live_segment.correct", "RUNNING", False),
+        (first, "live_segment.correct", "FAILED", False),
+        (first, "live.topics", "RECOVERED", False),
+        (first, "live.topics", "SUCCESS", False),
+        (first, "live.summary", "RECONCILING", False),
+        (first, "live.summary", "SUCCESS", True),
+        (second, "live.summary", "SUCCESS", False),
+        (second, "live_segment.asr", "WAITING_AUTH", False),
+    ]
+    page = [cast(SessionView, SimpleNamespace(content_id=key)) for key in (first, second)]
+    asyncio.run(_page_task_states(db, page))
+    db.execute.assert_awaited_once()
+    assert page[0].ai_state == "RUNNING"
+    assert page[1].ai_state == "PENDING"
+    assert [(row.kind, row.state, row.has_report) for row in page[0].reading_stages] == [
+        ("live_segment.correct", "FAILED", False),
+        ("live.topics", "RECOVERED", False),
+        ("live.summary", "RECONCILING", True),
+    ]
+    assert [(row.kind, row.state, row.has_report) for row in page[1].reading_stages] == [
+        ("live_segment.asr", "PENDING", False),
+        ("live.summary", "SUCCESS", False),
+    ]

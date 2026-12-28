@@ -149,6 +149,10 @@ async def _exercise(*, missing_lines: bool = False) -> None:
                 return
             assert published_summary(version.payload).task_id == publisher.id
             assert page[0].ai_state == "SUCCESS"
+            (stage,) = page[0].reading_stages
+            assert stage.kind == "live.summary"
+            assert stage.state == "RECOVERED"
+            assert stage.has_report
             (health,) = await stage_health(db, content)
             assert health.state == "SUCCESS"
             assert health.failures == 1

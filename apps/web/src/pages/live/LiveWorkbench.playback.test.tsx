@@ -977,6 +977,7 @@ it("画中画只操作正在显示的录像，退出调用浏览器接口", asyn
     const controls = [
       screen.getByRole("button", { name: "播放" }),
       screen.getByText("会话位置"),
+      screen.getByRole("button", { name: "字幕" }),
       screen.getByRole("button", { name: "静音" }),
       screen.getByLabelText("播放速度"),
       screen.getByLabelText("画中画"),
@@ -1136,13 +1137,21 @@ it("回看最高 3 倍，追上本地直播同步位置仅恢复本次原速，�
         playback={livePlayback("live", end)}
       />
     );
+    localStorage.setItem("finintel.live.rate", "1.75");
     const view = render(page(80_000));
     const rail = screen.getByRole("slider", { name: "会话回放位置" });
     fireEvent.change(rail, { target: { value: "20000" } });
     const speed = screen.getByRole("combobox", { name: "播放速度" });
     const video = screen.getByLabelText<HTMLVideoElement>("录像播放器");
-    expect(within(speed).getByRole("option", { name: "0.5×" })).toBeVisible();
-    for (const rate of ["1.75", "2.5", "3"]) {
+    expect(speed).toHaveValue("1");
+    expect(video.playbackRate).toBe(1);
+    const rates = ["0.5", "1", "1.5", "2", "3"];
+    expect(
+      within(speed)
+        .getAllByRole("option")
+        .map((option) => option.getAttribute("value")),
+    ).toEqual(rates);
+    for (const rate of rates) {
       fireEvent.change(speed, { target: { value: rate } });
       expect(video.playbackRate).toBe(Number(rate));
     }

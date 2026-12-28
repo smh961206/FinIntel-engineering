@@ -118,7 +118,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     }
     assembled = width < 768
     final = {
-        "task_id": None,
+        "task_id": "00000000-0000-4000-8000-000000000126",
         "session_id": session_id,
         "content_id": content_id,
         "version": "1" * 64,
@@ -270,6 +270,18 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "el => el.offsetHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1"
     )
     page.get_by_role("button", name="总结", exact=True).click()
+    tabs = page.get_by_role("group", name="切换工作区")
+    summary_tab = tabs.get_by_role("button", name="总结", exact=True)
+    expect(summary_tab).to_contain_text("等待处理")
+    expect(summary_tab.locator('[class*="animate-spin"]')).to_have_count(0)
+    expect(tabs.get_by_role("button", name="时间轴", exact=True)).to_contain_text(
+        "可阅读"
+    )
+    assert tabs.evaluate("""el => {
+        const buttons = Array.from(el.querySelectorAll("button"));
+        return buttons.length === 3 && buttons.every(button =>
+            button.offsetTop === buttons[0].offsetTop && button.scrollWidth <= button.clientWidth + 1);
+    }""")
     waiting = page.get_by_role("status").filter(has_text="等待处理")
     expect(waiting.locator("[data-reading-placeholder]")).to_be_visible()
     expect(waiting.locator("[class*=animate-spin]")).to_have_count(0)
@@ -285,9 +297,13 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     processing = page.get_by_role("status").filter(has_text="正在生成详述并汇编发布。")
     ring = processing.locator("[data-reading-placeholder] [class*=animate-spin]")
     expect(ring).to_be_visible(timeout=8000)
+    expect(summary_tab).to_contain_text("处理中")
     expect(ring).to_have_css("animation-name", "spin")
     page.emulate_media(reduced_motion="reduce")
     expect(ring).to_be_hidden()
+    expect(summary_tab.locator('[class*="animate-spin"]')).to_have_css(
+        "animation-name", "none"
+    )
     page.emulate_media(reduced_motion="no-preference")
     expect(page.get_by_role("link", name="查看任务", exact=True)).to_have_attribute(
         "href", "/tasks?live_session_id=" + session_id + "&kind=live.summary"
@@ -296,6 +312,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     title = "早盘板块、尾盘表现" if assembled else "正式整场总结"
     expect(page.get_by_role("heading", name=title)).to_be_visible(timeout=8000)
     expect(processing).to_have_count(0)
+    expect(summary_tab).to_contain_text("已完成", timeout=8000)
     if assembled:
         article = page.get_by_role("region", name="整场总结").get_by_role("article")
         expect(article.get_by_role("listitem")).to_have_text(

@@ -1,9 +1,8 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { RotateCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AudioLines, ListTree, RotateCw, SpellCheck, TextAlignStart } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { isProblemError, type ApiSchemas } from "../../api/client";
-import { getTranscript } from "../../api/live";
 import { reprocessStage } from "../../api/liveReprocess";
 import { queryKeys } from "../../api/queryKeys";
 import { Button } from "../../components/ui/button";
@@ -18,10 +17,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../../components/ui/dialog";
-import { Select } from "../../components/ui/select";
+import { SearchInput } from "../../components/ui/search-input";
 import { useSession } from "../../session/SessionProvider";
 import { liveTaskHref } from "../taskPresentation";
-import { offset } from "./playbackTime";
+import { ReprocessSegments } from "./ReprocessSegments";
+import { segmentRange, useReprocessSegments } from "./useReprocessSegments";
 import { readSessionFilter, sessionTasksHref } from "./sessionTasks";
 import { sessionTasksActive } from "./stageStatus";
 import { summaryBusy } from "./summaryState";
@@ -36,6 +36,13 @@ const stages = {
   correction: "智能校对",
   reading: "分句分段",
 } satisfies Record<Request["stage"], string>;
+
+const choices = [
+  ["asr", "转写", AudioLines],
+  ["correction", "校对", SpellCheck],
+  ["reading", "分段", TextAlignStart],
+  ["timeline", "时间轴", ListTree],
+] as const;
 
 type Mode = "summary" | "stages";
 
@@ -94,23 +101,9 @@ function ReprocessForm({
   const { csrfToken } = useSession();
   const client = useQueryClient();
   const summary = mode === "summary";
-  const [stage, setStage] = useState<Request["stage"]>(summary ? "summary" : "timeline");
-  const [selected, setSelected] = useState("");
+  const group = useId();
+  const [stage, setStage] = useState<Request["stage"]>(summary ? "summary" : "asr");
   const whole = stage === "summary" || stage === "timeline";
-  const pages = useInfiniteQuery({
-    queryKey: ["documents", session.content_id, "transcript"],
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => getTranscript(session.content_id, pageParam, signal),
-    getNextPageParam: (page) => page.next_cursor,
-    enabled: !whole,
-  });
-  // 现有单阶段契约只接受第一部分内的原始分片编号，拒绝其他部分的同号分片。
-  const rows = pages.isSuccess
-    ? pages.data.pages.flatMap((p) => p.items).filter((row) => row.part_no === 1)
-    : [];
-  const segment = rows.find((row) => row.id === selected);
-  const next = pages.data?.pages.at(-1)?.next_cursor;
-  const repeat = !!next && pages.data?.pageParams.includes(next);
   const request = useMutation({
     mutationFn: (body: Request) => reprocessStage(session.id, csrfToken, body),
     retry: false,
@@ -152,6 +145,10 @@ function ReprocessForm({
   const confirmation = !!request.variables?.confirm;
   const locked = !!(uncertain || receiptInvalid || task || (pending && confirmation));
   const preview = result && !result.task_id && !blocked ? result : null;
+  const editing = !summary && !blocked && !preview && !locked;
+  const picking = editing && !whole;
+  const picker = useReprocessSegments(session.content_id, stage, picking && !pending);
+  const { segment } = picker;
   function submit() {
     if (pending || locked || blocked || (!whole && !segment && !preview)) return;
     if (preview && request.variables) {
@@ -162,8 +159,11 @@ function ReprocessForm({
     }
   }
   return (
-    <DialogContent variant="form">
-      <DialogHeader>
+    <DialogContent
+      variant={editing ? "regular" : "form"}
+      className={picking ? "h-[var(--cap)]" : undefined}
+    >
+      <DialogHeader className={editing ? "pl-4 pr-12 py-3 sm:pl-5" : undefined}>
         <DialogTitle icon={RotateCw}>
           {task
             ? "已受理"
@@ -175,11 +175,74 @@ function ReprocessForm({
                   ? "确认处理范围"
                   : "重新处理"}
         </DialogTitle>
-        <DialogDescription className="wrap-anywhere">
+        <DialogDescription className="line-clamp-2 wrap-anywhere">
           {liveTitle(session)} · #{session.id.slice(0, 8)}
         </DialogDescription>
       </DialogHeader>
-      <DialogBody className="space-y-4 text-sm">
+      {editing && (
+        <fieldset disabled={pending} className="min-w-0 shrink-0 space-y-3 px-4 pt-3 sm:px-5">
+          <div
+            role="radiogroup"
+            aria-label="处理阶段"
+            className="grid grid-cols-4 gap-1 rounded-lg bg-surface-muted p-1"
+          >
+            {choices.map(([id, label, Icon]) => (
+              <label
+                key={id}
+                className="relative flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-control text-sm font-medium text-secondary hover:text-ink has-checked:bg-surface has-checked:text-accent has-checked:shadow-sm has-focus-visible:ring-2 has-focus-visible:ring-accent pointer-coarse:min-h-11"
+              >
+                <input
+                  className="sr-only"
+                  type="radio"
+                  name={group}
+                  aria-label={stages[id]}
+                  disabled={pending}
+                  checked={stage === id}
+                  onChange={() => {
+                    if (
+                      id === "timeline" ||
+                      (id === "correction" && !segment?.corrected_version_id)
+                    )
+                      picker.search(id === "timeline" ? "" : picker.query);
+                    setStage(id);
+                    request.reset();
+                  }}
+                />
+                <Icon aria-hidden className="hidden size-4 sm:block" />
+                {label}
+              </label>
+            ))}
+          </div>
+          {picking && (
+            <SearchInput
+              type="search"
+              label="搜索分片"
+              placeholder="关键词、时间 12:30 或 #编号"
+              value={picker.query}
+              onChange={(value) => {
+                picker.search(value);
+                if (request.isError) request.reset();
+              }}
+            />
+          )}
+        </fieldset>
+      )}
+      <DialogBody
+        key={preview ? "preview" : whole ? "whole" : request.isError ? "error" : "segments"}
+        className="space-y-3 px-4 py-3 text-sm sm:px-5"
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          if (
+            picking &&
+            !pending &&
+            !picker.term &&
+            picker.more &&
+            !picker.isFetching &&
+            el.scrollHeight - el.clientHeight - el.scrollTop < 140
+          )
+            void picker.fetchNextPage({ cancelRefetch: false });
+        }}
+      >
         {task ? (
           <p role="status">已受理「{stages[stage]}」，可在任务中查看进度和实际费用。</p>
         ) : uncertain || receiptInvalid ? (
@@ -190,6 +253,11 @@ function ReprocessForm({
           <p role="status">正在核对版本和处理范围，请稍候。</p>
         ) : preview ? (
           <>
+            {!whole && segment && (
+              <p className="rounded-control bg-accent-soft px-3 py-2 text-sm font-medium tabular-nums text-accent">
+                所选分片 #{segment.sequence_no} · {segmentRange(segment)}
+              </p>
+            )}
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 leading-6" aria-live="polite">
               {(
                 [
@@ -211,98 +279,47 @@ function ReprocessForm({
           </>
         ) : (
           <>
-            {summary ? (
-              <p role="status">
-                {pending ? "正在核对处理范围和费用…" : "预览不会调用模型或创建任务。"}
-              </p>
-            ) : (
-              <>
-                <label className="grid gap-2">
-                  处理阶段
-                  <Select
-                    className="w-full"
-                    value={stage}
-                    disabled={pending}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      if (value !== "summary" && Object.hasOwn(stages, value)) {
-                        setStage(value as Request["stage"]);
-                        setSelected("");
-                        request.reset();
-                      }
-                    }}
-                  >
-                    {Object.entries(stages)
-                      .filter(([value]) => value !== "summary")
-                      .map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                  </Select>
-                </label>
-                {!whole && (
-                  <div className="space-y-2">
-                    <label className="grid gap-2">
-                      起始分片
-                      <Select
-                        className="w-full"
-                        disabled={pending || !rows.length}
-                        value={selected}
-                        onChange={(e) => {
-                          setSelected(e.target.value);
-                          request.reset();
-                        }}
-                      >
-                        <option value="">
-                          {pages.isPending ? "读取中…" : "按原始时间选择分片"}
-                        </option>
-                        {rows.map((row) => (
-                          <option key={row.id} value={row.id}>
-                            #{row.sequence_no} · {offset(row.start_ms, true)} –{" "}
-                            {offset(row.end_ms, true)}
-                          </option>
-                        ))}
-                      </Select>
-                    </label>
-                    {pages.isError || repeat ? (
-                      <Button
-                        size="compact"
-                        loading={pages.isFetching}
-                        onClick={() => void pages.refetch()}
-                      >
-                        重新读取分片
-                      </Button>
-                    ) : pages.hasNextPage ? (
-                      <Button
-                        size="compact"
-                        disabled={pending}
-                        loading={pages.isFetching}
-                        onClick={() => void pages.fetchNextPage()}
-                      >
-                        加载更多分片
-                      </Button>
-                    ) : !pages.isPending && !rows.length ? (
-                      <p role="status">没有可供选择的第一部分分片。</p>
-                    ) : null}
-                  </div>
-                )}
-                <p className="text-xs leading-5 text-secondary">
-                  {whole ? "作用于整场直播。" : "仅支持第一部分的原始分片，实际范围以预览为准。"}
-                  预览不调用模型，也不会创建任务。
-                </p>
-              </>
-            )}
             {request.isError && (
               <p role="alert" className="text-danger">
                 {problem && problem.status < 500 ? problem.message : "预览未完成，请重新核对。"}
                 {confirmation ? " 请重新预览后再确认。" : ""}
               </p>
             )}
+            {summary ? (
+              <p role="status">
+                {pending ? "正在核对处理范围和费用…" : "预览不会调用模型或创建任务。"}
+              </p>
+            ) : whole ? (
+              <p className="py-3 text-secondary">重建整场时间轴，无需选择分片。</p>
+            ) : (
+              <ReprocessSegments
+                picker={picker}
+                stage={stage}
+                disabled={pending}
+                onSelect={(id) => {
+                  picker.setSelected(id);
+                  request.reset();
+                }}
+              />
+            )}
           </>
         )}
       </DialogBody>
-      <DialogFooter>
+      <DialogFooter className="px-4 sm:px-5">
+        {editing && (
+          <div className="mr-auto w-full text-xs leading-5 text-secondary sm:w-auto">
+            {picking && (
+              <p className="font-medium tabular-nums text-ink" role="status">
+                {segment
+                  ? "已选 #" + String(segment.sequence_no) + " · " + segmentRange(segment)
+                  : "请选择一个分片"}
+              </p>
+            )}
+            {stage === "reading"
+              ? "分段会涉及相邻内容，范围以预览为准。"
+              : "预览不调用模型，确认后才提交。"}
+          </div>
+        )}
         <DialogClose asChild>
           <Button disabled={pending && confirmation}>{locked || blocked ? "关闭" : "取消"}</Button>
         </DialogClose>

@@ -27,3 +27,14 @@ export function recallMutedChoice(): boolean | null {
 export function rememberMutedChoice(value: boolean) {
   remember("muted", value ? 1 : 0);
 }
+
+// 沿用旧版轨道编号。原稿、对照与校对稿均视为开启，只有 3 表示关闭。
+const subtitlesOff = 3;
+
+export function recallSubtitles() {
+  return recall("subtitle.track", 0) !== subtitlesOff;
+}
+
+export function rememberSubtitles(enabled: boolean) {
+  remember("subtitle.track", enabled ? 0 : subtitlesOff);
+}
