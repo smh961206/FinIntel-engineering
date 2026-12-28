@@ -1387,6 +1387,7 @@ tasks:
     remaining: ADR-326 P0-04 登录实测 4 项生效、2 项未配置，真实轮换和调用待验。后续核对账单含义、来源及管理入口。已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
     evidence: [docs/development/M1-03/retry-evidence-20261228.md, docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
+    branch_audit_20261229: PT-010 缺项明细与对外原因码分别验证。见 docs/development/branch-audit-20261229.md。
     integrity_20261228: 录制完整性 P0 已完成离线回归和李大霄晚场原件验证，本机六服务已发布，同类自然实播与费用待验，见 docs/development/M1-03/integrity-20261228.md。
     topic_recovery_20261228: 38817543 合入，恢复投影与进度入口已在本机独立发布。抖音本场时间轴恢复 1 次、总结恢复 2 次，均无待处理或对账项。真实双平台登录验收仍待补。
     status: in_progress
@@ -1462,6 +1463,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md, docs/adr/ADR-326.md, docs/product/simplification.md]
     evidence: [docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md, docs/development/M1-09-bulk-read.md]
   M2-01:
+    branch_audit_20261229: 新增分 P 媒体处理意图离线测试，未接入运行任务。见 docs/development/branch-audit-20261229.md。
     status: in_progress
     evidence:
       - docs/development/M2-01/bili-parts-offline-20261227.md
@@ -1640,6 +1642,7 @@ tasks:
     completed_scope: UI-040 现有 Web 八类模板的离线验收通过。六组导航与常用、隐藏规划、对象去重、任务对照、标签切换和恢复、主题、缩放、键盘、触控及窄屏已核对。覆盖跨尺寸焦点和选区、词库及配置草稿复核、会话变化撤权、后台播放与隔离 Chrome 画中画。范围及证据见 R1.md。
     remaining: 旧会话迟到的鉴权错误已有离线回归，合并版构建和隔离浏览器复测见 R2.md，待发布。真实账号验收单列。真机输入法、移动系统小窗及原生端随移动任务验收。真实发布和账单按原业务前置执行。其他对象进入对照按 ADR-312 分别核验权限和写入。
   M1-10:
+    branch_audit_20261229: UI-041 跨页费用、待核汇总和预留定位通过临时 PG17。见 docs/development/branch-audit-20261229.md。
     simplification_p1_20261228: P1-03～06、09 规划偏好、搜索、状态栏、标签与作品监控意愿。b509d62a 已部署，实测与待验见 docs/development/ADR-326-P1.md。
     task_center_321: UI-041 选场、提示词版本范围、列表还焦、直播进度经任务与费用返回的任务侧离线回归已完成。跨来源整体验收及账单原行恢复待补。计划见 docs/development/M1-08/task-center.md。
     requirement_documents: [docs/adr/ADR-326.md, docs/product/simplification.md]
@@ -1647,7 +1650,7 @@ tasks:
     delivery_316: 86f8701f 已合入按交付状态搜索与模拟场景隔离。4ec0322f 含 e46adea5 与 7535c4ca，对齐直播计数与任务筛选。e46adea5 的 15 组共 30 个搜索计划达到原门槛。76442403 仅调整直播页链接断言。首轮任务查询 4 次数据库超时。fb2b8345 上线后本次超时 0，筛选与刷新通过。旧视图、重试次数与跨页任务数仍待专项复验。见 docs/development/M1-07-delivery-316.md。
     evidence: [docs/development/ADR-326.md, docs/development/R1.md]
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
-    remaining: ADR-326 P0-05 登录后隔离模拟快照 503、403 及真实恢复通过。后续核对导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
+    remaining: ADR-326 P0-05 登录后隔离模拟快照 503、403 及真实恢复通过。后续核对导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。已验临时 PG17 合成分页与费用排序，仍待核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
     unified_20261229: 0fa8acbf Web 沿用 24d6b168，1048 个文件摘要一致，未重测登录交互。见 docs/development/release-20261229.md。
     reading_326_20261229: P1-13～18 24d6b168 已发布 Web，三场已结束直播登录只读复验通过，停录、删除及新稿失败分支为合成验证，见 docs/development/ADR-326-P1-reading.md。
@@ -1705,6 +1708,7 @@ tasks:
     completed_scope: 在途子项已合并并通过离线回归。博主账号绑定、授权入口、停用确认及监控状态文案。
     remaining: ADR-326 P0-01、02 隔离验证通过，配套录制器已在四类保护对象清零后独立发布。真实换绑和双平台停用未试。后续核对主页添加、列表及授权返回。UI-043 已有子项的离线前置满足，后续实施仍排 R3。平台请求与尝试追溯、通知、授权冲突与容量保护仍待核验，保留全部正式依赖。
   M1-13:
+    branch_audit_20261229: 仅完成尾批和排版冻结离线评估，正式工程未启动。首次总结仍等排版。见 docs/development/branch-audit-20261229.md。
     task_center_321: UI-044 提示词入口由 M3-01 与 M1-08 完成离线联查。词库及转写入口和 M1-13 工程联验仍未开始。计划见 docs/development/M1-08/task-center.md。
     requirement_documents: [docs/adr/ADR-326.md, docs/product/simplification.md]
     status: not_started
