@@ -6103,6 +6103,48 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Rerun'
+  /tasks/{id}/exception-review:
+    put:
+      operationId: reviewTaskException
+      tags: [tasks]
+      summary: 确认归档或重新关注已结束的直播任务异常
+      description: 只调整任务中心待处理范围，保留失败、费用和材料缺口。未决外部结果不得归档。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: If-Match
+        in: header
+        required: true
+        schema: {type: string}
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskExceptionReview'
+      responses:
+        '204':
+          description: 已记录，不触发重跑
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /tasks/{id}/retry-failed-asr:
     post:
       operationId: retryFailedAsrTask
@@ -10944,6 +10986,13 @@ components:
         unknown:
           type: boolean
           description: 存在费用未知且待对账的调用。
+    TaskExceptionReview:
+      type: object
+      additionalProperties: false
+      required: [archived]
+      properties:
+        archived:
+          type: boolean
     TaskContext:
       type: object
       additionalProperties: false
@@ -10952,6 +11001,14 @@ components:
           type: [string, 'null']
           format: uuid
           description: 同场同范围输入更新后，经核实已交付的可见后继任务。仅用于展示。
+        exception_status:
+          enum: [SOURCE_LOST, REVIEW_REQUIRED, REPROCESS, DELIVERED_PENDING, RECOVERED, null]
+          description: 材料已释放、待核对、可检查重做、已补齐但旧响应待核或已核实交付。
+        review_tag:
+          type: [string, 'null']
+          description: 仅允许操作的异常提供并发校验标记。归档或撤销时原样传回。
+        archived:
+          type: boolean
         historical_state:
           enum: [RECOVERED, RECONCILING, null]
           description: 只读历史核验状态。保留任务原始终态、执行与费用记录。
@@ -12309,6 +12366,10 @@ components:
           type: integer
           minimum: 0
           description: 部分完成。
+        archived:
+          type: integer
+          minimum: 0
+          description: 已确认归档的失败，保留在未恢复失败中。
         recovered:
           type: integer
           minimum: 0

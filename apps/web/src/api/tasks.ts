@@ -152,3 +152,15 @@ export async function getTaskTrace(
   if (!data) throw new Error("未返回任务追溯记录");
   return data;
 }
+
+export async function reviewTaskException(
+  id: string,
+  archived: boolean,
+  tag: string,
+  csrfToken: string,
+) {
+  await api.PUT("/tasks/{id}/exception-review", {
+    params: { path: { id }, header: { "If-Match": tag, "X-CSRF-Token": csrfToken } },
+    body: { archived },
+  });
+}

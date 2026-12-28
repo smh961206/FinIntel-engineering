@@ -253,3 +253,16 @@ it("待核对的外部响应与已结费用分开说明", () => {
   task.context.bills = task.context.bills.map((bill) => ({ ...bill, unknown: true }));
   expect(taskGuidance(task)?.advice).not.toContain("已登记账单有结算金额");
 });
+
+it("归档和来源缺失保留原始失败，外部结果待核优先", () => {
+  const t = failedTask("live_segment.asr", "ASR_FAILED");
+  t.context.exception_status = "SOURCE_LOST";
+  expect(taskDisplayState(t)).toBe("SOURCE_LOST");
+  t.context.archived = true;
+  expect(taskDisplayState(t)).toBe("ARCHIVED");
+  expect(t.state).toBe("FAILED");
+  t.context.historical_state = "RECONCILING";
+  t.context.exception_status = "DELIVERED_PENDING";
+  expect(taskDisplayState(t)).toBe("RECONCILE");
+  expect(taskStatusInfo(t).title).toContain("后续任务已交付");
+});

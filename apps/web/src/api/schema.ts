@@ -1879,6 +1879,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{id}/exception-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 确认归档或重新关注已结束的直播任务异常
+         * @description 只调整任务中心待处理范围，保留失败、费用和材料缺口。未决外部结果不得归档。
+         */
+        put: operations["reviewTaskException"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{id}/retry-failed-asr": {
         parameters: {
             query?: never;
@@ -3866,12 +3886,23 @@ export interface components {
             /** @description 存在费用未知且待对账的调用。 */
             unknown: boolean;
         };
+        TaskExceptionReview: {
+            archived: boolean;
+        };
         TaskContext: {
             /**
              * Format: uuid
              * @description 同场同范围输入更新后，经核实已交付的可见后继任务。仅用于展示。
              */
             replacement_task_id?: string | null;
+            /**
+             * @description 材料已释放、待核对、可检查重做、已补齐但旧响应待核或已核实交付。
+             * @enum {unknown}
+             */
+            exception_status?: "SOURCE_LOST" | "REVIEW_REQUIRED" | "REPROCESS" | "DELIVERED_PENDING" | "RECOVERED" | null;
+            /** @description 仅允许操作的异常提供并发校验标记。归档或撤销时原样传回。 */
+            review_tag?: string | null;
+            archived?: boolean;
             /**
              * @description 只读历史核验状态。保留任务原始终态、执行与费用记录。
              * @enum {unknown}
@@ -4473,6 +4504,8 @@ export interface components {
             attention: number;
             /** @description 部分完成。 */
             partial: number;
+            /** @description 已确认归档的失败，保留在未恢复失败中。 */
+            archived?: number;
             /** @description 历史失败已恢复。 */
             recovered?: number;
             /** @description 已由新输入任务替代。 */
@@ -9546,6 +9579,40 @@ export interface operations {
             412: components["responses"]["HTTP412"];
             422: components["responses"]["HTTP422"];
             429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    reviewTaskException: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskExceptionReview"];
+            };
+        };
+        responses: {
+            /** @description 已记录，不触发重跑 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
             503: components["responses"]["HTTP503"];
         };
     };

@@ -58,6 +58,11 @@ export function taskDisplayState(task: Task, error?: string | null) {
       task.context?.scope?.split(" · ").includes("历史失败，已恢复"))
   )
     return needsReconciliation(task, error) ? "RECONCILE" : "RECOVERED";
+  if (task.state === "FAILED" && task.context?.exception_status) {
+    if (needsReconciliation(task, error)) return "RECONCILE";
+    if (task.context.archived) return "ARCHIVED";
+    if (task.context.exception_status === "SOURCE_LOST") return "SOURCE_LOST";
+  }
   if (task.state !== "SUCCESS" && task.state !== "PARTIAL_SUCCESS") return task.state;
   if (needsReconciliation(task, error)) return "RECONCILE";
   if (task.missing_inputs.length || task.reason === "PUBLICATION_FAILED") return "UNDELIVERED";
@@ -109,6 +114,15 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
     };
   }
   const display = taskDisplayState(task, error);
+  if (display === "ARCHIVED") return null;
+  if (display === "SOURCE_LOST")
+    return { advice: "已登记的音频已删除。请先核实是否有备份，缺失内容无法直接补转写。" };
+  if (
+    display === "FAILED" &&
+    task.context?.exception_status === "REPROCESS" &&
+    !visibleSession(task)
+  )
+    return { advice: "请先核对来源、现有交付和用量。直播记录不可见，未自动重做。" };
   if (display === "UNDELIVERED" && task.missing_inputs.length)
     return { advice: "请核对缺失输入和已有结果的覆盖范围。" };
   if (

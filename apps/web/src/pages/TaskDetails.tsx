@@ -1,3 +1,4 @@
+import { TaskExceptionReview } from "./TaskExceptionReview";
 import { taskReadingDetail, taskReadingLabels } from "./live/taskReading";
 import { usePlatformAuthPanel } from "../components/platformAuthContext";
 import { Button } from "../components/ui/button";
@@ -212,6 +213,7 @@ function TaskStatus({ task, latest }: ExecutionProps) {
           </span>
         )}
       </div>
+      {task.context?.review_tag && <TaskExceptionReview key={task.id} task={task} />}
       {taskDisplayState(task, error) === "REPLACED" && task.context?.replacement_task_id && (
         <Button asChild variant="secondary" size="compact">
           <Link

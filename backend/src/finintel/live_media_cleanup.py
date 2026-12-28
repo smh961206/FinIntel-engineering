@@ -26,6 +26,8 @@ from finintel.db.models import (
     RecordingLease,
     RecordingRun,
     Setting,
+    Task,
+    TranscriptSegment,
 )
 from finintel.db.session import Database
 from finintel.heartbeat import count_activity
@@ -94,6 +96,62 @@ async def _recording_rows(
     return [(artifact, blob) for artifact, blob in (await db.execute(statement)).all()]
 
 
+async def missing_asr_protection(db: AsyncSession, live: LiveSession, ids: list[UUID]) -> bool:
+    """旧任务可能漏建 hold。仅接受同一音频和时间范围已落稿或用户明确放弃。"""
+    if not ids:
+        return False
+    pending = {str(key) for key in ids}
+    failures = (
+        await db.execute(
+            select(Task.id, Task.input_manifest).where(
+                Task.content_id == live.content_id,
+                Task.kind == "live_segment.asr",
+                Task.state == "FAILED",
+            )
+        )
+    ).all()
+    if not failures:
+        return False
+    decisions = await db.scalars(
+        select(AuditLog.changes).where(
+            AuditLog.object_id == live.id,
+            AuditLog.actor == "local",
+            AuditLog.operation == "live.failed_asr_abandoned",
+        )
+    )
+    waived = {
+        i
+        for d in decisions
+        if d.get("reason") == "delete_confirmed" and isinstance(d.get("task_ids"), list)
+        for i in d["task_ids"]
+        if isinstance(i, str)
+    }
+    for task_id, manifest in failures:
+        if str(task_id) in waived:
+            continue
+        spec = manifest.get("semantic_inputs")
+        if not isinstance(spec, dict) or spec.get("artifact_id") not in pending:
+            continue
+        audio = spec.get("audio")
+        if not isinstance(audio, dict) or not all(
+            type(v) is int
+            for v in (spec.get("sequence_no"), audio.get("start_ms"), audio.get("end_ms"))
+        ):
+            return True
+        if not await db.scalar(
+            select(TranscriptSegment.id).where(
+                TranscriptSegment.content_id == live.content_id,
+                TranscriptSegment.artifact_id == UUID(spec["artifact_id"]),
+                TranscriptSegment.part_no == 1,
+                TranscriptSegment.sequence_no == spec["sequence_no"],
+                TranscriptSegment.start_ms == audio["start_ms"],
+                TranscriptSegment.end_ms == audio["end_ms"],
+            )
+        ):
+            return True
+    return False
+
+
 async def recording_media_delete_blocker(db: AsyncSession, live: LiveSession) -> str | None:
     """检查会阻止删除本场录像的锁定、hold 和隔离状态。"""
     rows = await _recording_rows(db, live)
@@ -107,6 +165,8 @@ async def recording_media_delete_blocker(db: AsyncSession, live: LiveSession) ->
         .limit(1)
     ):
         return "本场录像仍被播放、转写或导出使用，请稍后再删除。"
+    if await missing_asr_protection(db, live, active_ids):
+        return "本场还有转写失败的原始音频，请先核对转写和媒体保护记录。"
     if any(blob.state == "quarantined" for _, blob in active):
         return "本场录像处于隔离保护状态，无法直接删除。"
     return None
@@ -148,6 +208,8 @@ async def prepare_live_media_cleanup(
         .limit(1)
     ):
         raise LiveMediaCleanupBlocked("本场录像仍被播放、转写或导出使用，请稍后再删除。")
+    if await missing_asr_protection(db, live, active_ids):
+        raise LiveMediaCleanupBlocked("本场还有转写失败的原始音频，请先核对转写和媒体保护记录。")
     if any(blob.state == "quarantined" for _, blob in active):
         raise LiveMediaCleanupBlocked("本场录像处于隔离保护状态，无法直接删除。")
 
