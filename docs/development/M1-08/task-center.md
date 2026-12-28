@@ -2,7 +2,7 @@
 
 2026-12-28 · [ADR-321](../../adr/ADR-321.md) · [FR-11.1](../../product/PRD.md#fr-111-任务中心与任务详情) · [交互分册](../../design/ui-ux/tasks.md) · [D11、D12](../../product/confirmed/research.md)
 
-**全部建议已确认，手选直播、提示词使用记录、同片追溯和校对版本对照已进入离线验证。** 复用 [M1-08](../M1-08.md) 的任务、调用与交付证据。下列批次是现有任务内的交付顺序，不新增任务、全局优先级或调度依赖。与现有功能重合的部分只验差额。本轮已授权进入开发，不含部署、真实平台或付费调用。
+**全部建议已确认，手选直播、提示词使用记录、同片追溯、校对版本对照和异常恢复历史已进入离线验证。** 复用 [M1-08](../M1-08.md) 的任务、调用与交付证据。下列批次是现有任务内的交付顺序，不新增任务、全局优先级或调度依赖。与现有功能重合的部分只验差额。本轮已授权进入开发，不含部署、真实平台或付费调用。
 
 ## 核对基线
 
@@ -144,3 +144,24 @@
 | 临时 PG17.12 | `bash scripts/test_m1_pipeline.sh --auxiliary-display` 通过 9 项，按 integration 标记未选 3 项。[冻结结果回归](../../../backend/tests/integration/test_task_result_context.py)核对原始输入换版、人工新稿、跨场多来源、错分片、原稿编号冲突及 Unicode 位置 |
 | Web | apps/web 下 `pnpm api:check`、`pnpm docs:check`（8 项）、`pnpm build` 和改动文件 ESLint、Prettier 检查通过。构建保留已有大包提示。`pnpm exec vitest run --maxWorkers=1 src/pages/{TaskCorrectionCompare,TaskSliceTrace,TaskTrace,TasksPage,taskListScope,promptUsage}.test.tsx` 通过 148 项。见[校对对照回归](../../../apps/web/src/pages/TaskCorrectionCompare.test.tsx) |
 | 浏览器 | `python -B scripts/test_task_detail_browser.py` 使用隔离 Chrome 和构建产物。320、390、768、1024、1280、1440 像素及原生缩放回归通过。核对两份版本、人工更新提示、前后切换、全文回车定位、分栏与窄屏。见[浏览器脚本](../../../apps/web/scripts/test_task_detail_browser.py) |
+
+## 第五批统一异常与恢复历史
+
+2026-12-28，M1-08 / UI-037，D12-21～24 的只读诊断部分。独立分支同步到主线 `f68196d9`。复用既有尝试、交付核验和抽屉，无新依赖、任务、事件或后台写操作。
+
+- [异常记录](../../../backend/src/finintel/runtime/task_issues.py)给现有任务上下文增加可选 `issue_history`。列表只对本页多次尝试的任务批量读取，返回次数和是否重试后交付。详情按任务、尝试终态和可展示的错误码归并所有留存尝试，按末次尝试倒序。失败和失联分开，缺码逐条展示，缺结束时间不补写。不从相似文字推断相同根因，不跨任务合并。暂停、授权及预算等待产生的中止和取消只保留在执行记录。最新尝试成功且结束、任务已交付、有过失败或失联才标重试后交付，不断言自动或手动。
+- [后继核验](../../../backend/src/finintel/runtime/task_delivery.py)复用 ADR-316 的恢复依据，保留原失败和统计。详情可选 `recovery_task_id` 只给同场可见且已经核验的后继。首测发现同一失败可同时匹配跨工作流的分章补齐和本工作流的正式发布，已优先选本工作流。已有换版关系仍用 `replacement_task_id`。隐藏任务或场次不暴露恢复编号，待核优先。没有可见编号时仍说明已核验结论。
+- [异常与恢复历史](../../../apps/web/src/pages/TaskIssueHistory.tsx)将原错误、原缺失输入和首末尝试放入「执行过程」。在列表和详情区分本任务重试、后继补交、换版、归档和待核。后继与原任务双向导航校验目标与场次，不接受外部返回地址。直播进度共用登记原因，通知只给三种尚未解除的等待提醒补充当时的条件。未修改通知生成、解除、已读、任务调度、重新处理或账务。
+- 仅离线验证。历史尝试不全时不能还原全部次数或准确恢复时刻。多任务间只追溯已有凭据的后继。未知原因、真实登录长场、通知自然恢复、费用核对与真机仍待验证。UI-037 进行中，M1-09 通知、M1-10 跨页和 UI-038 写操作保留独立验收。没有数据库迁移或部署。上线先 API 后 Web，回退顺序相反。下一项可在现有详情抽屉内补「输入与版本」。
+
+### 异常与恢复的离线证据
+
+| 范围 | 验证与结果 |
+| --- | --- |
+| 后端 | 修改文件 Ruff、格式及 mypy 检查通过。`python -B -m pytest -q -p no:cacheprovider backend/tests/test_task*.py backend/tests/test_openapi_contract.py backend/tests/test_live_delivery_scope.py` 通过 154 项 |
+| 临时 PG17.12 | `bash scripts/test_m1_pipeline.sh --ai-progress` 通过 17 项。[双平台交付测试](../../../backend/tests/integration/test_task_delivery_pg.py)覆盖扩窗、跨工作流、隐藏场次和任务、跨页 27 次异常后成功、缺码隐去原文、同码失联与失败分开、缺结束时刻、暂停或取消后成功不计失败重试 |
+| Web | apps/web 下 `pnpm api:check`、`pnpm docs:check`（8 项）、`pnpm typecheck`、改动文件 ESLint 和 Prettier 检查、`pnpm build` 通过，保留大包提示。`pnpm exec vitest run --maxWorkers=1 src/pages/{TaskIssueHistory,taskGuidance,taskNoticeReturn,NotificationsPage,TasksPage,TaskTrace,TaskSliceTrace,TaskCorrectionCompare,live/ProgressPanel}.test.*` 共 213 项通过。首轮只读检查将带「恢复」的按钮识别为写操作，入口改为「查看异常记录」。并发复测时通知的「录制诊断」链接一次未在时限内出现，原断言和时限保留，串行复测通过。见[交互回归](../../../apps/web/src/pages/TaskIssueHistory.test.tsx) |
+| 浏览器 | `python -B scripts/test_task_detail_browser.py` 用隔离 Chrome、本地构建和合成响应回归 320、390、768、1024、1280、1440 像素及原生缩放。新增场景在 320、1440 核对旧错退出主栏、后继链接、首末尝试、抽屉不横溢与 Esc 焦点返回。见[详情脚本](../../../apps/web/scripts/test_task_detail_browser.py) |
+| 文档 | 按暂存快照执行 `scripts/adr_relations.py --check`、任务上下文、UI 文档及 ADR 关联测试 23 项和 `scripts/validate_final_design.py` |
+
+以上最终检查退出 0，未连真实平台或触发付费调用。

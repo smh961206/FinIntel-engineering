@@ -39,7 +39,12 @@ from finintel.db.session import Database, DatabaseSettings
 from finintel.live_health import stage_health
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_context import read_task_contexts
-from finintel.runtime.task_delivery import delivery_state, read_delivery, recovered_failure_clause
+from finintel.runtime.task_delivery import (
+    delivery_state,
+    read_delivery,
+    read_detail_delivery,
+    recovered_failure_clause,
+)
 from finintel.runtime.task_filters import TaskFilters, live_metric_clause, scope_counts
 from finintel.runtime.task_paging import task_page
 from finintel.timeline.coverage import Coverage, verified_empty_asr
@@ -307,6 +312,10 @@ async def _check(platform: str) -> None:
             delivered, recovered = await read_delivery(db, tasks)
             assert delivered == {publisher.id, full.id, assessed.id}
             assert recovered == {failed.id}
+            _, fixed_ids, successor = await read_detail_delivery(db, failed)
+            assert fixed_ids == {failed.id}
+            assert successor == publisher.id
+            assert await read_detail_delivery(db, unrelated) == (set(), set(), None)
             alias = aliased(Task)
             ready = select(alias.id).where(
                 alias.content_id == content, delivery_state(alias) == "SUCCESS"
@@ -336,7 +345,12 @@ async def _check(platform: str) -> None:
             pending = TaskFilters(unrecovered=True).query().where(Task.content_id == content)
             assert list(await db.scalars(pending)) == [unrelated]
             contexts = await read_task_contexts(
-                db, tasks, detail=True, delivered=delivered, recovered=recovered
+                db,
+                tasks,
+                detail=True,
+                delivered=delivered,
+                recovered=recovered,
+                recovery_targets={failed.id: successor},
             )
             assert contexts[full.id].scope == "分章整理 · 已处理 2/2 页 · 本地摘录"
             assert contexts[missing.id].scope == "分章整理 · 已处理 2 页 · 本地摘录"
@@ -344,6 +358,7 @@ async def _check(platform: str) -> None:
             detail = contexts[full.id].result_detail
             assert detail is not None
             assert detail.text.count("正文") == 1
+            assert contexts[failed.id].recovery_task_id == publisher.id
             assert contexts[failed.id].scope
             assert "已恢复" in str(contexts[failed.id].scope)
             assert contexts[assessed.id].result_summary == "评测已完成，校验未通过"
@@ -357,13 +372,80 @@ async def _check(platform: str) -> None:
             old = topic("FAILED", "one")
             different = topic("FAILED", "two")
             excerpt = topic("FAILED", "three")
-            topic("SUCCESS", "one")
+            first_success = topic("SUCCESS", "one")
             topic("SUCCESS", "four", excerpt_after=str(excerpt.id))
             await db.flush()
             _, fixed = await read_delivery(db, [old, different, excerpt])
             assert fixed == {old.id, excerpt.id}
+            assert await read_detail_delivery(db, old) == (set(), {old.id}, first_success.id)
+            assert await read_detail_delivery(db, different) == (set(), set(), None)
             assert set(await db.scalars(pending)) == {unrelated, different}
             assert not db.dirty
+            for number in range(1, 29):
+                db.add(
+                    TaskAttempt(
+                        task_id=first_success.id,
+                        attempt_no=number,
+                        fence=number,
+                        state="SUCCEEDED" if number == 28 else "FAILED",
+                        error=None
+                        if number == 28
+                        else {
+                            "code": "ANALYSIS_FAILED" if number < 26 else "private error",
+                            "message": "不公开",
+                        },
+                        ended_at=now + timedelta(seconds=number),
+                    )
+                )
+            await db.flush()
+            history = (await read_task_contexts(db, [first_success], detail=True))[
+                first_success.id
+            ].issue_history
+            assert history
+            assert history.retry_succeeded
+            assert history.failure_count == 27
+            assert history.groups
+            assert [row.count for row in history.groups] == [1, 1, 25]
+            assert history.groups[-1].first_at == now + timedelta(seconds=1)
+            assert history.groups[-1].last_at == now + timedelta(seconds=25)
+            assert "private" not in history.model_dump_json()
+            assert "不公开" not in history.model_dump_json()
+            listed_history = (
+                await read_task_contexts(db, [first_success], repeated={first_success.id})
+            )[first_success.id].issue_history
+            assert listed_history
+            assert listed_history.groups is None
+            assert listed_history.retry_succeeded
+
+            # 等待预算、手动暂停及取消均非失败。相同错误码的失联和失败也不能合并。
+            resumed = topic("SUCCESS", "resume")
+            interrupted = topic("SUCCESS", "interrupted")
+            for owner, states in (
+                (resumed, ("ABORTED", "ABORTED", "CANCELLED", "SUCCEEDED")),
+                (interrupted, ("LOST", "FAILED", "SUCCEEDED")),
+            ):
+                for number, value in enumerate(states, 1):
+                    db.add(
+                        TaskAttempt(
+                            task_id=owner.id,
+                            attempt_no=number,
+                            fence=number,
+                            state=value,
+                            error={"code": "TIMEOUT"} if value in ("LOST", "FAILED") else None,
+                            ended_at=now if value != "LOST" else None,
+                        )
+                    )
+            await db.flush()
+            details = await read_task_contexts(db, [resumed, interrupted], detail=True)
+            assert details[resumed.id].issue_history is None
+            interrupted_history = details[interrupted.id].issue_history
+            assert interrupted_history
+            assert interrupted_history.retry_succeeded
+            assert interrupted_history.groups
+            assert [(g.state, g.first_at) for g in interrupted_history.groups] == [
+                ("FAILED", now),
+                ("LOST", None),
+            ]
 
             # 显式分章补救不属于该工作流，同工作流仍须核验后续正式发布。
             # 多个历史失败共享同一发布，缺显式来源的 NULL 不能被过滤掉。
@@ -455,9 +537,15 @@ async def _check(platform: str) -> None:
             with pytest.raises(HTTPException) as denied:
                 await change_review(db, rebuild.id, True, "stale")
             assert denied.value.status_code == 409
+            hidden = Setting(key="history.deleted.task." + str(first_success.id), value={})
+            db.add(hidden)
+            await db.flush()
+            assert await read_detail_delivery(db, old) == (set(), {old.id}, None)
+            await db.delete(hidden)
             marker = Setting(key=LIVE_DELETE_PREFIX + str(session), value={"revision": 1})
             db.add(marker)
             await db.flush()
+            assert await read_detail_delivery(db, old) == (set(), {old.id}, None)
             tag = (await read_reviews(db, [rebuild], set(), set()))[rebuild.id].tag
             assert tag
             rebuild.result_manifest = {"manual_reconciliation_required": True}
@@ -1003,6 +1091,7 @@ async def _check_expanded_topics(
     await db.flush()
     fixed = {valid.id, other_flow.id}
     assert await read_delivery(db, checks) == (set(), fixed)
+    assert await read_detail_delivery(db, valid) == (set(), {valid.id}, done.id)
     scoped = select(Task.id).where(Task.id.in_([t.id for t in checks]))
     assert set(await db.scalars(scoped.where(recovered_failure_clause(same_workflow=True)))) == {
         valid.id

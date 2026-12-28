@@ -85,6 +85,18 @@ async function openNotice(overrides: Partial<Notice> = {}) {
   return { user, dialog, follow };
 }
 
+it.each([true, false])(
+  "任务通知保留提醒时的等待条件，解除后不显示当前处理要求 %s",
+  async (active) => {
+    const { dialog } = await openNotice({
+      reason: "PIPELINE_WAITING_DEPENDENCY",
+      resolved_at: active ? null : at,
+      resolution: active ? null : "已收到上游结果",
+    });
+    if (active) expect(dialog.getByText(/提醒时 · 前置任务完成后将继续执行/)).toBeVisible();
+    else expect(dialog.queryByText(/提醒时/)).toBeNull();
+  },
+);
 it("已结束直播通知从进度定位已恢复任务，不继承普通筛选，已恢复任务可返回本场", async () => {
   const stage = {
     kind,

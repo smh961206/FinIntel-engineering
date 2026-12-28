@@ -45,6 +45,7 @@ from finintel.runtime.service import TaskRuntime, TaskView
 from finintel.runtime.snapshot import SnapshotService, StorageSnapshot
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_filters import BillingState, TaskFilters, TaskFocus, TaskPlatform
+from finintel.runtime.task_issues import issue_code
 from finintel.runtime.task_trace import read_task_trace
 from finintel.runtime.trace_models import TaskTracePage, TraceSection
 from finintel.transcription.failed_asr import retry_failed_asr
@@ -591,11 +592,7 @@ def mount_runtime_routes(
 
 
 def _attempt_dto(attempt: TaskAttempt) -> AttemptDTO:
-    error_code = None
-    if attempt.error is not None:
-        raw_code = attempt.error.get("code")
-        if isinstance(raw_code, str):
-            error_code = raw_code
+    error_code = issue_code(attempt.error.get("code")) if isinstance(attempt.error, dict) else None
     duration_ms = None
     if attempt.started_at and attempt.ended_at and attempt.ended_at >= attempt.started_at:
         duration_ms = (attempt.ended_at - attempt.started_at) // timedelta(milliseconds=1)

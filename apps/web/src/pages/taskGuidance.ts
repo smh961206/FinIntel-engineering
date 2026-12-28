@@ -60,26 +60,29 @@ export function taskDisplayState(task: Task, error?: string | null) {
     }
   }
   if (
+    ["FAILED", "RETRY_WAITING", "CANCELLED", "SUCCESS", "PARTIAL_SUCCESS"].includes(task.state) &&
+    needsReconciliation(task, error)
+  )
+    return "RECONCILE";
+  if (
     task.state === "CANCELLED" &&
     task.reason === "input_superseded" &&
     task.context?.replacement_task_id &&
-    task.context.replacement_task_id !== task.id &&
+    task.context.replacement_task_id.toLowerCase() !== task.id.toLowerCase() &&
     /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(task.context.replacement_task_id)
   )
-    return needsReconciliation(task, error) ? "RECONCILE" : "REPLACED";
+    return "REPLACED";
   if (
     task.state === "FAILED" &&
     (task.context?.historical_state === "RECOVERED" ||
       task.context?.scope?.split(" · ").includes("历史失败，已恢复"))
   )
-    return needsReconciliation(task, error) ? "RECONCILE" : "RECOVERED";
+    return "RECOVERED";
   if (task.state === "FAILED" && task.context?.exception_status) {
-    if (needsReconciliation(task, error)) return "RECONCILE";
     if (task.context.archived) return "ARCHIVED";
     if (task.context.exception_status === "SOURCE_LOST") return "SOURCE_LOST";
   }
   if (task.state !== "SUCCESS" && task.state !== "PARTIAL_SUCCESS") return task.state;
-  if (needsReconciliation(task, error)) return "RECONCILE";
   if (task.missing_inputs.length || task.reason === "PUBLICATION_FAILED") return "UNDELIVERED";
   return task.state;
 }

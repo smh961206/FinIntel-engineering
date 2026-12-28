@@ -48,6 +48,7 @@ import { visibleSession } from "./taskGuidance";
 import { useReviewReturn } from "./promptReviewNavigation";
 import {
   taskLiveLink,
+  recoveryReturn,
   isPromptReviewKind,
   isTaskKindGroup,
   promptReviewSourceLabel,
@@ -881,6 +882,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   const session = visibleSession(task);
   const review = isPromptReviewKind(task.kind);
   const back = sliceReturn(state, task);
+  const original = recoveryReturn(state, task);
   const liveTitle = task.context?.content_title || (task.content_id ? "关联内容名称未获取" : null);
   const heading = review ? taskKindTitle(task) : liveTitle || taskKindTitle(task);
   const creatorName = task.context?.creator_name;
@@ -938,6 +940,14 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                       <SquarePlay aria-hidden />
                     )}
                     {liveTarget.label}
+                  </Link>
+                </Button>
+              )}
+              {original && (
+                <Button asChild size="compact" variant="secondary">
+                  <Link to={original}>
+                    <ArrowLeft aria-hidden />
+                    返回原任务
                   </Link>
                 </Button>
               )}
@@ -1044,6 +1054,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
           <TaskPanels
             task={task}
             openSlice={openSlice}
+            openHistory={() => setMoreOpen(true)}
             restoreSliceFocus={() => sliceTrigger.current?.focus()}
             requestedCall={task.id === taskId ? requestedCall : null}
           />

@@ -1,3 +1,4 @@
+import { TaskIssueHistory, TaskSuccessor } from "./TaskIssueHistory";
 import { TaskExceptionReview } from "./TaskExceptionReview";
 import { taskReadingDetail, taskReadingLabels } from "./live/taskReading";
 import { usePlatformAuthPanel } from "../components/platformAuthContext";
@@ -64,6 +65,8 @@ import {
   taskPlatform,
   taskProgressLabel,
   taskTitle,
+  historyAvailable,
+  successorFor,
   taskStatusInfo,
   taskDuration,
 } from "./taskPresentation";
@@ -174,11 +177,15 @@ function TaskStatus({ task, latest }: ExecutionProps) {
     title,
     completed,
     partialCoverage,
+    historical,
+    impact,
   } = taskStatusInfo(task, error);
-  const missing = task.missing_inputs.length > 0;
+  const successor = successorFor(task, error);
+  const missing = !historical && task.missing_inputs.length > 0;
   const waiting = task.state.startsWith("WAITING_") || retry || missing || reconcile;
   const percent = task.progress === null ? null : Math.round(task.progress * 100);
-  const showProgress = !completed && percent !== null && (!terminal || percent < 100);
+  const showProgress =
+    !historical && !completed && percent !== null && (!terminal || percent < 100);
   const working = task.state === "RUNNING" && !controlled;
   if (!partialCoverage && (completed || (task.state === "SUCCESS" && needsReconciliation(task))))
     return null;
@@ -216,15 +223,8 @@ function TaskStatus({ task, latest }: ExecutionProps) {
         )}
       </div>
       {task.context?.review_tag && <TaskExceptionReview key={task.id} task={task} />}
-      {taskDisplayState(task, error) === "REPLACED" && task.context?.replacement_task_id && (
-        <Button asChild variant="secondary" size="compact">
-          <Link
-            to={`/tasks/${task.context.replacement_task_id}${visibleSession(task) ? `?from=live&live_session_id=${visibleSession(task)}` : ""}`}
-          >
-            查看后继任务 #{task.context.replacement_task_id.slice(0, 8)}
-          </Link>
-        </Button>
-      )}
+      {historical && impact && <p className="text-secondary">{impact}</p>}
+      {successor && <TaskSuccessor successor={successor} />}
       {showProgress && (
         <div
           role="progressbar"
@@ -261,7 +261,11 @@ function TaskStatus({ task, latest }: ExecutionProps) {
         )}
         {reason && <p>状态说明：{reason}</p>}
         {missing && <p>缺失输入：{task.missing_inputs.join("、")}</p>}
-        {!completed && error && error !== reason && <p>最近一次错误码：{error}</p>}
+        {!historical && !completed && error && error !== reason && (
+          <p>
+            {latest?.state === "ABORTED" ? "中止原因" : "最近一次错误码"}：{error}
+          </p>
+        )}
         {retry && !reconcile && (
           <p className="font-medium tabular-nums text-ink">
             最早重试时间：{formatBeijingTime(task.available_at)}
@@ -276,7 +280,12 @@ function TaskStatus({ task, latest }: ExecutionProps) {
   );
 }
 
-function TaskSummary({ task, latest }: ExecutionProps) {
+function TaskSummary({
+  task,
+  latest,
+  onHistory,
+}: ExecutionProps & { onHistory: (trigger: HTMLButtonElement) => void }) {
+  const { retryDelivered, impact } = taskStatusInfo(task, safeErrorCode(latest?.error_code));
   const elapsed = latest && duration(latest);
   const bill = taskBill(task);
   return (
@@ -304,6 +313,24 @@ function TaskSummary({ task, latest }: ExecutionProps) {
             ),
         )}
       </dl>
+      {historyAvailable(task) && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
+          {retryDelivered && <span className="font-medium text-success">{impact}</span>}
+          {task.context?.issue_history && (
+            <span>异常尝试 {task.context.issue_history.failure_count} 次</span>
+          )}
+          <Button
+            variant="ghost"
+            size="compact"
+            aria-haspopup="dialog"
+            className="text-accent"
+            onClick={(e) => onHistory(e.currentTarget)}
+          >
+            <History aria-hidden />
+            查看异常记录
+          </Button>
+        </div>
+      )}
       {task.state === "SUCCESS" && needsReconciliation(task) && (
         <TaskAdvice task={task} error={null} />
       )}
@@ -322,7 +349,7 @@ const attemptLabels: Record<string, string> = {
 
 function AttemptRow({ attempt }: { attempt: Attempt }) {
   const code = safeErrorCode(attempt.error_code);
-  const failed = !!attempt.error_code || ["FAILED", "ABORTED", "LOST"].includes(attempt.state);
+  const failed = attempt.state === "FAILED" || attempt.state === "LOST";
   const started = attempt.started_at ? formatBeijingTime(attempt.started_at) : null;
   const ended = attempt.ended_at ? formatBeijingTime(attempt.ended_at) : null;
   const sameDay = !!started && !!ended && started.slice(0, 10) === ended.slice(0, 10);
@@ -365,7 +392,16 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
         )}
         {duration(attempt) && <span>耗时 {duration(attempt)}</span>}
       </p>
-      {code && <p className="mt-1.5 break-all font-mono text-xs text-danger">错误码 {code}</p>}
+      {code && (
+        <p
+          className={cn(
+            "mt-1.5 break-all font-mono text-xs",
+            failed ? "text-danger" : "text-secondary",
+          )}
+        >
+          {attempt.state === "ABORTED" ? "中止原因" : "错误码"} {code}
+        </p>
+      )}
       <dl className="mt-2 flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-secondary">
         <div className="flex min-w-0 items-baseline gap-1">
           <dt>执行 ID</dt>
@@ -844,12 +880,15 @@ export function TaskPanels({
   requestedCall,
   openSlice,
   restoreSliceFocus,
+  openHistory,
 }: {
   task: Task;
   requestedCall?: string | null;
   openSlice: boolean;
   restoreSliceFocus: () => void;
+  openHistory: () => void;
 }) {
+  const historyTrigger = useRef<HTMLButtonElement | null>(null);
   const openedFromSlice = useRef(false);
   const prefix = useId();
   const [wide, setWide] = useState(false);
@@ -862,20 +901,36 @@ export function TaskPanels({
     <div className="space-y-4">
       <TaskStatus task={task} latest={latest} />
       <TaskOutputs task={task} />
-      <TaskSummary task={task} latest={latest} />
+      <TaskSummary
+        task={task}
+        latest={latest}
+        onHistory={(trigger) => {
+          historyTrigger.current = trigger;
+          openHistory();
+        }}
+      />
       <DialogContent
         motion="right-sheet"
         className={wide ? "sm:w-[min(840px,calc(100vw-16px))]" : undefined}
         onOpenAutoFocus={(event) => {
           openedFromSlice.current = openSlice && canTraceSlice(task);
-          if (openedFromSlice.current) {
+          if (historyTrigger.current) {
+            event.preventDefault();
+            focusTaskDetail(document.getElementById(prefix + "执行过程"));
+          } else if (openedFromSlice.current) {
             event.preventDefault();
             focusTaskDetail(document.getElementById(prefix + "关联任务"));
           }
         }}
         onCloseAutoFocus={(event) => {
           setWide(false);
-          if (openedFromSlice.current) {
+          if (historyTrigger.current) {
+            if (historyTrigger.current.isConnected) {
+              event.preventDefault();
+              historyTrigger.current.focus();
+            }
+            historyTrigger.current = null;
+          } else if (openedFromSlice.current) {
             event.preventDefault();
             restoreSliceFocus();
           }
@@ -920,6 +975,7 @@ export function TaskPanels({
         </DialogHeader>
         <DialogBody className="space-y-4">
           <DetailSection id={prefix + "执行过程"} icon={History} title="执行过程">
+            <TaskIssueHistory task={task} error={safeErrorCode(latest?.error_code)} />
             <ExecutionHistory history={history} task={task} />
             <DetailGroup title="执行步骤">
               <TaskTraceContent

@@ -79,7 +79,12 @@ from finintel.runtime.states import (
     is_terminal_task_state,
 )
 from finintel.runtime.task_context import context_search, read_task_contexts, task_display_reason
-from finintel.runtime.task_delivery import center_state, read_delivery, recovered_failure_clause
+from finintel.runtime.task_delivery import (
+    center_state,
+    read_delivery,
+    read_detail_delivery,
+    recovered_failure_clause,
+)
 from finintel.runtime.task_filters import (
     TaskFilters,
     _unrecovered,
@@ -639,14 +644,18 @@ class TaskRuntime:
                 raise TaskNotFound(f"task does not exist: {task_id}")
             attempt_no = await self._latest_attempt_no(uow.session, task_id)
             blocker = await task_delete_blocker(uow.session, task) if visible_only else None
-            delivered, recovered = await read_delivery(uow.session, [task] if visible_only else [])
-            contexts = (
-                await read_task_contexts(
-                    uow.session, [task], detail=True, delivered=delivered, recovered=recovered
+            delivered: set[uuid.UUID] = set()
+            contexts = {}
+            if visible_only:
+                delivered, recovered, target = await read_detail_delivery(uow.session, task)
+                contexts = await read_task_contexts(
+                    uow.session,
+                    [task],
+                    detail=True,
+                    delivered=delivered,
+                    recovered=recovered,
+                    recovery_targets={task.id: target} if target else {},
                 )
-                if visible_only
-                else {}
-            )
             await uow.commit()
             return TaskView(
                 task=task,
@@ -711,7 +720,11 @@ class TaskRuntime:
             attempts = await latest_attempt_times(uow.session, [row.id for row in rows])
             delivered, recovered = await read_delivery(uow.session, rows)
             contexts = await read_task_contexts(
-                uow.session, rows, delivered=delivered, recovered=recovered
+                uow.session,
+                rows,
+                delivered=delivered,
+                recovered=recovered,
+                repeated={key for key, (number, _) in attempts.items() if number > 1},
             )
             await uow.commit()
             return (

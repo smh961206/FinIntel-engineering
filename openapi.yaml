@@ -11442,10 +11442,41 @@ components:
       properties:
         archived:
           type: boolean
+    TaskFailureGroup:
+      type: object
+      additionalProperties: false
+      required: [state, code, count, first_attempt, last_attempt, first_at, last_at]
+      properties:
+        state: {enum: [FAILED, LOST]}
+        code: {type: [string, 'null'], pattern: '^[a-zA-Z][a-zA-Z0-9_]{0,79}$'}
+        count: {type: integer, minimum: 1}
+        first_attempt: {type: integer, minimum: 1}
+        last_attempt: {type: integer, minimum: 1}
+        first_at: {type: [string, 'null'], format: date-time}
+        last_at: {type: [string, 'null'], format: date-time}
+    TaskIssueHistory:
+      type: object
+      additionalProperties: false
+      required: [failure_count, retry_succeeded]
+      properties:
+        failure_count: {type: integer, minimum: 1}
+        retry_succeeded:
+          type: boolean
+          description: 当前任务已交付且最新尝试成功，存在更早失败尝试。不能据此推断自动或人工触发。
+        groups:
+          type: array
+          items: {$ref: '#/components/schemas/TaskFailureGroup'}
+          description: 仅详情，按同一任务内的尝试终态和安全错误码汇总，缺码逐条保留。时间取首末尝试结束记录。
     TaskContext:
       type: object
       additionalProperties: false
       properties:
+        issue_history:
+          $ref: '#/components/schemas/TaskIssueHistory'
+        recovery_task_id:
+          type: string
+          format: uuid
+          description: 仅详情，历史失败已核验恢复且场次、后继任务均可见时，返回一个可核验的后继。缺少编号时不可推测关系。
         replacement_task_id:
           type: [string, 'null']
           format: uuid

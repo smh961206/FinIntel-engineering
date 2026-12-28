@@ -16,7 +16,7 @@ import { StatusBadge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/skeleton";
 import { cn, formatBeijingTime } from "../../lib/utils";
-import { liveTaskHref } from "../taskPresentation";
+import { knownTaskReason, liveTaskHref } from "../taskPresentation";
 import { sessionTasksHref } from "./sessionTasks";
 import { summaryTiming } from "./summaryState";
 import { offset, playbackView, readingTarget, hasVideoAt, type PlaybackView } from "./playbackTime";
@@ -106,26 +106,7 @@ function Metrics({
 function reason(issue: ApiSchemas["LiveStageIssue"]) {
   if (issue.state === "RECONCILING") return "外部调用结果待对账，暂停重发";
   if (issue.state === "PARTIAL_SUCCESS") return "交付结果待核对";
-  switch (issue.reason) {
-    case "ASR_MEDIA_INVALID":
-    case "AUDIO_MISSING":
-      return "音频不可用";
-    case "ASR_NOT_AUTHORIZED":
-      return "转写未获授权";
-    case "ASR_INPUT_INVALID":
-    case "CORRECTION_INPUT_INVALID":
-    case "READING_LAYOUT_INPUT_INVALID":
-      return "输入材料校验失败";
-    case "INVALID_ANALYSIS":
-    case "OUTPUT_SCHEMA_INVALID":
-      return "输出校验失败";
-    case "READING_LAYOUT_INPUT_CHANGED":
-      return "分段输入已变化";
-    case "PROVIDER_TIMEOUT":
-      return "服务响应超时";
-    default:
-      return "未恢复失败，请核对任务记录";
-  }
+  return knownTaskReason(issue.reason) ?? "未恢复失败，请核对任务记录";
 }
 function Issues({
   row,

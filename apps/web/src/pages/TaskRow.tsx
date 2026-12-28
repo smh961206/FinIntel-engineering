@@ -113,14 +113,28 @@ export function TaskIcon({
 }
 
 function TaskHighlight({ task }: { task: Task }) {
-  const { terminal, completed, failed, retry, reconcile, controlled, reason, title } =
-    taskStatusInfo(task);
+  const {
+    terminal,
+    completed,
+    failed,
+    retry,
+    reconcile,
+    controlled,
+    reason,
+    title,
+    historical,
+    retryDelivered,
+    impact,
+  } = taskStatusInfo(task);
   const bill = taskBill(task);
   const duration = taskDuration(task.duration_ms);
   const usage = taskUsage(task);
   const { preview, summary: label } = taskReadingLabels(task);
   const summary = label && compactTaskSummary(label);
-  const missing = task.missing_inputs.length ? "缺失输入：" + task.missing_inputs.join("、") : null;
+  const missing =
+    !historical && task.missing_inputs.length
+      ? "缺失输入：" + task.missing_inputs.join("、")
+      : null;
   const issue = [reason, missing].filter(Boolean).join(" · ");
   const result =
     preview ||
@@ -134,12 +148,16 @@ function TaskHighlight({ task }: { task: Task }) {
             : "已登记评测报告"
           : "已登记结果资源"
         : null);
-  const progress = !completed && task.progress !== null && (!terminal || task.progress < 1);
+  const progress =
+    !historical && !completed && task.progress !== null && (!terminal || task.progress < 1);
   const running = task.state === "RUNNING" && !controlled;
   const showAttempts = task.attempt_no > 1 || (!terminal && task.attempt_no > 0);
   const secondary: string[] = [];
   let primary: string | null;
-  if (controlled || retry) {
+  if (historical || (reconcile && terminal)) {
+    primary = title;
+    if (missing) secondary.push(missing);
+  } else if (controlled || retry) {
     primary = retry && !reconcile ? "最早重试 " + formatBeijingTime(task.available_at) : title;
     if (issue) secondary.push(issue);
   } else if (failed || missing) {
@@ -158,6 +176,7 @@ function TaskHighlight({ task }: { task: Task }) {
     )
       secondary.push(reason);
   }
+  if (retryDelivered && impact) secondary.push(impact);
   if (preview && summary && summary !== preview) secondary.push(summary);
   if (result && result !== primary) secondary.push(result);
   const subline = secondary.join(" · ");

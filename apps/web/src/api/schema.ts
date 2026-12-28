@@ -4197,7 +4197,32 @@ export interface components {
         TaskExceptionReview: {
             archived: boolean;
         };
+        TaskFailureGroup: {
+            /** @enum {unknown} */
+            state: "FAILED" | "LOST";
+            code: string | null;
+            count: number;
+            first_attempt: number;
+            last_attempt: number;
+            /** Format: date-time */
+            first_at: string | null;
+            /** Format: date-time */
+            last_at: string | null;
+        };
+        TaskIssueHistory: {
+            failure_count: number;
+            /** @description 当前任务已交付且最新尝试成功，存在更早失败尝试。不能据此推断自动或人工触发。 */
+            retry_succeeded: boolean;
+            /** @description 仅详情，按同一任务内的尝试终态和安全错误码汇总，缺码逐条保留。时间取首末尝试结束记录。 */
+            groups?: components["schemas"]["TaskFailureGroup"][];
+        };
         TaskContext: {
+            issue_history?: components["schemas"]["TaskIssueHistory"];
+            /**
+             * Format: uuid
+             * @description 仅详情，历史失败已核验恢复且场次、后继任务均可见时，返回一个可核验的后继。缺少编号时不可推测关系。
+             */
+            recovery_task_id?: string;
             /**
              * Format: uuid
              * @description 同场同范围输入更新后，经核实已交付的可见后继任务。仅用于展示。

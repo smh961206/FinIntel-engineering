@@ -47,6 +47,7 @@ from finintel.runtime.models import (
     TaskReviewDetail,
 )
 from finintel.runtime.task_correction import read_correction_result
+from finintel.runtime.task_issues import read_issue_histories
 from finintel.runtime.task_reconciliation import classifications
 from finintel.runtime.task_replacements import read_replacements
 from finintel.search import contains, label_selected
@@ -1059,6 +1060,8 @@ async def read_task_contexts(
     detail: bool = False,
     delivered: set[UUID] | None = None,
     recovered: set[UUID] | None = None,
+    recovery_targets: dict[UUID, UUID] | None = None,
+    repeated: set[UUID] | None = None,
 ) -> dict[UUID, TaskContext]:
     content_ids = {task.content_id for task in tasks if task.content_id is not None}
     subjects = {}
@@ -1087,6 +1090,12 @@ async def read_task_contexts(
             )
         )
     successors = await read_replacements(db, tasks)
+    histories = await read_issue_histories(
+        db,
+        {t.id for t in tasks if detail or (repeated and t.id in repeated)},
+        {t.id for t in tasks if t.state == "SUCCESS"} | (delivered or set()),
+        detail=detail,
+    )
     terminal_ids = [
         t.id for t in tasks if t.state in ("SUCCESS", "FAILED", "PARTIAL_SUCCESS", "RETRY_WAITING")
     ]
@@ -1148,6 +1157,7 @@ async def read_task_contexts(
             task.id in reviews
             or task.id in uncertain
             or task.id in successors
+            or task.id in histories
             or subject is not None
             or scope is not None
             or summary is not None
@@ -1167,6 +1177,17 @@ async def read_task_contexts(
                 else None,
                 archived=review_state.archived if review_state else False,
                 review_tag=review_state.tag if review_state else None,
+                issue_history=histories.get(task.id),
+                recovery_task_id=recovery_targets.get(task.id)
+                if (
+                    detail
+                    and session_id
+                    and recovery_targets
+                    and recovered
+                    and task.id in recovered
+                    and task.id not in uncertain
+                )
+                else None,
                 replacement_task_id=successors.get(task.id),
                 historical_state="RECONCILING"
                 if task.id in uncertain

@@ -652,6 +652,50 @@ def verify(context, width, height, *, native_zoom=False):
         expect(page).to_have_url(
             "https://tasks.invalid/live/" + meta["live_session_id"]
         )
+        item.update(attempt_no=2, missing_inputs=[])
+        attempt.update(attempt_no=2)
+        meta.update(
+            historical_state="RECOVERED",
+            recovery_task_id=version,
+            issue_history={
+                "failure_count": 2,
+                "retry_succeeded": False,
+                "groups": [
+                    {
+                        "state": "FAILED",
+                        "code": "MEDIA_MISSING",
+                        "count": 2,
+                        "first_attempt": 1,
+                        "last_attempt": 2,
+                        "first_at": "2026-12-10T01:00:00Z",
+                        "last_at": "2026-12-10T02:00:00Z",
+                    }
+                ],
+            },
+        )
+        page.goto("https://tasks.invalid" + task_path)
+        status = panel.get_by_role("region", name="任务状态")
+        expect(status).to_contain_text("历史失败已恢复")
+        expect(status).not_to_contain_text("MEDIA_MISSING")
+        expect(status.get_by_role("link", name="查看后继任务")).to_have_attribute(
+            "href", f"/tasks/{version}"
+        )
+        history_button = panel.get_by_role("button", name="查看异常记录")
+        history_button.click()
+        expect(drawer.get_by_role("region", name="执行过程")).to_be_focused()
+        history = drawer.get_by_role("region", name="异常与恢复历史")
+        expect(history).to_contain_text("MEDIA_MISSING")
+        expect(history).to_contain_text("首次 · 第 1 次尝试")
+        expect(history).to_contain_text("末次 · 第 2 次尝试")
+        assert drawer.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        if len(sys.argv) > 1:
+            history.screenshot(path=Path(sys.argv[1]) / f"task-issues-{width}.png")
+        page.keyboard.press("Escape")
+        expect(history_button).to_be_focused()
+        for key in ("historical_state", "recovery_task_id", "issue_history"):
+            meta.pop(key)
+        item.update(attempt_no=1)
+        attempt.update(attempt_no=1)
         item.update(
             state="WAITING_AUTH",
             reason="platform_authorization_required",

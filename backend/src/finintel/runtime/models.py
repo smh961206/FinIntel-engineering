@@ -297,6 +297,26 @@ type ExceptionStatus = Literal[
 ]
 
 
+class TaskFailureGroup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    state: Literal["FAILED", "LOST"]
+    code: str | None = Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_]{0,79}$")
+    count: int = Field(ge=1)
+    first_attempt: int = Field(ge=1)
+    last_attempt: int = Field(ge=1)
+    first_at: AwareDatetime | None
+    last_at: AwareDatetime | None
+
+
+class TaskIssueHistory(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    failure_count: int = Field(ge=1)
+    retry_succeeded: bool
+    groups: list[TaskFailureGroup] | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
 class TaskContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -304,6 +324,8 @@ class TaskContext(BaseModel):
     exception_status: ExceptionStatus | None = None
     review_tag: str | None = None
     archived: bool = False
+    issue_history: TaskIssueHistory | None = Field(default=None, exclude_if=lambda v: v is None)
+    recovery_task_id: uuid.UUID | None = Field(default=None, exclude_if=lambda v: v is None)
     replacement_task_id: uuid.UUID | None = None
     historical_state: Literal["RECOVERED", "RECONCILING"] | None = None
     bills: list[TaskBill] = Field(default_factory=list)

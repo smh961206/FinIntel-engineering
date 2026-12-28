@@ -34,6 +34,7 @@ import {
   type Notice,
   type NoticeFilter,
 } from "../api/notifications";
+import { noticeWaitCondition } from "./taskPresentation";
 import { queryKeys } from "../api/queryKeys";
 import { RowSkeletons } from "../components/Loading";
 import { PageHeader } from "../components/PageHeader";
@@ -178,8 +179,11 @@ function NoticeStatus({ item }: { item: Notice }) {
 }
 
 function Evidence({ item }: { item: Notice }) {
+  // 通知是上次巡检的记录，不能代替当前交付状态或据此解除原异常。
+  const condition = item.target === "task" && !item.resolved_at && noticeWaitCondition(item.reason);
   return (
     <>
+      {condition && <p className="text-xs text-secondary">提醒时 · {condition}</p>}
       <p className="text-sm leading-6 whitespace-pre-wrap wrap-anywhere text-secondary">
         {item.body}
       </p>
