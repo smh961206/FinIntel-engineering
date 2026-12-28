@@ -211,10 +211,17 @@ def checked_window(
         ):
             # 只重建可追溯、候选范围内的旧断点。不能拿系统结果冒充模型分段。
             known = {c.offset for c in options if c.segment_id == line.id}
+            # 早期系统版可能包含旧规则下的逗号句界。只用当前原文重建，
+            # 不采纳来源不明的选择，也不把缺失的补偿凭据解释成已结算。
+            system_only = (
+                layout.origin == "system"
+                and layout.agent_run_id is None
+                and layout.payload.get("simulated") is False
+                and "boundary_after" not in layout.payload
+            )
             if (
-                source not in ("model", "deterministic", "settled_fallback")
-                or not set(breaks.sentence_ends) <= known
-            ):
+                source not in ("model", "deterministic", "settled_fallback") and not system_only
+            ) or not set(breaks.sentence_ends) <= known:
                 continue
             breaks = ReadingBreaks.model_validate(
                 {

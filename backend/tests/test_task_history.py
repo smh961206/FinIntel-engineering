@@ -75,6 +75,15 @@ def test_legacy_breaks_preserve_source_and_require_same_input() -> None:
     assert data["sentence_ends"] == [2, 4]
     assert data["paragraph_ends"] == [2]
     assert not checked_window(snapshot, 0, layout, model_verified=False)
+    layout.origin = "system"
+    system = checked_window(snapshot, 0, layout, model_verified=False)[line.id][1]
+    assert system == breaks
+    layout.payload["boundary_after"] = "invalid"
+    assert not checked_window(snapshot, 0, layout, model_verified=False)
+    del layout.payload["boundary_after"]
+    layout.agent_run_id = uuid4()
+    assert not checked_window(snapshot, 0, layout, model_verified=False)
+    layout.origin = "ai"
     data.update(sentence_ends=[20], paragraph_ends=[])
     assert not checked_window(snapshot, 0, layout, model_verified=True)
     layout.input_hash = "stale"
