@@ -24,6 +24,8 @@
   --fi-danger: #b91c1c;
   --fi-recording: #ef4444;
   --fi-info: #1d4ed8;
+  --fi-topic-primary: var(--color-emerald-700);
+  --fi-topic-secondary: var(--color-orange-700);
   --fi-market-up: #b91c1c;
   --fi-market-down: #15803d;
   --fi-overlay: rgb(15 23 42 / 36%);
@@ -54,6 +56,8 @@
   --fi-danger: #f87171;
   --fi-recording: #ef4444;
   --fi-info: #93c5fd;
+  --fi-topic-primary: var(--color-emerald-300);
+  --fi-topic-secondary: var(--color-orange-300);
   --fi-market-up: #f87171;
   --fi-market-down: #4ade80;
   --fi-overlay: rgb(0 0 0 / 58%);
@@ -92,6 +96,8 @@
   --color-danger: var(--fi-danger);
   --color-recording: var(--fi-recording);
   --color-info: var(--fi-info);
+  --color-topic-primary: var(--fi-topic-primary);
+  --color-topic-secondary: var(--fi-topic-secondary);
   --radius-control: 6px;
   --radius-panel: 8px;
   --radius-dialog: 12px;

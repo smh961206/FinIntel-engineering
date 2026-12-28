@@ -111,6 +111,6 @@ ESLint 随 pnpm lint 检查业务页面自建的版本历史和丢弃确认、�
 - 平台图形与二维码。components/PlatformLogo.tsx 保留平台识别色，components/PlatformAuthStatus.tsx 保留二维码的固定明暗对比。
 - 系统主题。components/themeController.tsx 在浏览器主题元数据使用与画布一致的颜色。
 - 深色视频背景。pages/live/Playback.tsx、pages/live/PlaybackRail.tsx 区分轨道、缺口、进度、禁用与拖动手柄，结合说明和时间表达语义。
-- 阅读与专题。pages/live/ReadingItems.tsx、pages/live/ReadingNavigation.tsx 区分播放跟随与搜索命中。短总结使用语义色和简短列表。
+- 阅读与专题。pages/live/ReadingItems.tsx、pages/live/ReadingNavigation.tsx 区分播放跟随与搜索命中。短总结使用蓝色结论区、绿橙编号专题、灰底要点、互动表和精选分节，窄栏专题依次排列。
 
 [全端产品与交互规范](experience.md)约束用户路径。新增路由或设置分区须同时登记页面、主要动作、错误恢复和 UI 验收编号。运行 `pnpm --dir apps/web docs:check` 核对路由表、编号、浅深主题、圆角及常见固定色。脚本不替代人工核对文案、对比度、触控、键盘、权限与业务结果。修改专用例外必须同时更新本节、契约测试及对应浏览器场景。

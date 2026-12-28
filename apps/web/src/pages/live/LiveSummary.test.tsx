@@ -71,7 +71,7 @@ it("无旧状态标记也能识别成对的两段标题，孤立竖线、引语�
   ]);
 });
 
-it("日常对话省去范围套话和互动附录，保留报告与引用", async () => {
+it("日常对话省去范围套话，可用互动单独显示，保留报告与引用", async () => {
   const user = userEvent.setup();
   const source = {
     ...report,
@@ -90,7 +90,7 @@ it("日常对话省去范围套话和互动附录，保留报告与引用", asyn
   render(<LiveSummary summary={source} />);
   const article = screen.getByRole("article");
   expect(article).toHaveTextContent("博主分享了聚餐安排。");
-  expect(article).not.toHaveTextContent("周六晚上见。");
+  expect(within(article).getByRole("table")).toHaveTextContent("周六晚上见。");
   expect(article).not.toHaveTextContent(/财经|证券市场|核心结论|重点专题/);
   await user.click(screen.getByRole("button", { name: "复制整场总结" }));
   expect(await navigator.clipboard.readText()).not.toMatch(/财经|证券市场/);
@@ -134,7 +134,7 @@ it("极短场只有范围说明时最多展示一次，无原稿入口", () => {
 });
 
 it.each([false, true])(
-  "混排长稿只读摘要与三条去重要点，搜索、复制不带原话或详述，旧汇编 %s",
+  "混排长稿分栏展示已选内容，搜索、复制不带原话或冗长分章，旧汇编 %s",
   async (partial) => {
     const user = userEvent.setup();
     const original = "上午的情况还是稳的啊。大家有没有注意？".repeat(120);
@@ -143,6 +143,7 @@ it.each([false, true])(
       ["逐字稿原文", original],
       ["分章补充 · 逐字稿摘录", "旧版摘录"],
       ["专题｜市场", "专题说明。"],
+      ["专题｜估值", "需要核实。仍有风险。"],
       ["要点｜其他", "补充细节。"],
       ["详述｜资金｜去向", "长篇细节。"],
       ["回应｜提问", "互动内容。"],
@@ -159,7 +160,11 @@ it.each([false, true])(
     const expected = [
       "条件：如果未突破 3,550 点，仍不宜追高。",
       "观察：口径未确认。",
-      "市场：专题说明。",
+      "专题说明。",
+      "需要核实。",
+      "仍有风险。",
+      "其他：补充细节。",
+      "长篇细节。",
     ];
     expect(
       within(article)
@@ -167,17 +172,42 @@ it.each([false, true])(
         .map((item) => item.textContent),
     ).toEqual(expected);
     expect(article.querySelector("details")).toBeNull();
-    expect(article).not.toHaveTextContent(
-      /逐字稿|原文|收尾|旧版|重要条件|长篇细节|互动|上午|逐段回顾/,
-    );
+    expect(article).not.toHaveTextContent(/逐字稿|原文|收尾|旧版|重要条件|上午|逐段回顾/);
     expect(screen.queryByRole("button", { name: "查看原稿" })).toBeNull();
     const search = screen.getByRole("searchbox");
+    expect(within(article).getByRole("table")).toHaveTextContent("互动内容。");
+    expect(
+      within(article)
+        .getAllByRole("heading")
+        .map((item) => item.textContent),
+    ).toEqual([
+      report.title,
+      "核心结论",
+      "重点专题",
+      "01市场",
+      "02估值",
+      "补充要点",
+      "网友互动与回应",
+      "一、资金",
+      "1. 去向",
+    ]);
+    await user.type(search, "长篇细节");
+    expect(article.querySelector("mark")).toHaveTextContent("长篇细节");
+    await user.keyboard("{Escape}");
     await user.type(search, "上午");
     expect(article.querySelector("mark")).toBeNull();
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "复制整场总结" }));
     expect(await navigator.clipboard.readText()).toBe(
-      [report.title, report.brief.text, expected.map((t) => "- " + t).join("\n")].join("\n\n"),
+      [
+        report.title,
+        "主题摘要：" + report.brief.text,
+        "核心结论\n- 条件：如果未突破 3,550 点，仍不宜追高。\n- 观察：口径未确认。",
+        "重点专题\n01 市场\n- 专题说明。\n02 估值\n- 需要核实。\n- 仍有风险。",
+        "补充要点\n- 其他：补充细节。",
+        "网友互动与回应\n互动主题\t具体内容与回应\n提问\t互动内容。",
+        "一、资金\n1. 去向\n- 长篇细节。",
+      ].join("\n\n"),
     );
     expect(source).toEqual(snapshot);
   },
@@ -269,7 +299,7 @@ it("分章汇编标题在阅读和复制时保持一致，隐藏状态、缺失�
     /分章汇编|部分完成|转写覆盖|版本|核验提示|缺失范围|原文引用/,
   );
   await user.click(screen.getByRole("button", { name: "复制整场总结" }));
-  expect(await navigator.clipboard.readText()).toBe("整场总结\n\n第一点\n第二点");
+  expect(await navigator.clipboard.readText()).toBe("整场总结\n\n主题摘要：第一点\n第二点");
 });
 
 it("在同一工作台切换不同直播时按内容提炼标题，复制首行与页面同步", async () => {
@@ -541,7 +571,7 @@ it("日常正文不能被拿来重复充当空标题，空白历史稿不拼出�
   const view = render(<LiveSummary summary={source} />);
   expect(screen.getByRole("article").textContent.match(/今晚八点开门/gu)).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: "复制整场总结" }));
-  expect(await navigator.clipboard.readText()).toBe("整场总结\n\n- 今晚八点开门。");
+  expect(await navigator.clipboard.readText()).toBe("整场总结\n\n核心结论\n- 今晚八点开门。");
   view.rerender(
     <LiveSummary
       summary={{
@@ -608,4 +638,132 @@ it("分章标题含原文时仍保留独立且可用的摘要", () => {
   const result = summaryHighlights({ ...report, title: "逐字稿摘录", sections: [] });
   expect(result.title).toBe("整场总结");
   expect(result.lead).toBe(report.brief.text);
+});
+
+const unmatched = "此段含未匹配的数字，请查看下方引用。";
+const notice = "博主明确相关表述不能作为操作建议。";
+function block(heading: string, text: string) {
+  return { heading, text, anchor_ids: ["a"] };
+}
+
+it.each([false, true])(
+  "摘要和两项结论数字待核时，独立声明不能挡住正文，部分汇编 %s",
+  async (partial) => {
+    const user = userEvent.setup();
+    const source = {
+      ...report,
+      partial,
+      brief: block("核心摘要", unmatched),
+      sections: [
+        block("分章补充 · 结束语", "本场可用的逐字稿只留下收尾片段。"),
+        block("结论｜起点", unmatched),
+        block("结论｜政策", unmatched),
+        block("专题｜非操作建议", notice),
+        block("开场｜直播开始", "感谢等待。"),
+        block("市场｜早盘", "旧章节。"),
+        block("市场｜午盘", "相邻旧章节会被自动归入同一主题。"),
+        block("逐字稿原文", "这里是原话。"),
+        block("详述｜原文｜片段", "另一句原话。"),
+        block("详述｜预期｜年度变化", "起点较低，仍需注意波动。"),
+        block("详述｜预期｜年度补充", "同主题的补充。"),
+        block("详述｜政策｜落地时间", "尚在讨论。若未通过，预期会改变。"),
+        block("详述｜结构｜资金变化", "增持力度超过减持。"),
+        block("详述｜海外｜指数", "另一话题。"),
+      ],
+    };
+    const original = structuredClone(source);
+    render(<LiveSummary summary={source} />);
+    const article = screen.getByRole("article");
+    expect(article).toHaveTextContent("主题摘要：起点较低，仍需注意波动。");
+    expect(
+      within(article)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "预期：年度补充",
+      "政策：落地时间",
+      "结构：资金变化",
+      "另一话题。",
+      "同主题的补充。",
+      "尚在讨论。",
+      "若未通过，预期会改变。",
+      "增持力度超过减持。",
+    ]);
+    expect(article).toHaveTextContent(notice);
+    expect(article).not.toHaveTextContent(/非操作建议|开场|原话|收尾|旧章节|待核|未匹配/);
+    await user.type(screen.getByRole("searchbox"), "增持");
+    expect(article.querySelector("mark")).toHaveTextContent("增持");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+    const copy = await navigator.clipboard.readText();
+    expect(copy).toContain("核心结论\n- 预期：年度补充\n- 政策：落地时间\n- 结构：资金变化");
+    expect(copy).toContain("二、政策\n1. 落地时间\n- 尚在讨论。\n- 若未通过，预期会改变。");
+    expect(copy.endsWith(notice)).toBe(true);
+    expect(copy).not.toMatch(/原话|旧章节|未匹配/);
+    expect(source).toEqual(original);
+  },
+);
+
+it("独立声明既不能占据摘要，也不能单独充当总结，不吞掉有条件的实际判断", () => {
+  const source = {
+    ...report,
+    title: "非操作建议",
+    brief: block("核心摘要", "不构成投资建议。"),
+    sections: [block("专题｜声明", notice)],
+  };
+  const view = render(<LiveSummary summary={source} />);
+  expect(screen.getByRole("status")).toHaveTextContent("暂无可用总结");
+  const text = "不构成投资建议。若预期没有改善，风险仍然存在。";
+  view.rerender(<LiveSummary summary={{ ...source, sections: [block("结论｜风险", text)] }} />);
+  expect(screen.getByRole("listitem")).toHaveTextContent(text);
+  expect(screen.getByRole("heading", { level: 2 })).not.toHaveTextContent("非操作建议");
+});
+
+it("旧稿无可用专题时略过收尾、开场和超长段落，保留短章节及完整条件", () => {
+  const source = {
+    ...report,
+    brief: block("核心摘要", unmatched),
+    sections: [
+      block("专题｜声明", notice),
+      block("分章补充 · 零散片段", "本场可用的逐字稿只留下收尾片段。"),
+      block("开场 | 寒暄", "大家好。"),
+      block("详述｜市场｜长段", "消息".repeat(190) + "尚未证实。"),
+      block("资金", "如果没有增量，仍需观察。"),
+    ],
+  };
+  expect(summaryHighlights(source).points).toEqual(["资金：如果没有增量，仍需观察。"]);
+  const full = summaryHighlights({ ...source, brief: block("核心摘要", "甲".repeat(355)) });
+  expect(full.notice).toBe("");
+  expect(full.points).toEqual([]);
+});
+
+it("显式专题同名小节合并，每章最多两段，表述边界不重复附加声明", () => {
+  const source = {
+    ...report,
+    brief: block("摘要", unmatched),
+    sections: [
+      block("专题｜非操作建议", notice),
+      block("详述｜主题甲｜原因", "完整的原因。"),
+      block("详述｜主题甲｜条件", "须满足条件。"),
+      block("详述｜主题甲｜细节", "更长的过程。"),
+      block("详述｜主题乙｜观点", "同一主题内的观点。"),
+      block("详述｜主题丙｜市场", "有待确认。"),
+      block("详述｜主题丁｜变化", "尚不确定。"),
+      block("详述｜主题戊｜观察", "需要持续观察。"),
+      block("详述｜主题己｜展望", "还有一些变化。"),
+      block("详述｜边界｜不能作为操作建议", "所述内容不能作为操作建议。需要研究。"),
+      block("网友反馈｜读者提问", "博主作出回应。"),
+    ],
+  };
+  const view = summaryHighlights(source);
+  expect(view.chapters.map((group) => group.heading)).toEqual([
+    "一、主题甲",
+    "二、主题乙",
+    "三、主题丙",
+  ]);
+  expect(view.chapters[0]?.items.map((item) => item.heading)).toEqual(["1. 条件", "2. 细节"]);
+  expect(view.topics).toHaveLength(2);
+  expect(view.notes.at(-1)?.heading).toBe("边界");
+  expect(view.notice).toBe("");
+  expect(view.responses).toEqual([{ heading: "读者提问", text: "博主作出回应。" }]);
 });

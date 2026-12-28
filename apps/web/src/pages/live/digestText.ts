@@ -1,4 +1,5 @@
 import type { ApiSchemas } from "../../api/client";
+import { organizeSummary } from "./summaryLayout";
 import { railTopicLabel } from "./playbackTopicLabel";
 import {
   chapterHeading,
@@ -285,10 +286,17 @@ function shortBrief(row: ApiSchemas["LiveSummaryBlock"]) {
 }
 
 export function readingSummary(summary: ApiSchemas["LiveTranscriptSummary"]) {
+  return projectSummary(summary, normalizeChapterHeadings(summary.sections));
+}
+
+function projectSummary(
+  summary: ApiSchemas["LiveTranscriptSummary"],
+  rows: ApiSchemas["LiveSummaryBlock"][],
+) {
   // 部分汇编会同时带上概览和分章。只在阅读投影去掉原文、栏目和非空引用都相同的重复项。
   // 要在精简称谓前比较，保留同名分章、摘录及不同出处的相同表述。
   const seen = new Set<string>();
-  const sections = normalizeChapterHeadings(summary.sections)
+  const sections = rows
     .filter(({ heading, text, anchor_ids }) => {
       if (!summary.partial || !anchor_ids.length || isExcerpt(heading, text)) return true;
       const tag = summarySection(heading);
@@ -319,12 +327,15 @@ export function readingSummary(summary: ApiSchemas["LiveTranscriptSummary"]) {
   return { ...reading, title: !title || financeScope.test(title) ? "整场总结" : title };
 }
 
+// 只分离整段独立的免责声明。混有观点、条件或具体风险的段落仍按完整正文处理。
+const standaloneNotice =
+  /^(?:(?:博主|主播)?(?:明确)?(?:表示|强调|提醒|声明|指出)?[，：]?)?(?:相关表述|上述(?:内容|表述|观点)|所述内容|以上(?:内容|观点)|本人观点|本场(?:内容|直播)|这些话|发言)?(?:不构成|不能作为|不作为|并非|不是|非)(?:任何)?(?:投资|操作|买卖|交易)建议[。！]?$/u;
+
 // 只从报告中选完整的摘要和要点。先排除证据，避免旧汇编拿摘录生成标题。
 // 这里不改变完整阅读数据和引用索引，原始报告仍可用于核查。
 export function summaryHighlights(source: ApiSchemas["LiveTranscriptSummary"]) {
   const rawHeading =
     /(?:^|[；;｜|·])\s*(?:原文|原稿|逐字稿|逐字稿原文|逐字稿摘录|原文摘录)(?:（主题待重建）)?\s*(?:$|[；;｜|·])/u;
-  const limit = 360;
   const evidenceText = new Set(
     source.citations
       .flatMap((line) => [line.text, line.raw_text])
@@ -336,14 +347,15 @@ export function summaryHighlights(source: ApiSchemas["LiveTranscriptSummary"]) {
     return (
       isExcerpt(heading, body) ||
       rawHeading.test(heading) ||
-      /(?:^|\s)(?:原文(?:摘录)?|原稿|逐字稿(?:原文|摘录)?)\s*[：:｜|·]|^逐字稿此处只留/u.test(
+      /(?:^|\s)(?:原文(?:摘录)?|原稿|逐字稿(?:原文|摘录)?)\s*[：:｜|·]|^(?:本场可用的)?逐字稿(?:此处)?只留/u.test(
         body,
       ) ||
       body === "此段含未匹配的数字，请查看下方引用。" ||
       evidenceText.has(body)
     );
   }
-  const sections = source.sections.filter((row) => !excerpt(row));
+  const usable = source.sections.filter((row) => !excerpt(row));
+  const sections = usable.filter((row) => !standaloneNotice.test(row.text.trim()));
   const titleIsExcerpt = excerpt({ heading: source.title, text: source.title });
   // 旧版 collect_entries 也会把所有主题串起来充当 brief。
   const body = source.brief.text.trim();
@@ -351,44 +363,29 @@ export function summaryHighlights(source: ApiSchemas["LiveTranscriptSummary"]) {
     source.sections.length > 1 &&
     (source.sections.map((row) => row.text).join(" ") === body ||
       source.sections.map((row) => row.heading).join("、") === body);
+  const briefIsExcerpt = excerpt(source.brief);
+  const notice =
+    !briefIsExcerpt && standaloneNotice.test(body)
+      ? body
+      : usable.find((row) => standaloneNotice.test(row.text.trim()))?.text.trim();
   const brief =
-    assembled || excerpt(source.brief) || source.brief.text.startsWith("本场依次谈到")
+    assembled || briefIsExcerpt || body === notice || body.startsWith("本场依次谈到")
       ? { ...source.brief, text: "", heading: "" }
       : source.brief;
-  const reading = readingSummary({
-    ...source,
-    title: titleIsExcerpt ? "" : source.title,
-    brief,
-    sections,
-  });
+  // 保留显式专题的身份，不把被推断为详述的旧分章排到它们前面。
+  const explicit = sections.some((row) => summarySection(row.heading)?.kind === "详述");
+  const reading = projectSummary(
+    {
+      ...source,
+      title: titleIsExcerpt || standaloneNotice.test(source.title.trim()) ? "" : source.title,
+      brief,
+    },
+    explicit ? sections : normalizeChapterHeadings(sections),
+  );
   const duplicated = reading.brief.text.split(/[。！？\n]/u, 1)[0]?.trim() === reading.title;
   const title =
     !duplicated && reading.title.length <= 60 && !rawHeading.test(reading.title)
       ? reading.title
       : "整场总结";
-  // 只按完整条目取舍，不截断数值、否定或附带条件。没有结构化概览的旧版优先用摘要。
-  const lead = reading.brief.text.length <= limit ? reading.brief.text.trim() : "";
-  let remaining = limit - lead.length;
-  const points: string[] = [];
-  const seen = new Set([lead, ...lead.split("\n").map((line) => line.trim())]);
-  const candidates = reading.sections.map((row) => ({ row, tag: summarySection(row.heading) }));
-  for (const kind of ["结论", "专题", "要点", null]) {
-    if (kind === null && (lead || points.length)) break;
-    for (const { row, tag } of candidates) {
-      if ((tag?.kind ?? null) !== kind || !row.text.trim()) continue;
-      const heading = tag?.topic ?? chapterHeading(row.heading);
-      const text = row.text.trim();
-      if (seen.has(text) || (lead && text === title)) continue;
-      const point =
-        heading && !text.startsWith(heading) && heading !== title ? heading + "：" + text : text;
-      if (seen.has(point) || point.length > remaining) continue;
-      seen.add(point);
-      seen.add(text);
-      points.push(point);
-      remaining -= point.length;
-      if (points.length === 3) break;
-    }
-    if (points.length === 3) break;
-  }
-  return { title, lead, points };
+  return organizeSummary(title, reading.brief.text, reading.sections, notice);
 }
