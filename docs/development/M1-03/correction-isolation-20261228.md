@@ -14,3 +14,11 @@
 - 录制保护复查为空，`bash scripts/test_m1_pipeline.sh --correction-isolation` 退出 0，25 项通过，无跳过。入口首次接线时未识别参数，退出 2，修正后按完整模块运行。
 - 在 backend 运行 `.venv/bin/python -m pytest -q --tb=short tests/test_{real_correction,task_correction,correction_inputs,prompt_review_source,prompt_review_delivery,transcription_asr_prior,transcription_asr_parent,transcription_asr_legacy,transcription_asr_resume,transcription_resend}.py`。首轮 185 通过、6 失败，评测模拟未提供文档查询，补齐后 191 通过，退出 0。`backend/.venv/bin/python -m pytest -q scripts/test_worker_resume_entry.py --tb=short` 49 通过。
 - 不变更 API、数据库、模型、模板、权限、正式实体流程或费用策略。本轮未发布。若需回退，逐服务按门禁和 Worker 排空处理，旧版本可能再次误读邻文或让冗余引用挤占分页。真实新场次、核查和对账、正式实体编排、长时压力与 AT-004 实播仍待验。
+
+## 集成复验
+
+`e84a2f5d` 与 [M1-05、M1-11](../M1-05.md#合成回收中断与诊断计量) 的 `04f00a66` 同步主线 `c7222252` 后在 `ac8321da` 复验。以下均退出 0，重复覆盖不相加。
+
+- 22:11:37、22:12:15 主线运行 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service collector`，均无受保护对象。依次执行 `bash scripts/test_m1_pipeline.sh --recording-reclaim`（4 和 5 项）、`bash scripts/test_m1_pipeline.sh --correction-isolation`（25 项），均无跳过。
+- 上述后端单测追加 `tests/test_live_reading_schedule.py tests/test_worker_charge_resume.py`，237 项通过。根目录执行 `backend/.venv/bin/python -m pytest -q --tb=short scripts/test_task_context.py scripts/test_worker_resume_entry.py`，61 项通过。
+- 8 个改动 Python 文件通过 Ruff、格式和 mypy。`git diff --check` 与 `bash -n scripts/test_m1_pipeline.sh` 通过。进度表与任务清单保持在途。
