@@ -71,3 +71,18 @@ python_bin=/Users/shenminghui/FinIntel-engineering/backend/.venv/bin/python
 
 本轮沿用 ADR-037，无新增架构决定。下一步可评审稳定身份映射与完整清单输入契约，
 明确历史缺项处理及短事务内的幂等边界，后续实施另按授权范围安排。
+
+## 增量候选中的单元媒体处理意图
+
+本地候选 `542f4abb` 追加 `eac3b991`、`ce815bda`。[意图生成](../../../backend/src/finintel/collection/bili_part_intents.py)使用调用方提供的快照、清单摘要、完整的 BV 与 cid 身份映射、工作流版本及配置签名。首次可用但缺少媒体指纹时先确定版本，确认替换后准备处理。新增或替换候选漏项、重复、缺少映射或复用已知单元身份时整批拒绝。调用方仍须提供缺席分 P 的历史映射。
+
+[新增测试](../../../backend/tests/test_bili_part_intents.py)核对同一差异重放、旧输入重现、改名和复查、缺项与身份冲突。按快照展开的键和跨快照比较输入的键分开使用。正式任务幂等、入库、下载和计费仍待验。没有平台请求、工作流注册、数据库迁移或服务切换。
+
+在 `backend` 下执行以下命令均退出 0。合计 52 项通过，包含首批 44 项和新增 8 项。
+
+```sh
+python -m pytest -q -p no:cacheprovider tests/test_bili_parts.py tests/test_bili_part_intents.py --tb=short
+ruff check src/finintel/collection/bili_part*.py tests/test_bili_part*.py
+ruff format --check src/finintel/collection/bili_part*.py tests/test_bili_part*.py
+mypy --follow-imports=silent src/finintel/collection/bili_part*.py tests/test_bili_part*.py
+```
