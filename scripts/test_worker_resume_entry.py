@@ -9,6 +9,11 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIOS = {
+    "test_worker_stream_pg": [
+        "test_three_waves_complete_old_and_new",
+        "test_process_exit_preserves_mixed_asr_costs",
+        "test_drain_renews_business_lease_and_leaves_next_job",
+    ],
     "test_worker_resume": [
         "test_worker_resume[claimed]",
         "test_worker_resume[before_settle]",
@@ -148,9 +153,10 @@ def test_existing_modes_are_still_accepted(tmp_path: Path, command: str) -> None
     assert not (tmp_path / "docker.log").exists()
 
 
+@pytest.mark.parametrize("mode", ["--worker-resume", "--worker-stream"])
 @pytest.mark.parametrize("key", ["DOCKER_HOST", "ENDPOINT"])
-def test_remote_docker_is_rejected(tmp_path: Path, key: str) -> None:
-    result = run_entry(tmp_path, "--worker-resume", **{key: "tcp://192.0.2.1"})
+def test_remote_docker_is_rejected(tmp_path: Path, key: str, mode: str) -> None:
+    result = run_entry(tmp_path, mode, **{key: "tcp://192.0.2.1"})
     assert result.returncode == 2
     log = tmp_path / "docker.log"
     assert not log.exists() or "run " not in log.read_text()
@@ -190,3 +196,17 @@ def test_isolated_selection_and_teardown(
     assert "test_three_summary_tasks" in suite
     assert "test_local_transcript" not in suite
     assert "test_collector_credentials" not in suite
+
+
+@pytest.mark.parametrize("missing", ["", *SCENARIOS["test_worker_stream_pg"]])
+def test_disk_stream_selection(tmp_path: Path, missing: str) -> None:
+    result = run_entry(tmp_path, "--worker-stream", OMIT=missing)
+    assert result.returncode == int(bool(missing)), result.stderr
+    assert missing in result.stderr
+    calls = (tmp_path / "docker.log").read_text()
+    assert "--pull=never --rm -d -p 127.0.0.1::5432" in calls
+    assert "--cpus=1 --memory=512m -v /var/lib/postgresql/data" in calls
+    assert calls.endswith("stop fixture-container\n")
+    suite = (tmp_path / "pytest.log").read_text()
+    assert suite.count("tests/integration/") == 1
+    assert "tests/integration/test_worker_stream_pg.py" in suite

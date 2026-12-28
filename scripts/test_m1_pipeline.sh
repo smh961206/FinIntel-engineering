@@ -1,17 +1,17 @@
 #!/bin/bash
-# 只允许本机随机端口和全新内存卷。不会读取现有项目数据库地址。
+# 只允许本机随机端口和全新临时卷。不会读取现有项目数据库地址。
 set -euo pipefail
 cd "$(dirname "$0")/../backend"
 # 无参数才运行默认套件。先拒绝误拼或混用开关，再创建临时库。
 invalid_pipeline_args() {
-  echo "未知专项或参数数量错误。默认套件不带参数，Worker 续接只传 --worker-resume。" >&2
+  echo "未知专项或参数数量错误。默认套件不带参数，Worker 专项单独传 --worker-resume 或 --worker-stream。" >&2
   exit 2
 }
 case "${1:-}" in
   "") [[ $# == 0 ]] || invalid_pipeline_args ;;
   --offline-transcript) [[ $# == 2 || $# == 3 ]] || invalid_pipeline_args ;;
   --local-playback) [[ $# == 3 ]] || invalid_pipeline_args ;;
-  --worker-resume|--monitor-check|--live-recovery|--business-notices|\
+  --worker-resume|--worker-stream|--monitor-check|--live-recovery|--business-notices|\
   --idle-cost|--idle-history|--idle-runtime|--summary-requests|--glossary|\
   --prompt-workspace|--auxiliary-display|--system-budget|--next-live-text|\
   --container-restart|--auto-restart|--container-recreate|--capacity-check|\
@@ -23,7 +23,12 @@ esac
 unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS
 export PATH="$PWD/.venv/bin:$PATH" PYTHONPATH="$PWD/src:$PWD/tests/integration"
 db_args=(--pull=never --rm -d -p 127.0.0.1::5432)
-if [[ "${1:-}" == --worker-resume ]]; then
+db_storage=(--tmpfs /var/lib/postgresql/data)
+if [[ "${1:-}" == --worker-stream ]]; then
+  # 独占匿名数据卷，随 --rm 容器释放。保留 PG 默认 WAL 同步。
+  db_storage=(-v /var/lib/postgresql/data)
+fi
+if [[ "${1:-}" == --worker-resume || "${1:-}" == --worker-stream ]]; then
   # 本专项只用本机临时库。禁止继承真实服务、测试选择器、凭据文件或外部 PG 选项。
   unset "${!FININTEL_@}" "${!PG@}" "${!M004_@}" "${!PYTEST_@}" LOCAL_TRANSCRIPT_SAMPLE
   export PGPASSFILE=/dev/null PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
@@ -38,7 +43,7 @@ image=$(awk '/image:/{print $2}' ../deploy/db/m002-test-compose.yaml)
 POSTGRES_PASSWORD=$(python -c 'import secrets; print(secrets.token_hex(24))')
 export POSTGRES_PASSWORD
 container=$(docker run "${db_args[@]}" \
-  --tmpfs /var/lib/postgresql/data --tmpfs /run/secrets \
+  "${db_storage[@]}" --tmpfs /run/secrets \
   -e POSTGRES_DB=finintel -e POSTGRES_PASSWORD \
   -v "$PWD/../deploy/db/10-bootstrap.sh:/docker-entrypoint-initdb.d/10-bootstrap.sh:ro" \
   "$image" bash -ec '
@@ -100,28 +105,35 @@ unset POSTGRES_PASSWORD FININTEL_MAINTENANCE_DSN
 export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/finintel"
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
-if [[ "${1:-}" == "--worker-resume" ]]; then
+if [[ "${1:-}" == --worker-resume || "${1:-}" == --worker-stream ]]; then
   # 积压快照和调度翻页需要空库。随后是消费整个队列的故障注入，最后按任务隔离。
   M004_EVIDENCE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/finintel-worker-resume.XXXXXXXX")
   export M004_EVIDENCE_DIR FININTEL_MEDIA_DIR="$M004_EVIDENCE_DIR/media"
   mkdir "$FININTEL_MEDIA_DIR"
   echo "Worker 续接隔离报告 $M004_EVIDENCE_DIR/results.xml"
+  if [[ "$1" == --worker-stream ]]; then
+    worker_cases=(tests/integration/test_worker_stream_pg.py)
+  else
+    worker_cases=(
+      tests/integration/test_worker_backlog_pg.py
+      tests/integration/test_worker_catchup_pg.py
+      tests/integration/test_runtime_integration.py::test_outbox_crash_windows_and_lost_job_reconciliation
+      tests/integration/test_runtime_integration.py::test_worker_sigkill_lease_recovery_requeues_only_safe_work
+      tests/integration/test_runtime_integration.py::test_lease_recovery_fences_old_results_and_holds_unknown_side_effects
+      tests/integration/test_worker_dispatch_recovery_pg.py
+      tests/integration/test_worker_terminal_fence.py
+      tests/integration/test_worker_manifest_gap.py
+      tests/integration/test_worker_resume.py
+      tests/integration/test_asr_checkpoint.py
+      tests/integration/test_asr_lost.py
+      tests/integration/test_analysis_pipeline.py::test_three_summary_tasks
+      tests/integration/test_analysis_pipeline.py::test_unknown_analysis_stops_resend
+    )
+  fi
   python -m pytest -v -p no:cacheprovider --tb=short -m integration \
     --basetemp="$M004_EVIDENCE_DIR/pytest" --junitxml="$M004_EVIDENCE_DIR/results.xml" \
-    tests/integration/test_worker_backlog_pg.py \
-    tests/integration/test_worker_catchup_pg.py \
-    tests/integration/test_runtime_integration.py::test_outbox_crash_windows_and_lost_job_reconciliation \
-    tests/integration/test_runtime_integration.py::test_worker_sigkill_lease_recovery_requeues_only_safe_work \
-    tests/integration/test_runtime_integration.py::test_lease_recovery_fences_old_results_and_holds_unknown_side_effects \
-    tests/integration/test_worker_dispatch_recovery_pg.py \
-    tests/integration/test_worker_terminal_fence.py \
-    tests/integration/test_worker_manifest_gap.py \
-    tests/integration/test_worker_resume.py \
-    tests/integration/test_asr_checkpoint.py \
-    tests/integration/test_asr_lost.py \
-    tests/integration/test_analysis_pipeline.py::test_three_summary_tasks \
-    tests/integration/test_analysis_pipeline.py::test_unknown_analysis_stops_resend
-  python - "$M004_EVIDENCE_DIR/results.xml" <<'PY'
+    "${worker_cases[@]}"
+  python - "$M004_EVIDENCE_DIR/results.xml" "$1" <<'PY'
 import sys
 from xml.etree import ElementTree
 
@@ -140,6 +152,12 @@ expected = {
         "test_lease_recovery_rechecks_generation_and_expiry",
     },
 }
+if sys.argv[2] == "--worker-stream":
+    expected = {"test_worker_stream_pg": {
+        "test_three_waves_complete_old_and_new",
+        "test_process_exit_preserves_mixed_asr_costs",
+        "test_drain_renews_business_lease_and_leaves_next_job",
+    }}
 for module, names in expected.items():
     executed = {
         case.get("name") for case in cases if case.get("classname", "").split(".")[-1] == module

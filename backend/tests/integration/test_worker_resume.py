@@ -77,8 +77,9 @@ class Piece:
 class SessionQueue(ProcrastinateGateway):
     """仅为本用例的任务隔离物理队列，避免消费其他用例遗留的消息。"""
 
-    def __init__(self, dsn: str) -> None:
+    def __init__(self, dsn: str, source: str = "realtime_asr") -> None:
         super().__init__(dsn)
+        self.source = source
         self.name = f"resume_{uuid4().hex}"
         self.ids: set[UUID] = set()
 
@@ -86,7 +87,7 @@ class SessionQueue(ProcrastinateGateway):
         self, *, task_id: UUID, dispatch_generation: int, queue: str, priority: int
     ) -> QueueDeferResult:
         if task_id in self.ids:
-            assert queue == "realtime_asr"
+            assert queue == self.source
             queue = self.name
         return await super().defer(
             task_id=task_id, dispatch_generation=dispatch_generation, queue=queue, priority=priority
@@ -343,7 +344,14 @@ async def _consume_with_backlog(
     return calls
 
 
-async def _verify(database: Database, content: UUID, pieces: list[Piece], unknown: bool) -> None:
+async def _verify(
+    database: Database,
+    content: UUID,
+    pieces: list[Piece],
+    unknown: bool,
+    *,
+    lost: frozenset[int] = frozenset({1}),
+) -> None:
     expected = [p for p in pieces if not unknown or p.audio.seq != 1]
     async with database.session() as db:
         tasks = (await db.scalars(select(Task).where(Task.content_id == content))).all()
@@ -380,7 +388,7 @@ async def _verify(database: Database, content: UUID, pieces: list[Piece], unknow
             piece = pieces[seq]
             assert task.id == piece.task
             blocked = unknown and seq == 1
-            generations = [1, 2] if seq == 1 and not blocked else [1]
+            generations = [1, 2] if seq in lost and not blocked else [1]
             outbox = (
                 await db.scalars(
                     select(Outbox).where(Outbox.payload["task_id"].astext == str(task.id))
@@ -396,7 +404,7 @@ async def _verify(database: Database, content: UUID, pieces: list[Piece], unknow
                 )
             ).all()
             assert [a.dispatch_generation for a in attempts] == generations
-            if seq == 1:
+            if seq in lost:
                 assert attempts[0].state == "LOST"
                 if not blocked:
                     assert attempts[1].fence > attempts[0].fence

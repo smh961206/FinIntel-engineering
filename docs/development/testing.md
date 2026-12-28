@@ -95,6 +95,8 @@ PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B scripts/check_closed_
 
 从仓库根目录执行 `bash scripts/test_m1_pipeline.sh --worker-resume`，不追加参数。入口不继承外部 PG、FinIntel 和 pytest 选择配置，仅使用本地 Docker 套接字、临时 PG17、随机回环端口、合成输入与 Fake 或 MockTransport。临时库限 1 CPU、512 MiB。SIGKILL 仅针对用例启动的子进程。空结果、跳过或失败不能通过。证据放在本次专用的临时目录内，保留 JUnit 报告和运行时故障记录。执行 `backend/.venv/bin/python -B -m pytest -p no:cacheprovider -q scripts/test_worker_resume_entry.py` 可离线检查参数、选例、隔离、失败退出及临时库释放，无需 Docker。
 
+另按同一门禁单独执行 `bash scripts/test_m1_pipeline.sh --worker-stream`。仅运行[三批到件、混合费用恢复和新版受控续租](M1-14.md#三批到件与进程退出后的交接)。数据库使用全新匿名磁盘卷，随临时容器释放。保留默认同步提交，旧子进程中止后由另一进程查库复核。此入口不复跑前一套件，也不验证宿主断电、旧镜像或现役服务。
+
 首两批联合离线回归在仓库根目录执行以下命令。排空测试会绑定临时 Unix 套接字。若沙箱禁止绑定，记录环境失败并按本机授权流程单独复测。脚本测试使用替身，不访问部署目标。
 
 ```sh
