@@ -164,6 +164,43 @@ it("调用先展示总数与账单，密集明细默认收起，未结金额保�
   expect(requests).toContain("calls");
 }, 10000);
 
+it.each([true, false])("单笔结算精简分组，只合并与明细一致的任务合计 %s", async (equal) => {
+  server.use(
+    http.get(endpoint + "/trace", ({ request }) =>
+      HttpResponse.json(
+        new URL(request.url).searchParams.get("section") === "calls"
+          ? { items: [{ ...call, attempt_no: 1 }], next_cursor: null, total_count: 1 }
+          : { items: [], next_cursor: null, total_count: 0 },
+      ),
+    ),
+  );
+  await setup({
+    attempt_no: 1,
+    context: {
+      bills: [
+        {
+          currency: "CNY",
+          amount: equal ? call.amount : "2.00",
+          estimated: false,
+          pending: false,
+          unknown: false,
+          tokens: 27,
+          audio_seconds: null,
+        },
+      ],
+    },
+  });
+  const section = within(screen.getByRole("region", { name: "调用明细" }));
+  expect(await section.findByText("¥0.00000001")).toBeVisible();
+  expect(section.getByRole("link", { name: "查看该笔预留" })).toHaveAttribute(
+    "href",
+    "/settings/billing?reservation=" + call.id,
+  );
+  expect(section.queryByText(/次供应商调用|fixture 调用 · 1 条记录/)).toBeNull();
+  if (equal) expect(section.queryByText("共 1 条调用记录")).toBeNull();
+  else expect(section.getByText("¥2.00")).toBeVisible();
+});
+
 it("合并结算下分别展示两次供应商请求及各自费用和技术标识", async () => {
   server.use(
     http.get(endpoint + "/trace", ({ request }) => {
@@ -329,20 +366,28 @@ it.each([
   expect(await screen.findByText(new RegExp(label))).toBeVisible();
 });
 
-it("相同目标的任务依赖和重跑关系均可回查", async () => {
+it("同页相同编号只出现一次，保留依赖、同场和重跑关系", async () => {
   server.use(
     http.get(endpoint + "/trace", ({ request }) => {
       if (new URL(request.url).searchParams.get("section") !== "relations")
         return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
       return HttpResponse.json({
-        items: ["upstream", "downstream", "related", "original", "rerun"].map((relation) => ({
-          id: source,
-          kind: "live.summary",
-          state: "SUCCESS",
-          relation,
-          ...(relation === "upstream" ? { business_role: "source_corrections" } : {}),
-        })),
-        total_count: 5,
+        items: [
+          ...["related", "upstream", "downstream", "original", "rerun"].map((relation) => ({
+            id: source,
+            kind: "live.summary",
+            state: "SUCCESS",
+            relation,
+            ...(relation === "upstream" ? { business_role: "source_corrections" } : {}),
+          })),
+          ...["downstream", "related", "rerun"].map((relation, index) => ({
+            id: [version, template, taskFixture.id][index],
+            kind: "live.summary",
+            state: "SUCCESS",
+            relation,
+          })),
+        ],
+        total_count: 8,
         next_cursor: null,
       });
     }),
@@ -357,8 +402,12 @@ it("相同目标的任务依赖和重跑关系均可回查", async () => {
   expect(screen.getByRole("region", { name: "下游影响" })).toBeVisible();
   expect(screen.getByRole("region", { name: "同场生成任务" })).toBeVisible();
   expect(screen.getByRole("region", { name: "重跑关系" })).toBeVisible();
+  const links = within(screen.getByRole("region", { name: "关联任务" })).getAllByRole("link");
+  expect(links).toHaveLength(4);
+  expect(links.filter((el) => el.getAttribute("href") === "/tasks/" + source)).toHaveLength(1);
+  const upstream = within(screen.getByRole("region", { name: "上游来源" }));
   for (const label of ["来源校对", "下游", "同场生成", "原任务", "重跑任务"]) {
-    expect(await screen.findByRole("link", { name: new RegExp(label) })).toHaveAttribute(
+    expect(await upstream.findByRole("link", { name: new RegExp(label) })).toHaveAttribute(
       "href",
       "/tasks/" + source,
     );
@@ -367,7 +416,7 @@ it("相同目标的任务依赖和重跑关系均可回查", async () => {
   await waitFor(() => expect(window.location.pathname).toBe("/tasks/" + source));
 });
 
-it.each([true, false])("直接展示执行时绑定的模板，校验版本一致性 %s", async (matches) => {
+it.each([true, false])("按需展开执行时绑定的模板，校验版本一致性 %s", async (matches) => {
   let reads = 0;
   server.use(
     http.get(endpoint + "/trace", ({ request }) =>
@@ -383,6 +432,12 @@ it.each([true, false])("直接展示执行时绑定的模板，校验版本一�
   await setup();
   const user = userEvent.setup();
   expect(screen.getByRole("region", { name: "模型与版本" })).toBeVisible();
+  const versions = await screen.findByRole("button", {
+    name: "展开PT-025 · 第 2 次尝试的模型、版本与冻结模板",
+  });
+  expect(versions).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText(/模型回执版本/)).toBeNull();
+  await user.click(versions);
   const template = screen.getByRole("button", { name: "查看冻结模板 PT-025 · V3" });
   expect(template).toHaveTextContent("PT-025 · V3");
   expect(screen.getByText(/模型回执版本 model-v8/)).toBeVisible();

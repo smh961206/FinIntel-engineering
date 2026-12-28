@@ -25,8 +25,8 @@ export function TaskSummaryBar({
 }) {
   const [expanded, setExpanded] = useState(false);
   return (
-    <section aria-label="任务状态统计" className="border-b border-border px-2 py-1.5 @sm:px-4">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 @[36rem]:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
+    <section aria-label="任务状态统计" className="min-w-0 max-w-full @max-[36rem]:grow">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-1 @[36rem]:flex @[36rem]:flex-wrap">
         <Button
           variant="ghost"
           size="compact"
@@ -46,7 +46,7 @@ export function TaskSummaryBar({
             title={meaning[key]}
             onClick={() => onChange(key)}
             className={cn(
-              "h-auto min-h-9 min-w-0 flex-wrap justify-between gap-1 px-2 py-1 @[36rem]:justify-center @[36rem]:gap-x-2 text-secondary pointer-coarse:min-h-11 @[48rem]:px-3",
+              "h-auto min-h-9 min-w-0 flex-wrap justify-start gap-2 px-2 py-1 text-secondary pointer-coarse:min-h-11 @[48rem]:px-3",
               key !== (focus ?? "attention") &&
                 (expanded
                   ? "@max-[36rem]:order-3 @max-[36rem]:col-span-full"
@@ -70,7 +70,7 @@ export function TaskSummaryBar({
       {expanded && summary.recovered !== undefined && (
         <dl
           aria-label="历史任务核验"
-          className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs leading-5 text-secondary"
+          className="mx-2 mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs leading-5 text-secondary"
         >
           {(
             [
@@ -99,7 +99,7 @@ export function TaskSummaryBar({
         </dl>
       )}
       {expanded && (
-        <p className="mt-2 text-xs leading-5 text-muted">
+        <p className="mx-2 mt-1 text-xs leading-5 text-muted">
           全范围统计，各项可重叠。
           {summary.recovered !== undefined && "搜索核验状态名称可查看明细。"}
           {!!summary.delivered_pending && "已补交待核仅保留原响应记录，不计入需要处理。"}

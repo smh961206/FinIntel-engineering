@@ -792,6 +792,7 @@ def verify(context, width, height, *, native_zoom=False):
             {
                 "currency": "CNY",
                 "amount": "0.053984",
+                "tokens": 165,
                 "estimated": False,
                 "pending": False,
                 "unknown": False,
@@ -828,7 +829,30 @@ def verify(context, width, height, *, native_zoom=False):
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"task-summary-{width}.png")
 
+    # 一次成功调用且账单一致，只展示一份费用。直接依赖同时是同场任务。
+    assert panel.locator("header").evaluate("""header => {
+        const result = header.querySelector('a[href^="/live/"]');
+        const more = header.querySelector('button[aria-haspopup="dialog"]');
+        return result.offsetHeight === more.offsetHeight;
+    }""")
+    trace["calls"] = [
+        {**trace["calls"][0], "amount": "0.053984", "model_id": "model-v3"}
+    ]
+    trace["versions"] = [{**trace["versions"][0], "model_id": "model-v3"}]
+    trace["relations"].append({**trace["relations"][0], "relation": "related"})
     trigger.click()
+    expect(drawer.get_by_text("¥0.053984", exact=True)).to_have_count(1)
+    expect(drawer.get_by_text("共 1 条调用记录")).to_have_count(0)
+    expect(
+        drawer.get_by_role(
+            "button", name="展开PT-025 · 第 1 次尝试的模型、版本与冻结模板"
+        )
+    ).to_have_attribute("aria-expanded", "false")
+    links = drawer.get_by_role("region", name="关联任务").get_by_role("link")
+    expect(links).to_have_count(1)
+    expect(links).to_contain_text("上游 · 同场生成")
+    if len(sys.argv) > 1:
+        drawer.screenshot(path=Path(sys.argv[1]) / f"single-call-{width}.png")
     execution = drawer.get_by_role("region", name="执行记录")
     attempt_toggle = execution.get_by_role("button", name="执行成功 · 查看执行记录")
     expect(attempt_toggle).to_have_attribute("aria-expanded", "false")

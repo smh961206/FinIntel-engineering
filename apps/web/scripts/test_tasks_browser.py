@@ -355,10 +355,35 @@ def verify(browser, width: int, height: int) -> None:
         check_columns(panel.locator(".column-heading").first)
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"flat-{width}.png")
+    # 带全范围统计的平铺视图，排序与视图切换同排，历史统计按需展开。
+    api["/api/v1/tasks"]["summary"] = {
+        "active": 3,
+        "waiting": 1,
+        "attention": 2,
+        "completed_today": 17,
+        "partial": 0,
+        "recovered": 5,
+        "reconciling": 1,
+        "billing_pending": 1,
+    }
     page.reload()
     expect(panel.get_by_role("button", name="平铺")).to_have_attribute(
         "aria-pressed", "true"
     )
+    expect(panel.get_by_role("button", name="全部统计")).to_have_attribute(
+        "aria-expanded", "false"
+    )
+    expect(panel.get_by_role("heading", name="任务列表")).to_have_count(0)
+    expect(panel.get_by_label("平铺排序")).to_have_value("created")
+    assert panel.evaluate("""p => {
+        const mid = label => {
+            const box = p.querySelector('[aria-label="' + label + '"]').getBoundingClientRect();
+            return box.top + box.height / 2;
+        };
+        return Math.abs(mid("任务视图") - mid("平铺排序")) < 2 && p.scrollWidth <= p.clientWidth + 1;
+    }""")
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"task-center-{width}.png")
     panel.get_by_role("button", name="按类型").click()
     expect(group).to_have_attribute("aria-expanded", "false")
     group.click()

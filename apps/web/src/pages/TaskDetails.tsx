@@ -292,7 +292,7 @@ function TaskSummary({
   const elapsed = latest && duration(latest);
   const bill = taskBill(task);
   return (
-    <section className="surface-panel min-w-0 space-y-3 px-4 py-3" aria-label="执行概况">
+    <section className="min-w-0 space-y-2 px-1" aria-label="执行概况">
       <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs leading-5 tabular-nums text-secondary">
         {[
           [task.attempt_no > 1 ? "最近一次耗时" : "执行耗时", elapsed],
@@ -856,7 +856,7 @@ function DetailSection({
       id={id}
       tabIndex={-1}
       aria-label={title}
-      className="min-w-0 scroll-mt-4 space-y-3 rounded-[8px] border border-border bg-surface p-4 focus-visible:outline-2 focus-visible:outline-accent"
+      className="min-w-0 scroll-mt-4 space-y-2 border-t border-border py-4 first:border-t-0 focus-visible:outline-2 focus-visible:outline-accent"
     >
       <PanelHeading as="h3" icon={Icon}>
         {title}
@@ -868,7 +868,7 @@ function DetailSection({
 
 function DetailGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="min-w-0 border-t border-border first:border-t-0">
+    <section aria-label={title} className="min-w-0">
       <h4 className="sr-only">{title}</h4>
       <div className="min-w-0">{children}</div>
     </section>
@@ -879,6 +879,7 @@ export function TaskMoreDetailsButton() {
   return (
     <DialogTrigger asChild>
       <Button
+        size="compact"
         title="查看执行过程、调用信息和关联任务"
         aria-description="查看执行过程、调用信息和关联任务"
       >
@@ -989,7 +990,10 @@ export function TaskPanels({
             {taskTitle(task.kind, task.stage)} ·{" "}
             {task.attempt_no ? `第 ${task.attempt_no} 次尝试` : "尚未开始"}
           </DialogDescription>
-          <nav aria-label="详情内定位" className="-ml-2 mt-1 -mr-7 flex flex-wrap">
+          <nav
+            aria-label="详情内定位"
+            className="mt-1 -mr-7 grid max-w-sm grid-cols-3 rounded-control bg-surface-muted p-0.5"
+          >
             {["执行过程", "调用信息", "关联任务"].map((title) => {
               const target = prefix + title;
               return (
@@ -997,7 +1001,7 @@ export function TaskPanels({
                   key={title}
                   size="compact"
                   variant="ghost"
-                  className="px-2 text-accent pointer-coarse:h-11"
+                  className="min-w-0 px-0 hover:bg-surface hover:text-accent pointer-coarse:h-11"
                   aria-label={"定位到" + title}
                   aria-controls={target}
                   onClick={() => focusTaskDetail(document.getElementById(target))}
@@ -1008,7 +1012,7 @@ export function TaskPanels({
             })}
           </nav>
         </DialogHeader>
-        <DialogBody className="space-y-4">
+        <DialogBody className="space-y-0 py-0">
           <DetailSection id={prefix + "执行过程"} icon={History} title="执行过程">
             <TaskIssueHistory task={task} error={safeErrorCode(latest?.error_code)} />
             <ExecutionHistory history={history} task={task} />

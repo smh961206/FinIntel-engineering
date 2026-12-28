@@ -259,3 +259,15 @@
 | 隔离 Chrome | 在 `apps/web` 以 `python -B scripts/test_<名称>_browser.py` 运行 `tasks`、`task_detail`、`prompts`、`processing`、`external_services`。合成响应，分别覆盖 6、6、5、5、4 档宽度，含窄屏、原生缩放、深色及连续返回，最终均退出 0 |
 
 首轮详情脚本退出 1。退出对照后两次独立取值跨过工作区重排，1024 像素复现时依次为 772、756，同一帧均为 756。[详情脚本](../../../apps/web/scripts/test_task_detail_browser.py)改为同帧取值，保留宽差小于 2 像素和结果在概况上方的断言，六档复测通过。核对任务列表及其他退出对照入口，未发现相同重排问题。只改测试和文档，无运行代码变更。回退本轮不影响业务数据。
+
+## 截图复核与界面精简
+
+2026-12-28，M1-08 / UI-037。以独立分支 `52d109cf` 为起点，按用户提供的六张截图复核。第六批已收起历史统计和单次正常执行记录。本次继续减少重复信息，沿用现有筛选、焦点和返回规则。
+
+- 列表取消第二层标题，选场与更多筛选移到页头。历史数字按需展开，分组收展或平铺排序跟随视图切换。首轮在 320 像素下第一条状态被分页栏遮住，合并控件行后恢复。保留桌面控件对齐及触屏操作区检查，修正窄屏搜索提示截断。
+- 主结果按钮与更多详情同高，执行概况取消外框。侧栏用分隔线保留三区，时间线同一事件尽量排一行。版本和模板按需展开。单笔已结算且无合并请求时省去一致的合计，未决、合并请求和差异保留明细及合计。
+- 同页多个关系按完整任务编号合并，优先展示明确关系，保留同场等附加关系。分组不改变服务端关系数和分页，不按短编号或标题去重。跨页仍可能看到同一任务。
+- `apps/web` 下运行 `python -B scripts/test_tasks_browser.py`、`python -B scripts/test_task_detail_browser.py`、`python -B scripts/test_processing_browser.py`，隔离 Chrome 合成响应分别通过 6、6、5 档宽度，最终退出 0。新增同排排序、按钮等高、单笔调用和重复关联断言。复核了键盘、原生缩放、深色及直播经费用回原任务、原直播。
+- `apps/web` 下 `pnpm exec vitest run --maxWorkers=1 src/pages/*[Tt]ask*.test.* src/pages/settings/BillingPage.test.tsx src/pages/live/{LiveWorkbench.resume,ProgressPanel,useTaskResultOrigin}.test.tsx src/test/{webCurrent,experience}.test.ts` 通过 20 个文件 327 项。变更文件 ESLint、Prettier、Ruff、`pnpm docs:check`、`pnpm api:check`、`pnpm build` 退出 0，保留打包分块大小提示。根目录 `python -B -m pytest -q -p no:cacheprovider backend/tests/test_web_current.py` 通过 4 项。
+
+本次只涉及 Web、测试和对应说明，无接口、账务、数据迁移和新依赖。回退本次 Web 即可。未部署，真实账号、真机和实际账单待按[上线清单](#待上线及真实验收清单)核验。

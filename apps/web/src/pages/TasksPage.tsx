@@ -1,6 +1,5 @@
 import { SearchInput } from "../components/ui/search-input";
 import { SegmentedControl } from "../components/ui/segmented-control";
-import { PanelTitle } from "../components/PanelHeader";
 import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { cursorPageItems, useCursorPagination } from "../lib/usePagination";
@@ -14,7 +13,6 @@ import {
   Files,
   FileText,
   List,
-  ListChecks,
   Plus,
   RadioTower,
   SquarePlay,
@@ -424,6 +422,27 @@ function TaskListPage() {
           fakeMode ? <Badge className="border-warning/35 text-warning">Fake 环境</Badge> : null
         }
       >
+        {!forbidden && !overview && (!liveSessionId || picked) && (
+          <TaskSessionPicker
+            selected={liveSessionId}
+            site={filters.platform}
+            onPick={pickSession}
+          />
+        )}
+        {!forbidden && (
+          <TaskFilterViews
+            current={{ state: viewState(state, unrecovered), kind, grouped }}
+            filters={filters}
+            overview={overview}
+            pinnedPrompt={!!usage}
+            sequence={
+              liveSessionId && liveOrigin.isSuccess && liveOrigin.data.id === liveSessionId
+                ? sequence
+                : undefined
+            }
+            onApply={applyView}
+          />
+        )}
         {fakeMode ? (
           <Button
             variant="secondary"
@@ -452,74 +471,36 @@ function TaskListPage() {
         />
       )}
 
-      <section
-        className="surface-panel relative overflow-clip @max-[34rem]:[&>div:has(>h2)]:px-2 @max-[34rem]:[&>div:has(>h2)]:py-1 @max-[34rem]:[&>div>h2]:sr-only"
-        aria-label="任务列表"
-      >
+      <section className="surface-panel relative overflow-clip" aria-label="任务列表">
         <RefreshLine active={tasksQuery.isRefetching} />
-        <PanelTitle
-          icon={ListChecks}
-          title="任务列表"
-          summary={
-            <div className="flex flex-wrap items-center gap-1 empty:hidden @max-[34rem]:w-full @max-[34rem]:justify-between">
-              {filtered &&
-                !unsupported &&
-                !forbidden &&
-                pagination.controls.total != null &&
-                query === serverQuery && (
-                  <span className="mr-1 text-xs tabular-nums text-secondary">
-                    {extraFilters || usage ? "筛选结果" : overview ? "进行中共" : "本场共"}{" "}
-                    {pagination.controls.total} 项
-                  </span>
-                )}
-              {!forbidden && groupIds.length > 0 && (
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  className="px-1.5"
-                  onClick={() => toggle(groupIds, collapsePage)}
-                >
-                  {collapsePage ? "收起本页" : "展开本页"}
-                </Button>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 px-2 [&:has(>section)]:pt-1 @sm:px-3">
+          {!forbidden && !unsupported && query === serverQuery && hasSummary(counts) && (
+            <TaskSummaryBar summary={counts} focus={focus} onChange={setFocus} />
+          )}
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 empty:hidden">
+            {filtered &&
+              !unsupported &&
+              !forbidden &&
+              pagination.controls.total != null &&
+              query === serverQuery && (
+                <span className="mr-1 text-xs tabular-nums text-secondary">
+                  {extraFilters || usage ? "筛选结果" : overview ? "进行中共" : "本场共"}{" "}
+                  {pagination.controls.total} 项
+                </span>
               )}
-              {!forbidden && !overview && (!liveSessionId || picked) && (
-                <TaskSessionPicker
-                  selected={liveSessionId}
-                  site={filters.platform}
-                  onPick={pickSession}
-                />
-              )}
-              {!forbidden && (
-                <TaskFilterViews
-                  current={{ state: viewState(state, unrecovered), kind, grouped }}
-                  filters={filters}
-                  overview={overview}
-                  pinnedPrompt={!!usage}
-                  sequence={
-                    liveSessionId && liveOrigin.isSuccess && liveOrigin.data.id === liveSessionId
-                      ? sequence
-                      : undefined
-                  }
-                  onApply={applyView}
-                />
-              )}
-              {matches.length > 0 && ordinaryFilters && (
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  className="px-1.5 text-accent"
-                  onClick={() => clearFilters("ordinary")}
-                >
-                  清除筛选
-                </Button>
-              )}
-            </div>
-          }
-        />
-        {!forbidden && !unsupported && query === serverQuery && hasSummary(counts) && (
-          <TaskSummaryBar summary={counts} focus={focus} onChange={setFocus} />
-        )}
-        <div ref={measureToolbar} className="list-toolbar @max-[34rem]:p-2">
+            {matches.length > 0 && ordinaryFilters && (
+              <Button
+                size="compact"
+                variant="ghost"
+                className="px-1.5 text-accent"
+                onClick={() => clearFilters("ordinary")}
+              >
+                清除筛选
+              </Button>
+            )}
+          </div>
+        </div>
+        <div ref={measureToolbar} className="list-toolbar py-2 @max-[34rem]:px-2">
           <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
             本页 {matches.length} 项
           </span>
@@ -628,23 +609,49 @@ function TaskListPage() {
               ))}
             </div>
           )}
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @max-[25rem]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] @[820px]:flex @[820px]:gap-3">
-            <SegmentedControl
-              label="任务视图"
-              className="col-start-2 row-start-2 @max-[70rem]:[&_svg]:hidden @max-[25rem]:col-span-full @max-[25rem]:row-start-3 @max-[25rem]:grid @max-[25rem]:w-full @max-[25rem]:grid-cols-3"
-              options={[
-                ["content", "按内容", Files],
-                [true, "按类型", Layers],
-                [false, "平铺", List],
-              ]}
-              value={grouped}
-              onChange={setGrouped}
-            />
-            <div className="col-span-full flex min-w-0 flex-wrap items-center gap-2 @max-[25rem]:contents @[820px]:ml-auto @[820px]:gap-3">
+          <div className="grid grid-cols-2 items-center gap-2 @[40rem]:grid-cols-[auto_1fr_1fr] @[58rem]:flex @[58rem]:gap-3">
+            <div className="col-span-full row-start-3 flex min-w-0 flex-wrap items-center justify-between gap-1 @[40rem]:col-span-1 @[40rem]:row-start-1">
+              <SegmentedControl
+                label="任务视图"
+                className="bg-transparent px-0 [&>button]:aria-pressed:bg-accent-soft [&>button]:aria-pressed:shadow-none @max-[70rem]:[&_svg]:hidden @max-[25rem]:[&>button]:px-1.5"
+                options={[
+                  ["content", "按内容", Files],
+                  [true, "按类型", Layers],
+                  [false, "平铺", List],
+                ]}
+                value={grouped}
+                onChange={setGrouped}
+              />
+              {!forbidden && groupIds.length > 0 && (
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  className="px-1.5"
+                  onClick={() => toggle(groupIds, collapsePage)}
+                >
+                  {collapsePage ? "收起本页" : "展开本页"}
+                </Button>
+              )}
+              {!grouped && !forbidden && (
+                <Select
+                  aria-label="平铺排序"
+                  className="h-8 w-24 truncate border-transparent bg-transparent pl-1.5 text-xs text-secondary hover:border-border pointer-coarse:h-11"
+                  value={sort}
+                  onChange={(event) => setSort(readTaskSort(event.target.value))}
+                >
+                  {Object.entries(taskSortLabels).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </div>
+            <div className="contents">
               {!overview && (
                 <SegmentedControl
                   label="状态筛选"
-                  className="col-span-full @max-[26rem]:grid @max-[26rem]:w-full @max-[26rem]:grid-cols-5 @max-[26rem]:[&>button]:px-0 @max-[16rem]:grid-cols-3"
+                  className="col-span-full @[40rem]:col-span-2 @[40rem]:ml-auto @max-[26rem]:grid @max-[26rem]:w-full @max-[26rem]:grid-cols-5 @max-[26rem]:[&>button]:px-0 @max-[16rem]:grid-cols-3"
                   value={state === "PARTIAL_SUCCESS" ? state : stateGroup}
                   onChange={setStateFilter}
                   options={taskStateFilters.map((item) => [item.id, item.label] as const)}
@@ -672,7 +679,7 @@ function TaskListPage() {
                   onRemove={() => setStateFilter("active")}
                 />
               )}
-              <div className="w-full min-w-0 @max-[25rem]:col-start-1 @max-[25rem]:row-start-2 @[820px]:w-36 @[70rem]:w-44">
+              <div className="min-w-0 @[58rem]:w-36 @[70rem]:w-44">
                 <Select
                   aria-label="任务类型筛选"
                   className="w-full truncate pointer-coarse:h-11"
@@ -683,7 +690,7 @@ function TaskListPage() {
                 </Select>
               </div>
             </div>
-            <div className="relative col-start-1 row-start-2 min-w-0 @max-[25rem]:col-start-2 @[820px]:w-48 @[70rem]:w-72">
+            <div className="relative min-w-0 @[40rem]:col-span-2 @[58rem]:w-48 @[70rem]:w-72 @max-[22rem]:[&_input:placeholder-shown]:pr-2">
               <SearchInput
                 key={scope}
                 label="搜索任务"
@@ -696,35 +703,17 @@ function TaskListPage() {
             </div>
           </div>
         </div>
-        {!grouped && !forbidden && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 py-2 text-xs text-secondary">
-            <label className="inline-flex min-w-0 items-center gap-2">
-              <span className="shrink-0">平铺排序</span>
-              <Select
-                className="min-w-0 max-w-full"
-                value={sort}
-                onChange={(event) => setSort(readTaskSort(event.target.value))}
-              >
-                {Object.entries(taskSortLabels).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            {sort !== "created" && !unsupported && (
-              <span className="min-w-0 flex-1 basis-52 leading-5">
-                {sort === "cost"
-                  ? "仅比较可核算的人民币费用，待结算、待对账和不可比项置后。"
-                  : sort === "duration"
-                    ? "只比较最近一次执行，未结束或耗时未知的任务置后。"
-                    : sort === "state"
-                      ? "按状态分组排列，失败在前，包含已恢复的历史失败。"
-                      : null}
-                任务更新可能改变页内顺序或所在页。
-              </span>
-            )}
-          </div>
+        {!grouped && !forbidden && sort !== "created" && !unsupported && (
+          <p className="border-t border-border px-4 py-1.5 text-xs leading-5 text-secondary">
+            {sort === "cost"
+              ? "仅比较可核算的人民币费用，待结算、待对账和不可比项置后。"
+              : sort === "duration"
+                ? "只比较最近一次执行，未结束或耗时未知的任务置后。"
+                : sort === "state"
+                  ? "按状态分组排列，失败在前，包含已恢复的历史失败。"
+                  : null}
+            任务更新可能改变页内顺序或所在页。
+          </p>
         )}
         {!unsupported && restoreHint && (
           <p role="status" className="px-4 py-2 text-xs text-secondary">
@@ -949,7 +938,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                 </Button>
               )}
               {!review && liveTarget && session && (
-                <Button asChild size="compact" variant="secondary">
+                <Button asChild size="compact" variant="primary">
                   <Link to={`/live/${session}`} state={liveTarget.state}>
                     {task.kind === "live.summary" ? (
                       <FileText aria-hidden />

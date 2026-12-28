@@ -7,11 +7,11 @@ import { readSessionFilter, liveMetrics, type LiveMetric } from "./live/sessionT
 
 export type TaskSort = ApiSchemas["TaskSort"];
 export const taskSortLabels = {
-  created: "创建时间从新到旧",
-  updated: "更新时间从新到旧",
-  state: "按状态排列",
-  duration: "最近执行耗时从长到短",
-  cost: "人民币费用从高到低",
+  created: "最新创建",
+  updated: "最近更新",
+  state: "失败优先",
+  duration: "耗时最长",
+  cost: "费用最高",
 } satisfies Record<TaskSort, string>;
 
 export function readTaskSort(value: string): TaskSort {
