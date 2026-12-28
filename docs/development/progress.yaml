@@ -1319,7 +1319,7 @@ tasks:
     history: docs/history/progress/M1-04.yaml
     requirement_documents: [docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md, docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-299.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-308.md, docs/adr/ADR-319.md]
     remaining: ADR-320 已发布并核对三场历史数据。自然实播待验同场任务统计、连续位置、覆盖、异常定位及三类产出。11:08 场已用候选版本只读核对时间轴摘录提示，待实际页面复验。时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
-    reading_states: 7444f105 已独立部署本机 Web 11de33949d7a。三页签单句进展和文字操作通过隔离 Chrome 已部署资源回归，录制器未切换。待真实场次和移动真机复验。
+    reading_states: 7444f105 已独立部署本机 Web 11de33949d7a。三页签单句进展和文字操作通过隔离 Chrome 已部署资源回归，录制器未切换。后续三页签修订已用 4 场真实回放复核候选，移动真机及自然实播待验。
     evidence:
       - docs/development/M1-04/reading-states.md
       - docs/development/R2.md
@@ -1630,6 +1630,7 @@ tasks:
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
     remaining: ADR-326 P0-05 登录后隔离模拟快照 503、403 及真实恢复通过。后续核对导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
+    reading_review: UI-042，三页签重复信息与窄屏遮挡修订已用真实回放复核候选。待发布后复查和移动真机验证。见 docs/development/M1-04/reading-states.md。
     offline_status_20261228: UI-042，1bbcf89b 已独立发布 Web。实际关场页头已结束，诊断按同场索引展示已下播及回放可用性。新自然下播、移动真机待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     replay_recovery_20261228: UI-042 已区分下播、封存异常和录像恢复。桌面 Chrome 实场抽测及 390 像素合成通过。见 docs/development/M1-02/ldx-replay-20261228.md。
     playback_long_verified: 2026-12-28 18:50 UI-042，已封存 160 段长场分段实测，d79d1844 修复片头未校时原稿提前显示和加速回看进度滞后，仅更新 Web。700/700 通过。线上同段 2、3 倍速复查未再提前显示，3 倍速仍有掉帧。录制器不变，未连续验完整场，见 docs/development/R2.md。

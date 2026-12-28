@@ -389,7 +389,21 @@ def test_unknown_collector_capability_preserves_alerts_and_explicit_auth_failure
 
 
 @pytest.mark.parametrize("platform", ["douyin", "bilibili"])
-@pytest.mark.parametrize("outcome", ["LIVE", "OFFLINE", "UNKNOWN", "RESUME"])
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        "LIVE",
+        "OFFLINE",
+        "UNKNOWN",
+        "RESUME",
+        "STALE",
+        "ROOM",
+        "STOPPING",
+        "STREAM_ENDED",
+        "FINALIZE",
+        "PUBLISH",
+    ],
+)
 def test_new_stall_waits_for_fresh_poll_or_bounded_timeout(platform: str, outcome: str) -> None:
     a = watch(platform, age=13)
     c = a.cursor
@@ -426,7 +440,35 @@ def test_new_stall_waits_for_fresh_poll_or_bounded_timeout(platform: str, outcom
     assert check(10) == []
     c.last_success_at = NOW + 15 * SECOND
     assert check(15) == []  # 停滞之前发起的慢请求
-    if outcome == "RESUME":
+    if outcome in {"STALE", "ROOM", "STOPPING", "STREAM_ENDED", "FINALIZE", "PUBLISH"}:
+        if outcome == "ROOM":
+            live.external_session_key = "room"
+            c.cursor_data.update(
+                probe_started_at=(NOW + SECOND).isoformat(), provider_room_id="other"
+            )
+        if outcome == "STOPPING":
+            run.state = "STOPPING"
+        if outcome in {"STREAM_ENDED", "FINALIZE", "PUBLISH"}:
+            run.ended_at = NOW + 16 * SECOND
+            run.state = "STOPPED" if outcome == "STREAM_ENDED" else "INTERRUPTED"
+            if outcome == "STREAM_ENDED":
+                run.process_info["stop_reason"] = outcome
+            else:
+                run.process_info["stop_error_stage"] = outcome
+            c.cursor_data["probe_started_at"] = (NOW + SECOND).isoformat()
+        assert check(31, outcome in {"STALE", "ROOM"}) == []
+        assert check(70, outcome in {"STALE", "ROOM"}) == []
+        if outcome == "STOPPING":
+            live.state = "SUSPECT_END"
+            assert check(80, False) == []
+        else:
+            c.last_success_at = NOW + 76 * SECOND
+            c.cursor_data.update(
+                probe_started_at=(NOW + 73 * SECOND).isoformat(),
+                provider_room_id=live.external_session_key,
+            )
+            assert check(77) == ["RECORDING_STALLED"]
+    elif outcome == "RESUME":
         run.process_info["input_last_media_at"] = (NOW + 16 * SECOND).isoformat()
         assert check(17, False) == check(45, False) == []
         assert not memory.get("stalled_since")
@@ -446,3 +488,41 @@ def test_new_stall_waits_for_fresh_poll_or_bounded_timeout(platform: str, outcom
         assert check(16) == ["RECORDING_STALLED"]
         live.state = "SUSPECT_END"
         assert check(22, False) == ["RECORDING_STALLED"]
+
+
+@pytest.mark.parametrize("platform", ["douyin", "bilibili"])
+@pytest.mark.parametrize("reason", ["OFFLINE", "STREAM_ENDED", "FINALIZE", "PUBLISH"])
+def test_closing_waits_for_new_probe_before_missing_alarm(platform: str, reason: str) -> None:
+    a = watch(platform)
+    live = LiveSession(
+        id=uuid4(),
+        account_id=a.account,
+        state="ACTIVE",
+        platform_state="LIVE",
+        external_session_key="room",
+    )
+    c = a.cursor
+    assert c
+    c.state = "LIVE"
+    c.cursor_data = {
+        "session_id": str(live.id),
+        "provider_room_id": "room",
+        "probe_started_at": (NOW - SECOND).isoformat(),
+    }
+    run = RecordingRun(
+        id=uuid4(),
+        state="INTERRUPTED",
+        ended_at=NOW,
+        process_info={"stop_error_stage": reason}
+        if reason in {"FINALIZE", "PUBLISH"}
+        else {"stop_reason": reason},
+    )
+    memory: dict[str, object] = {}
+    for age in (1, 62):
+        c.last_success_at = NOW + age * SECOND
+        assert not recording_signals(a, live, run, None, False, memory, c.last_success_at)
+    for age in (63, 123):
+        c.last_success_at = NOW + age * SECOND
+        c.cursor_data["probe_started_at"] = (c.last_success_at - SECOND).isoformat()
+        signals = recording_signals(a, live, run, None, False, memory, c.last_success_at)
+        assert [item.reason for item in signals] == (["RECORDING_MISSING"] if age == 123 else [])

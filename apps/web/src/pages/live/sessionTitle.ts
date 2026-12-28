@@ -14,9 +14,9 @@ export function liveTabTitle(session: ApiSchemas["LiveSession"]) {
   const time = formatBeijingTime(session.started_at ?? session.detected_at).slice(0, -3);
   const creator = session.platform_nickname || session.creator_name || "直播";
   const platformName = platform[session.platform];
-  const text = `直播详情 · ${session.title || `${platformName} ${time.slice(5)}`}`;
+  const text = `${session.platform_nickname || session.creator_name || platformName} ${time.slice(5)}`;
   const label = [
-    text,
+    `直播详情 · ${session.title || `${platformName} ${time.slice(5)}`}`,
     creator,
     session.title ? platformName : undefined,
     time,

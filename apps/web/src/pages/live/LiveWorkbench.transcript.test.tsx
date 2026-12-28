@@ -339,7 +339,8 @@ it("连续小段接排为大段，单击正文高亮并定位录像，搜索保�
       }}
     />,
   );
-  expect(screen.getAllByText("说话人")).toHaveLength(1);
+  expect(document.querySelectorAll("[data-transcript-paragraph]")).toHaveLength(1);
+  expect(screen.queryByText("说话人")).toBeNull();
   const articles = screen.getAllByRole("article");
   expect(articles).toHaveLength(2);
   if (!articles[1]) throw new Error("连续分片未保留");
@@ -359,7 +360,7 @@ it("连续小段接排为大段，单击正文高亮并定位录像，搜索保�
   await user.click(screen.getByRole("button", { name: "复制整场逐字稿" }));
   expect(await navigator.clipboard.readText()).toBe("目标 A+B\n\n回顾");
   await user.type(screen.getByRole("searchbox"), "回顾");
-  expect(screen.getAllByText("说话人")).toHaveLength(1);
+  expect(document.querySelectorAll("[data-transcript-paragraph]")).toHaveLength(1);
   expect(screen.getAllByRole("article")).toHaveLength(2);
   expect(articles[1]).toHaveAttribute("data-segment-id", second.id);
   expect(articles[1]).toHaveAttribute("aria-current", "time");
@@ -381,7 +382,7 @@ it("空白小段和全空大段不可见，仍可选择无录像的非空小段"
     <LiveWorkbench session={session} segments={[first, empty, last]} timeline={null} />,
   );
   expect(screen.getAllByRole("article")).toHaveLength(2);
-  expect(screen.getAllByText("说话人")).toHaveLength(2);
+  expect(document.querySelectorAll("[data-transcript-paragraph]")).toHaveLength(2);
   await user.click(screen.getByRole("button", { name: last.text }));
   expect(screen.getByText(last.text).closest("article")).toHaveAttribute("aria-current", "true");
   expect(screen.getByText(last.text).closest("[data-transcript-paragraph]")).toHaveAttribute(
@@ -469,7 +470,7 @@ it("跨 ASR 完整句子和同片多句均使用真实分片起点，点击后�
       }}
     />,
   );
-  expect(screen.getAllByText("说话人")).toHaveLength(2);
+  expect(document.querySelectorAll("[data-transcript-paragraph]")).toHaveLength(2);
   const transcript = within(screen.getByLabelText("逐字稿分片"));
   expect(transcript.queryByText(/原文边界|模型分段|本段排版来源/)).toBeNull();
   expect(
@@ -579,7 +580,7 @@ it("不跨分P、跳号、停顿、时间重叠或缺口折叠段头，长段落
     />
   );
   const { rerender } = render(view(next));
-  expect(screen.getAllByText("说话人")).toHaveLength(1);
+  expect(document.querySelectorAll("[data-transcript-paragraph]")).toHaveLength(1);
   for (const patch of [
     { part_no: 2 },
     { sequence_no: 3 },
@@ -589,10 +590,10 @@ it("不跨分P、跳号、停顿、时间重叠或缺口折叠段头，长段落
     { text: "长".repeat(241) },
   ]) {
     rerender(view({ ...next, ...patch }));
-    expect(screen.getAllByText("说话人")).toHaveLength(2);
+    expect(document.querySelectorAll("[data-transcript-paragraph]")).toHaveLength(2);
   }
   rerender(view(next, [{ start_ms: 31250, end_ms: 31350, reason: "ASR_MISSING" }]));
-  expect(screen.getAllByText("说话人")).toHaveLength(2);
+  expect(document.querySelectorAll("[data-transcript-paragraph]")).toHaveLength(2);
   expect(within(screen.getByLabelText("逐字稿分片")).getByText("转写缺失")).toBeVisible();
 });
 

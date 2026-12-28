@@ -353,6 +353,12 @@ def _received_after(run: RecordingRun, cutoff: datetime | None, now: datetime) -
     )
 
 
+def _closing_recording(info: dict[str, Any]) -> bool:
+    return info.get("stop_reason") in {"OFFLINE", "STREAM_ENDED"} or info.get(
+        "stop_error_stage"
+    ) in {"FINALIZE", "PUBLISH"}
+
+
 def recording_signals(
     w: Watch,
     live: LiveSession,
@@ -436,7 +442,10 @@ def recording_signals(
         ):
             if memory.get("stall_pending"):
                 cursor = w.cursor
-                same = w.info.get("session_id") == session
+                same = w.info.get("session_id") == session and (
+                    not live.external_session_key
+                    or w.info.get("provider_room_id") == live.external_session_key
+                )
                 fresh = same and w.fresh(now)
                 if (
                     live.state in {"SUSPECT_END", "FINALIZING"}
@@ -458,7 +467,28 @@ def recording_signals(
                         )
                     )
                 )
-                if not confirmed_live and now - interrupted < STALL_CONFIRMATION and not lease_lost:
+                # 收尾期间旧 LIVE、迟到的探测或跨房间结果不能变成停滞告警。
+                # 确认同场重新开播须以停录后发起的探测为准。失租单独告警。
+                closing = bool(
+                    run and (run.state in {"STOPPING", "FINALIZING"} or _closing_recording(info))
+                )
+                if closing:
+                    if not (
+                        confirmed_live
+                        and cursor
+                        and run
+                        and run.ended_at
+                        and probe_started_after(cursor, run.ended_at)
+                    ):
+                        return result
+                elif not confirmed_live and (
+                    now - interrupted < STALL_CONFIRMATION
+                    or (
+                        cursor
+                        and cursor.state == "LIVE"
+                        and (not same or not probe_started_after(cursor, interrupted))
+                    )
+                ):
                     return result
                 memory.pop("stall_pending", None)
             result.append(
@@ -498,7 +528,7 @@ def recording_signals(
     if (
         run
         and run.ended_at
-        and info.get("stop_reason") == "STREAM_ENDED"
+        and _closing_recording(info)
         and (not cursor or not probe_started_after(cursor, run.ended_at))
     ):
         return result

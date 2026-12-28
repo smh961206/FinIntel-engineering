@@ -568,7 +568,7 @@ it("筛选已加载的直播记录，进入直播详情再返回时保留筛选�
   expect(await screen.findByRole("button", { name: "复制场次编号" })).toBeVisible();
   const tab = screen.getByRole("tab", { name: /抖音.*e42c62bb/ });
   expect(tab).toHaveAttribute("aria-selected", "true");
-  expect(tab).toHaveTextContent("直播详情 · 抖音 12/17 08:00");
+  expect(tab).toHaveTextContent("抖音 12/17 08:00");
   expect(await screen.findByText("本场未录制")).toBeVisible();
   expect(screen.queryByRole("link", { name: "返回直播中心" })).toBeNull();
   await user.click(screen.getByRole("tab", { name: "直播中心" }));
@@ -1037,7 +1037,7 @@ it("直播记录与详情显示平台标题及本场原账号，历史缺失标�
   const heading = within(main).getByRole("heading", { name: "今日市场观察" });
   expect(
     screen.getByRole("tab", { name: /今日市场观察.*海风财经.*B站.*abdcbabc/ }),
-  ).toHaveTextContent("直播详情 · 今日市场观察");
+  ).toHaveTextContent("海风财经 12/17 08:00");
   expect(heading).not.toHaveTextContent("直播详情");
   expect(heading.querySelector("time")).toBeNull();
   const header = heading.closest("header");
@@ -1506,7 +1506,8 @@ it("整场搜索查到游标末尾，遇到已有命中仍查后页", async () =
   const search = await screen.findByRole("searchbox", { name: "搜索整场逐字稿" });
   expect(screen.getByRole("button", { name: "复制已加载逐字稿" })).toBeVisible();
   await user.type(search, "关键词");
-  expect(screen.getByText("1 / 1")).toBeVisible();
+  expect(screen.getByText("已找到 1 处")).toBeVisible();
+  expect(screen.queryByText("1 / 1")).toBeNull();
   expect(await screen.findByText("1 / 2", {}, { timeout: 3000 })).toBeVisible();
   expect(cursors).toEqual([null, "1", "2", "3", "4", "5", "6"]);
   await user.keyboard("{Enter}");

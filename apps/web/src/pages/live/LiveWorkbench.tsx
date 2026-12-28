@@ -1145,7 +1145,7 @@ export function LiveWorkbench({
               }
               aria-label="逐字稿"
             >
-              <div className="space-y-2 px-4 pt-1 pb-1.5 empty:hidden">
+              <div className="shrink-0 bg-surface px-4 pt-1 pb-1.5 empty:hidden">
                 {incomplete && !loading?.transcript && (
                   <p role="status" className="px-1 text-xs text-muted">
                     {corrected.length ? "仅显示已校对的内容。" : "暂无校对稿。"}
@@ -1161,12 +1161,12 @@ export function LiveWorkbench({
                     moveResult={moveResult}
                     current={result ? resultIndex + 1 : 0}
                     count={results.length}
+                    partial={searchIncomplete}
                     composing={composing}
                     setComposing={setComposing}
                   >
                     {sentences.length > 0 && (
                       <TranscriptCopy
-                        className="-mr-1"
                         label={
                           incomplete
                             ? "已加载的校对稿"
@@ -1192,11 +1192,6 @@ export function LiveWorkbench({
                 {sliceStatus === "paused" && hasMore && !transcriptPending && (
                   <p role="status" className="px-1 text-xs text-muted">
                     已暂停自动加载。手动加载更多逐字稿可继续定位。
-                  </p>
-                )}
-                {keyword && !composing && !result && !searchIncomplete && (
-                  <p role="status" className="px-1 text-xs text-muted">
-                    没有找到匹配的内容
                   </p>
                 )}
               </div>
@@ -1225,7 +1220,7 @@ export function LiveWorkbench({
                   </Button>
                 </div>
               )}
-              <div className="relative flex min-h-0 flex-1 flex-col">
+              <div className="relative flex min-h-24 flex-1 flex-col">
                 <TranscriptPanel
                   panel={transcript}
                   onAutoScroll={recordAutoScroll}
@@ -1298,7 +1293,7 @@ export function LiveWorkbench({
                 <div className="border-t border-border p-3">{failures.transcript}</div>
               )}
               {!searchMore && hasMore && pagination && !pagination.failed && (
-                <div className="border-t border-border p-2">
+                <div className="shrink-0 border-t border-border bg-surface p-2">
                   <Button
                     className="w-full"
                     variant="ghost"
@@ -1355,7 +1350,7 @@ export function LiveWorkbench({
                 }
               >
                 <ManualCopy text={manualTimeline} close={() => setManualTimeline(null)} />
-                <div className="relative flex min-h-0 flex-1 flex-col">
+                <div className="relative flex min-h-24 flex-1 flex-col">
                   <div
                     ref={chronology}
                     onWheel={() => setTimelineHold(true)}
@@ -1371,7 +1366,7 @@ export function LiveWorkbench({
                     }}
                     onScroll={reviewScroll}
                     tabIndex={0}
-                    className="app-scrollbar min-h-36 flex-1 overflow-y-auto overscroll-contain px-2.5 pt-1 pb-3 empty:hidden focus-visible:-outline-offset-2 @[48rem]:min-h-0"
+                    className="app-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pt-1 pb-3 empty:hidden focus-visible:-outline-offset-2"
                   >
                     {loading?.timeline ? (
                       <TextSkeleton label="正在读取时间轴" />

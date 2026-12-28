@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from browser_preflight import require_local_browser
 from config_status import CONFIG_STATUS_API
 from playwright.sync_api import Browser, Route, expect, sync_playwright
+from test_live_lookup import line
 
 WEB = Path(__file__).resolve().parents[1]
 ORIGIN = "https://summary-brief.invalid"
@@ -308,6 +309,13 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
                 route.fulfill(status=204)
         elif path == "/api/v1/stream":
             route.fulfill(status=204)
+        elif path == content_path + "/transcript" and "cursor=25" in parsed.query:
+            route.fulfill(
+                json={
+                    "items": [line(25) | {"start_ms": 375000, "end_ms": 390000}],
+                    "next_cursor": None,
+                }
+            )
         elif path in api:
             route.fulfill(json=api[path])
         else:
@@ -490,6 +498,54 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         expect(page.get_by_text("下播分章汇编")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     expect(page.get_by_role("article", name="下播速报")).to_have_count(0)
+    if width == 390:
+        # 在真实滚动容器内检查命中元素。仅检查可见性会遗漏被吸顶栏覆盖的搜索框。
+        transcript = content_path + "/transcript"
+        empty = api[transcript]
+        api[transcript] = {
+            "items": [
+                line(i) | {"start_ms": i * 15000, "end_ms": (i + 1) * 15000}
+                for i in range(25)
+            ],
+            "next_cursor": "25",
+        }
+        page.reload()
+        for w, h in [(320, 640), (820, 920)]:
+            page.set_viewport_size({"width": w, "height": h})
+            for name in ("逐字稿", "总结", "时间轴"):
+                tabs.get_by_role("button", name=name, exact=True).click()
+                search = page.get_by_role("searchbox", name="搜索整场" + name)
+                expect(search).to_be_visible()
+                page.evaluate("""() => {
+                  const ws = document.querySelector('[data-workspace-scroll]');
+                  ws.scrollTop = ws.scrollHeight;
+                }""")
+                hit = """el => {
+                  const r = el.getBoundingClientRect();
+                  return el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2));
+                }"""
+                page.wait_for_function(hit, arg=search.element_handle())
+                if name == "逐字稿":
+                    more = page.get_by_role("button", name="加载更多逐字稿")
+                    expect(more).to_be_visible()
+                    assert more.evaluate(hit)
+                    assert more.evaluate("""el =>
+                      document.querySelector('[aria-label="逐字稿分片"]').getBoundingClientRect().bottom
+                      <= el.getBoundingClientRect().top""")
+                    expect(page.get_by_text("说话人", exact=True)).to_have_count(0)
+                else:
+                    search.fill("无此检索结果")
+                    expect(page.get_by_text("没有找到匹配的内容")).to_be_visible()
+                    expect(page.get_by_role("button", name="下一处匹配")).to_have_count(
+                        0
+                    )
+                    expect(page.get_by_text("0 / 0", exact=True)).to_have_count(0)
+                    search.press("Escape")
+        tabs.get_by_role("button", name="逐字稿", exact=True).click()
+        page.get_by_role("button", name="加载更多逐字稿").click()
+        expect(page.get_by_text("离线分片 25", exact=False)).to_have_count(1)
+        api[transcript] = empty
+        page.set_viewport_size({"width": width, "height": height})
     # 复用同场夹具，确认另外两个空页签只有一个进度提示，任务链接按实际阶段筛选。
     api[content_path + "/timeline"] = {**timeline, "entries": []}
     session["stage_health"] = [

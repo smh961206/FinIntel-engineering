@@ -84,7 +84,7 @@ export function DetailPageHeader({
           </div>
         )}
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-col gap-1 @lg:flex-row @lg:items-center @lg:gap-2">
+          <div className="flex flex-col gap-1 @lg:flex-row @lg:flex-wrap @lg:items-center @lg:gap-2">
             <DetailTitle edit={edit}>{title}</DetailTitle>
             {status && (
               <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1">

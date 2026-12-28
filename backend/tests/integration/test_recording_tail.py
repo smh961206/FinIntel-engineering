@@ -503,9 +503,12 @@ async def _published_first_segment(root: Path, expired: bool) -> None:
         await database.dispose()
 
 
-@pytest.mark.parametrize(("expired", "closed"), [(False, False), (True, False), (False, True)])
+@pytest.mark.parametrize(
+    ("expired", "closed", "damaged"),
+    [(False, False, False), (True, False, False), (False, True, False), (False, True, True)],
+)
 def test_deferred_spool_recovers_independently_closed_video(
-    tmp_path: Path, expired: bool, closed: bool
+    tmp_path: Path, expired: bool, closed: bool, damaged: bool
 ) -> None:
     """覆盖未公布 TS 和关场时仅有 7 片录像前缀两种情形，均保留原失败事实。"""
     import subprocess
@@ -630,6 +633,12 @@ def test_deferred_spool_recovers_independently_closed_video(
                 from finintel.recording.cleanup_preview import cleanup_preview
                 from finintel.recording.flv_retry import retry_closed_flv
 
+                if damaged:
+                    assert expected
+                    # 模拟最后一片在写入时损坏，前七片均已按滚动摘要封存。
+                    path = folder / expected[0][-1].name
+                    path.write_bytes(b"truncated")
+                    originals[path] = path.read_bytes()
                 attempted: set[UUID] = set()
                 with patch("finintel.recording.flv_retry.recording_protected", return_value=True):
                     await retry_closed_flv(database, tmp_path, attempted)
@@ -641,6 +650,21 @@ def test_deferred_spool_recovers_independently_closed_video(
 
                 async with database.session() as db:
                     busy = await recording_protected(db)
+                if not busy:
+                    # 开始核验后另一账号开播，必须在读取下一个批次前让行，且不消耗重试。
+                    with (
+                        patch(
+                            "finintel.recording.flv_retry.recording_protected",
+                            side_effect=[False, True],
+                        ),
+                        patch(
+                            "finintel.recording.reconcile.verify_closed_videos",
+                            side_effect=AssertionError,
+                        ),
+                    ):
+                        await retry_closed_flv(database, tmp_path, attempted)
+                    assert not attempted
+                    assert not (await playback_index(database, session)).items
                 with patch(
                     "finintel.recording.reconcile.recover_input", side_effect=AssertionError
                 ):
@@ -648,6 +672,10 @@ def test_deferred_spool_recovers_independently_closed_video(
                     if busy:
                         assert not attempted
                         assert not (await playback_index(database, session)).items
+                        if damaged:
+                            # 共享测试库正忙，只验证让行。空闲分支在独立库执行。
+                            assert all(p.read_bytes() == raw for p, raw in originals.items())
+                            return
                         await recover_real_prefix(
                             database,
                             tmp_path,
@@ -660,7 +688,7 @@ def test_deferred_spool_recovers_independently_closed_video(
                 async with database.session() as db:
                     row = (await db.execute(detail_query(session))).mappings().one()
                     view = _session_view(row)
-                    assert view.recording_state == "RECOVERED"
+                    assert view.recording_state == ("INTERRUPTED" if damaged else "RECOVERED")
                     assert view.recording_validation_state == "PARTIAL"
                 preview = await cleanup_preview(database, tmp_path, session)
                 assert preview.blocks
@@ -676,6 +704,48 @@ def test_deferred_spool_recovers_independently_closed_video(
                     expected_closed_videos=expected,
                 )
             index = await playback_index(database, session)
+            if damaged:
+                assert expected
+                assert len(index.items) == 7
+                assert [i.end_ms for i in index.items] == [v.end_ms for v in expected[0][:-1]]
+                await retry_closed_flv(database, tmp_path, set())
+                assert (await playback_index(database, session)).items == index.items
+                async with database.session() as db:
+                    run = await db.get(RecordingRun, ticket.run_id)
+                    assert run
+                    assert verify_tail(tmp_path, run).videos == expected[0][:-1]
+                    assert run.process_info["tail_unverified"]
+                    assert "independent_video_recovery" not in run.process_info
+                    proof = run.process_info["verified_prefix_recovery"]
+                    assert proof["count"] == 7
+                    assert proof["end_ms"] == index.items[-1].end_ms
+                    updates = (
+                        await db.scalars(
+                            select(DomainEvent).where(
+                                DomainEvent.object_id == session,
+                                DomainEvent.topic == EventTopic.LIVE_RECORDING_UPDATED.value,
+                                DomainEvent.payload["session_state"].astext == "CLOSED",
+                            )
+                        )
+                    ).all()
+                    assert len(updates) == 1
+                    assert updates[0].payload["recorded_ms"] == index.items[-1].end_ms
+                    assert proof["after_end"]["event_id"] == updates[0].event_id
+                    logs = (
+                        await db.scalars(
+                            select(AuditLog).where(
+                                AuditLog.object_id == session,
+                                AuditLog.operation == "recording.verified_prefix_recovery",
+                            )
+                        )
+                    ).all()
+                    assert len(logs) == 1
+                    assert logs[0].changes == {
+                        "run": str(ticket.run_id),
+                        **proof,
+                    }
+                assert all(p.read_bytes() == raw for p, raw in originals.items())
+                return
             end = 32064 if closed else 12064
             assert len(index.items) == (8 if closed else 1)
             assert all(item.kind == "VIDEO" for item in index.items)
