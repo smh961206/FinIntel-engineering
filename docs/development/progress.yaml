@@ -1330,6 +1330,7 @@ tasks:
     remaining: 已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
     evidence: [docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
+    topic_recovery_20261228: 38817543 合入，恢复投影与进度入口已在本机独立发布。抖音本场时间轴恢复 1 次、总结恢复 2 次，均无待处理或对账项。真实双平台登录验收仍待补。
     status: in_progress
     summary_numbers_20261228: PT-010 分章与专题数字依据提前核对，超长引用给出拆分提示。416 项离线通过，本场已保存结果仅只读复核，未部署或重发，修复效果与成本待验。见 docs/development/M1-07-gap-20261228.md。
     short_gap_20261228: 348058c2 已部署本机 API 和三台 Worker。747c087f 自动建单并发布，读取 READY，665 个引用。分章后两页为本地摘录，详述改用本地汇编，4 节保留数字核对提示。未通过全模型质量及跨平台验收。
