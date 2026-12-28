@@ -143,7 +143,8 @@ PYTHONPATH=backend/src:backend/tests:scripts backend/.venv/bin/python -B -m pyte
 按 [ADR-320 实测记录](M1-04/ai-progress.md#长场次一秒目标复测)分别检查正确性和耗时。每次运行前执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py`，门禁未通过时暂缓。以下两项各用新建的临时 PG17，禁止对业务库并发压测。
 
 1. `bash scripts/test_m1_pipeline.sh --ai-progress` 核对同一快照、引用、任务交付、失败恢复与覆盖。
-2. `bash scripts/test_m1_pipeline.sh --progress-perf` 固定 3,201 个任务和 1,600 条引用，五次串行中位耗时须低于 1 秒。六个并发请求全部核对产出，详情连接峰值不超过 2，结束后全部归还。保留每次耗时和机器负载，单独报告首查。Web 回归覆盖已关场正式总结首读、版本变化、打开与重开进度的请求次数。
+2. `bash scripts/test_m1_pipeline.sh --progress-perf` 分别生成 3,201、5,001、10,001 个任务和 1,600、2,500、5,000 条引用。每档五次串行中位与六请求同时到达的最大耗时均须低于一秒，核对每份产出。同批同场六次使用一次读取，连接峰值 1，结束后全部归还。另验任务隐藏与恢复、当前报告指针切走、失败任务、连接设置复原与响应隔离。保留首查及机器负载，禁止用合成结果推算实场耗时。
+3. 在正式登录的隔离浏览器对同一场各进入五次。分开记录页面打开、点击至五阶段显示、重开请求次数与显式进度 HTTP 耗时。只降低测试标签的 CPU 速度。实场串行，禁用媒体读取，检查保护、版本和响应摘要。补做直播中、短场、终态过期及异常降级回归。
 
 ## 测试规则
 - Web 默认最多并行 3 个 Vitest worker，避免本地多进程争用导致 jsdom 交互超时。保留逐文件隔离、断言及原有超时。
