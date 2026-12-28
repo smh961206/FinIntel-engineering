@@ -19,6 +19,7 @@ from finintel.runtime.task_delivery import (
     content_delivery,
     delivery_state,
     recovered_failure_clause,
+    verified_exception,
 )
 from finintel.task_stages import (
     STAGE_LABELS,
@@ -131,7 +132,7 @@ def reconciliation_clause() -> ColumnElement[bool]:
         and_(
             Task.state.in_(("SUCCESS", "FAILED", "PARTIAL_SUCCESS")),
             or_(
-                ~_clear(Task),
+                and_(~_clear(Task), ~verified_exception(Task, "LOCAL_FAILURE", "BACKFILLED")),
                 func.coalesce(Task.control_reason, "").in_(
                     ("UNKNOWN_EXTERNAL_EFFECT", "ANALYSIS_PRIOR_USAGE")
                 ),

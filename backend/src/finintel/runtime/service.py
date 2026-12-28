@@ -65,6 +65,8 @@ from finintel.runtime.errors import (
     TaskNotFound,
 )
 from finintel.runtime.events import DomainEventWriter
+from finintel.runtime.exception_receipts import archive_marker
+from finintel.runtime.ledger_usage import reservation_runs
 from finintel.runtime.models import EventTopic, TaskContext, TaskDTO, TaskPayload, TaskSummary
 from finintel.runtime.states import (
     TASK_TERMINAL_STATES,
@@ -165,7 +167,7 @@ _DELIVERY_TERMS = {
     "SUCCESS": "SUCCESS",
 }
 
-_HISTORY_TERMS = ("已替代", "已取消", "待对账", "未恢复失败")
+_HISTORY_TERMS = ("已归档", "已替代", "已取消", "待对账", "未恢复失败")
 _RECOVERED_TERMS = ("已恢复", "历史失败，已恢复", "历史失败已恢复")
 
 TASK_CONTROL_LABELS = {
@@ -203,6 +205,9 @@ def task_search_filter(
                 continue
         if state_term := _DELIVERY_TERMS.get(term.upper()):
             clauses.append(center_state() == state_term)
+            continue
+        if term == "已归档":
+            clauses.append(and_(_unrecovered(), archive_marker()))
             continue
         if term in ("已替代", "已取消"):
             replaced = Task.id.in_(select(replacements().c.prior))
@@ -457,11 +462,11 @@ class TaskRuntime:
         """取消可能改写控制原因，仍需按任务检查所有尝试的付费预留。"""
         usage = (
             select(UsageReservation.id)
-            .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+            .select_from(reservation_runs())
             .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
             .where(TaskAttempt.task_id == task.id)
         )
-        pending = usage.where(UsageReservation.state.in_(("submitted", "unknown")))
+        pending = usage.where(UsageReservation.state.in_(("reserved", "submitted", "unknown")))
         if await session.scalar(select(pending.exists())):
             return True
         if not TaskRuntime._unknown_effect(task):
@@ -1327,6 +1332,7 @@ class TaskRuntime:
                 retryable
                 and side_effect_state in SAFE_SIDE_EFFECT_STATES
                 and claim.attempt_no < self.limits.retry_max_attempts
+                and not await self.reconciliation_required(uow.session, task)
             )
             if safe_retry:
                 ensure_task_transition(task.state, TaskState.RETRY_WAITING)

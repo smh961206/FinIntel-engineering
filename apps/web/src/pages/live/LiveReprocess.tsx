@@ -1,5 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AudioLines, ListTree, RotateCw, SpellCheck, TextAlignStart } from "lucide-react";
+import {
+  ArrowLeft,
+  AudioLines,
+  ListTree,
+  RotateCw,
+  SpellCheck,
+  TextAlignStart,
+} from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { isProblemError, type ApiSchemas } from "../../api/client";
@@ -21,10 +28,9 @@ import { SearchInput } from "../../components/ui/search-input";
 import { useSession } from "../../session/SessionProvider";
 import { liveTaskHref } from "../taskPresentation";
 import { ReprocessSegments } from "./ReprocessSegments";
-import { segmentRange, useReprocessSegments } from "./useReprocessSegments";
+import { segmentRange, useReprocessSegments, type ReprocessDraft } from "./useReprocessSegments";
 import { readSessionFilter, sessionTasksHref } from "./sessionTasks";
-import { sessionTasksActive } from "./stageStatus";
-import { summaryBusy } from "./summaryState";
+import { reprocessBusy } from "./stageStatus";
 import { liveTitle } from "./sessionTitle";
 
 type Session = ApiSchemas["LiveSession"];
@@ -44,17 +50,10 @@ const choices = [
   ["timeline", "时间轴", ListTree],
 ] as const;
 
-type Mode = "summary" | "stages";
-
-export function LiveReprocess({ session, mode }: { session: Session; mode: Mode }) {
+export function LiveReprocess({ session }: { session: Session }) {
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const summary = mode === "summary";
-  const busy =
-    sessionTasksActive(session) ||
-    summaryBusy(session.analysis_progress) ||
-    session.stage_health?.some((row) => row.pending > 0) ||
-    session.task_groups?.some((group) => ["QUEUED", "RETRY_WAITING"].includes(group.state));
+  const busy = reprocessBusy(session);
   // 提交成功会立即刷新进度，不能在用户看到回执前销毁对话框。
   if (busy && !open) return null;
   return (
@@ -65,44 +64,46 @@ export function LiveReprocess({ session, mode }: { session: Session; mode: Mode 
       }}
     >
       <DialogTrigger asChild>
-        <Button
-          title={summary ? "预览重新生成总结的影响和费用" : "先预览范围和费用，再决定是否重新处理"}
-          variant={summary ? "ghost" : "secondary"}
-          size={summary ? "compact" : "default"}
-        >
+        <Button title="预览重新生成总结的影响和费用" variant="ghost" size="compact">
           <RotateCw aria-hidden />
-          {summary ? "重新生成总结" : "重新处理"}
+          重新生成总结
         </Button>
       </DialogTrigger>
       {open && (
-        <ReprocessForm
-          key={session.id}
-          session={session}
-          mode={mode}
-          busy={!!busy}
-          setSubmitting={setSubmitting}
-        />
+        <DialogContent variant="form">
+          <ReprocessForm
+            key={session.id}
+            session={session}
+            busy={busy}
+            setSubmitting={setSubmitting}
+          />
+        </DialogContent>
       )}
     </Dialog>
   );
 }
 
-function ReprocessForm({
-  mode,
-  busy,
+// 两个入口各自持有一个对话框。表单只负责当前步骤的标题、正文和操作。
+export function ReprocessForm({
   session,
+  busy,
   setSubmitting,
+  draft,
+  onBack,
 }: {
-  mode: Mode;
   busy: boolean;
   session: Session;
   setSubmitting: (value: boolean) => void;
+  draft?: ReprocessDraft | undefined;
+  onBack?: (draft: ReprocessDraft) => void;
 }) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
-  const summary = mode === "summary";
+  const summary = !onBack;
   const group = useId();
-  const [stage, setStage] = useState<Request["stage"]>(summary ? "summary" : "asr");
+  const [stage, setStage] = useState<Request["stage"]>(
+    summary ? "summary" : (draft?.stage ?? "asr"),
+  );
   const whole = stage === "summary" || stage === "timeline";
   const request = useMutation({
     mutationFn: (body: Request) => reprocessStage(session.id, csrfToken, body),
@@ -147,7 +148,7 @@ function ReprocessForm({
   const preview = result && !result.task_id && !blocked ? result : null;
   const editing = !summary && !blocked && !preview && !locked;
   const picking = editing && !whole;
-  const picker = useReprocessSegments(session.content_id, stage, picking && !pending);
+  const picker = useReprocessSegments(session.content_id, stage, picking && !pending, draft);
   const { segment } = picker;
   function submit() {
     if (pending || locked || blocked || (!whole && !segment && !preview)) return;
@@ -159,10 +160,7 @@ function ReprocessForm({
     }
   }
   return (
-    <DialogContent
-      variant={editing ? "regular" : "form"}
-      className={picking ? "h-[var(--cap)]" : undefined}
-    >
+    <>
       <DialogHeader className={editing ? "pl-4 pr-12 py-3 sm:pl-5" : undefined}>
         <DialogTitle icon={RotateCw}>
           {task
@@ -320,9 +318,22 @@ function ReprocessForm({
               : "预览不调用模型，确认后才提交。"}
           </div>
         )}
-        <DialogClose asChild>
-          <Button disabled={pending && confirmation}>{locked || blocked ? "关闭" : "取消"}</Button>
-        </DialogClose>
+        {onBack && stage !== "summary" && !locked ? (
+          <Button
+            variant="ghost"
+            className="gap-1 px-2"
+            onClick={() => onBack({ stage, query: picker.query, selected: segment?.id ?? "" })}
+          >
+            <ArrowLeft aria-hidden />
+            返回进度
+          </Button>
+        ) : (
+          <DialogClose asChild>
+            <Button disabled={pending && confirmation}>
+              {locked || blocked ? "关闭" : "取消"}
+            </Button>
+          </DialogClose>
+        )}
         {task ? (
           <Button asChild variant="primary">
             <Link to={liveTaskHref(task, session.id)}>查看任务</Link>
@@ -358,6 +369,6 @@ function ReprocessForm({
           )
         )}
       </DialogFooter>
-    </DialogContent>
+    </>
   );
 }

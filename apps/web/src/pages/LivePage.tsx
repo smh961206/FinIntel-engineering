@@ -350,7 +350,7 @@ function Documents({
         summary.data &&
         !summary.data.simulated &&
         !summaryReadIssue(session, summary.data, false) ? (
-          <LiveReprocess session={session} mode="summary" />
+          <LiveReprocess session={session} />
         ) : null
       }
       hasMore={transcript.hasNextPage}
@@ -463,10 +463,8 @@ function LiveRecord({ id }: { id: string }) {
                 key={"process-" + session.id}
                 session={session}
                 defaultOpen={panel === "processing"}
-                reprocess={
-                  detail.isFetchedAfterMount && detail.isSuccess && canReprocess(session) ? (
-                    <LiveReprocess session={session} mode="stages" />
-                  ) : null
+                allowReprocess={
+                  detail.isFetchedAfterMount && detail.isSuccess && canReprocess(session)
                 }
                 reportIssue={
                   canReadSummary(session)

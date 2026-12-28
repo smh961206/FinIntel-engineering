@@ -35,6 +35,7 @@ from finintel.runtime.models import (
     RerunRequest,
     SnapshotDTO,
     TaskDTO,
+    TaskExceptionReview,
     TaskOutcomeDTO,
     TaskPage,
     TaskSort,
@@ -150,6 +151,19 @@ def build_task_router(
         id: uuid.UUID, if_match: Annotated[str, Header(alias="If-Match")]
     ) -> None:
         await delete_record(runtime.database, "task", id, if_match)
+
+    @router.put(
+        "/tasks/{id}/exception-review",
+        operation_id="reviewTaskException",
+        dependencies=write_auth,
+        status_code=204,
+    )
+    async def set_task_review(
+        id: uuid.UUID, body: TaskExceptionReview, if_match: Annotated[str, Header(alias="If-Match")]
+    ) -> None:
+        from finintel.runtime.exception_review import review_exception
+
+        await review_exception(runtime.database, id, body.archived, if_match)
 
     @router.post(
         "/tasks/{id}/retry-failed-asr",

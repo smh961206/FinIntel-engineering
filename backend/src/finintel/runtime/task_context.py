@@ -1129,6 +1129,9 @@ async def read_task_contexts(
         if terminal_ids
         else set()
     )
+    from finintel.runtime.exception_review import read_reviews
+
+    reviews = await read_reviews(db, tasks, uncertain, recovered or set())
     bills = await read_task_bills(db, tasks)
     text_results = await read_text_results(db, tasks, detail=detail)
     summary_results = await read_summary_results(db, tasks, detail=detail)
@@ -1167,7 +1170,8 @@ async def read_task_contexts(
                 scope = auxiliary_scope
         simulated = task.result_manifest.get("simulated")
         if (
-            task.id in uncertain
+            task.id in reviews
+            or task.id in uncertain
             or task.id in successors
             or subject is not None
             or scope is not None
@@ -1178,7 +1182,11 @@ async def read_task_contexts(
             or task.id in bills
             or isinstance(simulated, bool)
         ):
+            review_state = reviews.get(task.id)
             result[task.id] = TaskContext(
+                exception_status=review_state.status if review_state else None,
+                archived=review_state.archived if review_state else False,
+                review_tag=review_state.tag if review_state else None,
                 replacement_task_id=successors.get(task.id),
                 historical_state="RECONCILING"
                 if task.id in uncertain

@@ -30,6 +30,7 @@ from finintel.live_health import (
     unknown_hold_clause,
 )
 from finintel.runtime.errors import InvalidTaskInput
+from finintel.runtime.exception_receipts import archive_marker
 from finintel.runtime.ledger_usage import registered_bill_targets
 from finintel.runtime.models import TaskSort, TaskSummary
 from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
@@ -203,7 +204,7 @@ def focus_clauses(now: datetime) -> dict[TaskFocus, ColumnElement[bool]]:
             ("WAITING_DEPENDENCY", "WAITING_BUDGET", "WAITING_AUTH", "RETRY_WAITING")
         ),
         "attention": or_(
-            and_(Task.state == "FAILED", ~recovered_failure_clause()),
+            and_(Task.state == "FAILED", ~recovered_failure_clause(), ~archive_marker()),
             reconciliation_clause(),
             Task.state.in_(("WAITING_BUDGET", "WAITING_AUTH")),
         ),
@@ -230,6 +231,7 @@ async def scope_counts(
         "replaced": replaced,
         "cancelled": and_(Task.state == "CANCELLED", ~replaced),
         "unresolved": _unrecovered(),
+        "archived": and_(_unrecovered(), archive_marker()),
         "reconciling": reconciliation_clause(),
     }
     metrics: dict[str, ColumnElement[bool]] = dict(historical)

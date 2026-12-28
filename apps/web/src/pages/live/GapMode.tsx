@@ -1,6 +1,7 @@
-import { Button } from "../../components/ui/button";
+import { Settings } from "lucide-react";
+import { useState } from "react";
+import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
 import { SegmentedControl } from "../../components/ui/segmented-control";
-import { gapDuration, offset } from "./playbackTime";
 
 export interface GapTransition {
   start: number;
@@ -12,56 +13,39 @@ export interface GapTransition {
 export function GapMode({
   automatic,
   change,
-  transition,
-  review,
-  origin,
 }: {
   automatic: boolean;
   change: (auto: boolean) => void;
-  transition: GapTransition | null;
-  review: () => void;
-  origin: number;
 }) {
+  // 全屏时浏览器只显示播放器的后代，浮层也要挂在画面内。
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
   return (
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 px-2 py-1">
-      <SegmentedControl<boolean>
-        label="回放缺口处理"
-        value={automatic}
-        options={[
-          [true, "连续观看"],
-          [false, "核对原始时间"],
-        ]}
-        className="pointer-coarse:[&_button]:min-h-11"
-        onChange={change}
-      />
-      {transition && (
-        <div className="flex min-w-0 items-center gap-2 text-xs text-muted">
-          <span role="status">
-            {transition.phase === "checking"
-              ? "正在核对后续录像…"
-              : transition.phase === "failed"
-                ? "后续录像未能播放，已停在缺口。"
-                : "已略过 " +
-                  gapDuration({
-                    kind: "GAP",
-                    segment_id: null,
-                    start_ms: transition.start,
-                    end_ms: transition.end,
-                  })}
-          </span>
-          {transition.phase === "played" && (
-            <Button
-              variant="ghost"
-              size="compact"
-              title={"回到 " + offset(transition.start - origin, true) + " 查看原始缺口"}
-              className="text-accent pointer-coarse:min-h-11"
-              onClick={review}
-            >
-              回看缺口
-            </Button>
-          )}
-        </div>
-      )}
+    <div ref={setContainer} className="shrink-0">
+      <Popover>
+        <PopoverTrigger
+          aria-label="回放设置"
+          title={automatic ? "回放设置 · 连续观看" : "回放设置 · 核对原始时间"}
+          className="grid size-8 place-items-center rounded-control bg-black/70 text-white hover:bg-black/90 data-[state=open]:bg-white/20 pointer-coarse:size-11"
+        >
+          <Settings aria-hidden className="size-4" />
+        </PopoverTrigger>
+        <PopoverContent container={container} align="end" aria-label="回放设置" className="p-3">
+          <p className="mb-2 text-sm font-medium">遇到断流时</p>
+          <SegmentedControl<boolean>
+            label="回放缺口处理"
+            value={automatic}
+            options={[
+              [true, "连续观看"],
+              [false, "核对原始时间"],
+            ]}
+            className="pointer-coarse:[&_button]:min-h-11"
+            onChange={change}
+          />
+          <p className="mt-2 text-xs text-muted">
+            {automatic ? "确认后续录像可播后自动跳过缺口" : "停在缺口起点，手动继续播放"}
+          </p>
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }

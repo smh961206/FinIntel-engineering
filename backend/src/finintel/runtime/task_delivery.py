@@ -44,6 +44,8 @@ from finintel.db.models import (
     VersionCitation,
     VersionInput,
 )
+from finintel.runtime.exception_receipts import evidence, receipts
+from finintel.runtime.exception_receipts import receipt_uuid as _uuid
 from finintel.runtime.ledger_usage import reservation_runs
 from finintel.task_stages import task_stage_expr
 
@@ -60,13 +62,6 @@ _UNSETTLED = tuple(
 
 def _json(value: object) -> ColumnElement[Any]:
     return cast(literal(json.dumps(value, ensure_ascii=False)), JSONB)
-
-
-def _uuid(value: Any) -> Any:
-    # 保护坏清单，保持版本主键列可用索引。
-    return case(
-        (value.regexp_match("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"), cast(value, UUID))
-    )
 
 
 _pending = (
@@ -882,11 +877,24 @@ def _recovered_tasks(confirmed: CTE, scope: ColumnElement[bool]) -> CTE:
 _recovered = _recovered_tasks(_confirmed, true())
 
 
+def verified_exception(task: Any, *findings: str) -> ColumnElement[bool]:
+    return and_(
+        task.state == "FAILED",
+        evidence(task, *findings),
+        task.id.not_in(select(_pending.c.task_id)),
+        task.id.not_in(
+            select(receipts.c.task_id).where(receipts.c.publisher.in_(select(_pending.c.task_id)))
+        ),
+    )
+
+
 def _resolved_in(task: Any, recovered: CTE, *, same_workflow: bool = False) -> ColumnElement[bool]:
     ids = select(recovered.c.task_id)
     if same_workflow:
         ids = ids.where(recovered.c.same_workflow)
-    return and_(task.state == "FAILED", task.id.in_(ids))
+        return and_(task.state == "FAILED", task.id.in_(ids))
+    verified = verified_exception(task, "BACKFILLED")
+    return and_(task.state == "FAILED", or_(task.id.in_(ids), verified))
 
 
 def recovered_failure_clause(

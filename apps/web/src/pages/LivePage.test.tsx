@@ -2875,6 +2875,40 @@ async function openReprocess(extra: Partial<ApiSchemas["LiveSession"]> = {}) {
   return user;
 }
 
+it("处理进度与分片共用一个弹窗，返回保留位置和选择，关闭后清空", async () => {
+  const user = await renderReprocess({});
+  const open = screen.getByRole("button", { name: "AI 处理进度" });
+  await user.click(open);
+  const original = await screen.findByRole("dialog", { name: "AI 处理进度" });
+  const body = original.querySelector('[data-dialog-section="body"]');
+  if (!body) throw Error("缺少进度正文");
+  body.scrollTop = 78;
+  await user.click(within(original).getByRole("button", { name: "重新处理" }));
+  expect(screen.getAllByRole("dialog", { hidden: true })).toEqual([original]);
+  expect(document.querySelectorAll(".fi-dialog-overlay")).toHaveLength(1);
+  await user.click(screen.getByRole("radio", { name: "分句分段" }));
+  await user.type(screen.getByRole("searchbox", { name: "搜索分片" }), "第一");
+  await user.click(await screen.findByRole("radio", { name: /#0/ }));
+  await user.click(screen.getByRole("button", { name: "返回进度" }));
+  expect(screen.getByRole("dialog", { name: "AI 处理进度" })).toBe(original);
+  expect(original.querySelector('[data-dialog-section="body"]')?.scrollTop).toBe(78);
+  const again = screen.getByRole("button", { name: "重新处理" });
+  expect(again).toHaveFocus();
+  await user.click(again);
+  expect(screen.getByRole("searchbox", { name: "搜索分片" })).toHaveValue("第一");
+  expect(screen.getByRole("radio", { name: "分句分段" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: /#0/ })).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "关闭" }));
+  expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
+  await user.click(open);
+  await user.click(screen.getByRole("button", { name: "重新处理" }));
+  expect(screen.getByRole("searchbox", { name: "搜索分片" })).toHaveValue("");
+  expect(screen.getByRole("radio", { name: "音频转写" })).toBeChecked();
+  expect(screen.getByRole("button", { name: "预览影响和费用" })).toBeDisabled();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
+});
+
 it("从直播业务页按时间选择原分片，先看影响与费用，明确确认后才创建关联任务", async () => {
   const calls: { body: unknown; key: string | null; csrf: string | null }[] = [];
   server.use(

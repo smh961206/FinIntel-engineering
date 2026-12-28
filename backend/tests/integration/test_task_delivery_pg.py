@@ -206,7 +206,7 @@ async def _check(platform: str) -> None:
                 "safe_to_review": False,
             }
             assessed = add({"prompt_review": review}, kind="prompt.test.summary")
-            add(
+            uncertain_review = add(
                 {"prompt_review": review, "side_effect_state": "unknown"},
                 kind="prompt.test.summary",
             )
@@ -318,7 +318,17 @@ async def _check(platform: str) -> None:
             assert total == len(tasks)
             assert counts is not None
             assert counts.partial == 7
-            assert counts.attention == 1
+            from finintel.runtime.task_filters import focus_clauses
+
+            assert counts.attention == 2
+            assert counts.reconciling == counts.unresolved == 1
+            assert set(
+                await db.scalars(
+                    select(Task.id).where(
+                        Task.content_id == content, focus_clauses(now)["attention"]
+                    )
+                )
+            ) == {unrelated.id, uncertain_review.id}
             success = TaskFilters(state=TaskState.SUCCESS).query().where(Task.content_id == content)
             rows, cursor = await task_page(db, success, "state", None, 20)
             assert cursor is None
@@ -398,6 +408,85 @@ async def _check(platform: str) -> None:
             doc.current_version_id = newer
             await db.flush()
             assert await read_delivery(db, [prior_page]) == (set(), set())
+            from finintel.live_media_cleanup import missing_asr_protection
+            from finintel.notice_pipeline import _closeout
+            from finintel.runtime.exception_receipts import OPERATION, archive_marker
+            from finintel.runtime.exception_review import read_reviews
+
+            item = add({}, state="FAILED", digest="older-window", page=2)
+            item.created_at = failed.created_at
+            await db.flush()
+            result = (await read_reviews(db, [item], set(), set()))[item.id]
+            assert result.tag
+            assert result.status == "REPROCESS"
+            assert not (await read_reviews(db, [item], {item.id}, set()))[item.id].tag
+            assert not (await read_reviews(db, [item], set(), {item.id}))[item.id].tag
+            assert not await _closeout(db, now)
+            assert any(
+                s.key == f"pipeline.closeout.{session}.live.summary"
+                for s in await _closeout(db, now + timedelta(minutes=5))
+            )
+            from fastapi import HTTPException
+
+            from finintel.runtime.exception_review import change_review
+
+            await change_review(db, item.id, True, result.tag)
+            await db.flush()
+            reviewed = (await read_reviews(db, [item], set(), set()))[item.id]
+            assert reviewed.archived
+            assert reviewed.tag
+            assert reviewed.tag != result.tag
+            assert await db.scalar(select(Task.id).where(Task.id == item.id, archive_marker()))
+            with pytest.raises(HTTPException) as exc:
+                await change_review(db, item.id, False, result.tag)
+            assert exc.value.status_code == 412
+            await change_review(db, item.id, False, reviewed.tag)
+            await db.flush()
+            assert not await db.scalar(select(Task.id).where(Task.id == item.id, archive_marker()))
+            assert item.state == "FAILED"
+
+            db.add(
+                AuditLog(
+                    actor="operator",
+                    operation=OPERATION,
+                    object_id=item.id,
+                    changes={
+                        "finding": "BACKFILLED",
+                        "revision": item.revision,
+                        "publisher": str(publisher.id),
+                        "publisher_revision": publisher.revision,
+                        "version": str(version_id),
+                    },
+                )
+            )
+            doc.current_version_id = version_id
+            await db.flush()
+            assert await read_delivery(db, [item]) == (set(), {item.id})
+            with pytest.raises(HTTPException) as exc:
+                await change_review(db, item.id, True, reviewed.tag)
+            assert exc.value.status_code == 409
+            doc.current_version_id = newer
+            await db.flush()
+            assert await read_delivery(db, [item]) == (set(), set())
+            live = await db.get(LiveSession, session)
+            assert live
+            artifact = uuid4()
+            audio = add(
+                {}, kind="live_segment.asr", state="FAILED", artifact_id=str(artifact), code="ASR"
+            )
+            await db.flush()
+            assert await missing_asr_protection(db, live, [artifact])
+            assert not await missing_asr_protection(db, live, [uuid4()])
+            db.add(
+                AuditLog(
+                    actor="local",
+                    operation="live.failed_asr_abandoned",
+                    object_id=session,
+                    changes={"task_ids": [str(audio.id)], "reason": "delete_confirmed"},
+                )
+            )
+            await db.flush()
+            assert not await missing_asr_protection(db, live, [artifact])
             # 已冻结版本不可更新。每项损坏都建一份独立历史版本，对照正式读取入口。
             legacy = {**coverage}
             legacy.pop("no_speech_ms")

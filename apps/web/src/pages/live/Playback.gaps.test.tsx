@@ -37,6 +37,27 @@ function start() {
   return page;
 }
 
+it("画面下方不保留模式栏，仅在已核验断流的画面内设置观看方式", () => {
+  const page = render(view());
+  const media = screen.getByRole("region", { name: "媒体回放" });
+  const frame = media.lastElementChild;
+  expect(frame).toContainElement(video());
+  expect(frame).toContainElement(action("回放设置"));
+  expect(screen.queryByRole("group", { name: "回放缺口处理" })).toBeNull();
+  fireEvent.click(action("回放设置"));
+  expect(frame).toContainElement(screen.getByRole("dialog", { name: "回放设置" }));
+  expect(action("连续观看")).toHaveAttribute("aria-pressed", "true");
+  fireEvent.keyDown(action("连续观看"), { key: "ArrowRight" });
+  expect(action("核对原始时间")).toHaveAttribute("aria-pressed", "true");
+  expect(slider()).toHaveValue("0");
+  fireEvent.keyDown(action("核对原始时间"), { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  page.rerender(view({ ...archive, media_gap_pending: true }));
+  expect(screen.queryByRole("button", { name: "回放设置" })).toBeNull();
+  page.rerender(view({ ...archive, items: [before] }));
+  expect(screen.queryByRole("button", { name: "回放设置" })).toBeNull();
+});
+
 it("下一片确实播放前不推进进度或显示略过，回查停在原始刻度", () => {
   start();
   fireEvent.canPlay(video());
@@ -63,6 +84,7 @@ it.each(["请求失败", "暂停", "切换模式", "重新核验", "超时"] as 
           fireEvent.click(action("暂停"));
           break;
         case "切换模式":
+          fireEvent.click(screen.getByRole("button", { name: "回放设置" }));
           fireEvent.click(action("核对原始时间"));
           break;
         case "重新核验":
@@ -93,10 +115,12 @@ it("主动定位即使连续观看也保留缺口，切换模式不改变位置�
   fireEvent.playing(video());
   fireEvent.change(slider(), { target: { value: "5100" } });
   expect(slider()).toHaveValue("5100");
+  fireEvent.click(screen.getByRole("button", { name: "回放设置" }));
   fireEvent.click(action("核对原始时间"));
   expect(slider()).toHaveValue("5100");
   page.unmount();
   render(view());
+  fireEvent.click(screen.getByRole("button", { name: "回放设置" }));
   expect(action("核对原始时间")).toHaveAttribute("aria-pressed", "true");
   fireEvent.playing(video());
   fireEvent.ended(video());

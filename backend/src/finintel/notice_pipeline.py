@@ -5,7 +5,7 @@ from math import ceil
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import Text, and_, case, func, or_, select
+from sqlalchemy import ColumnElement, Text, and_, case, func, or_, select
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -30,7 +30,8 @@ from finintel.db.models import (
     TranscriptSegment,
     UsageReservation,
 )
-from finintel.live_health import unknown_hold_clause
+from finintel.history import visible
+from finintel.live_health import live_task_state, unknown_hold_clause
 from finintel.live_policy import STAGES, STANDARD_KEY, Stage, _eligible, authorized_session
 from finintel.notices import Signal
 from finintel.pipeline_observation import REGISTRY, SCOPE, audio_identity
@@ -39,6 +40,7 @@ from finintel.recording.retirement import (
     recording_files_retired,
     session_processing_blocked,
 )
+from finintel.runtime.exception_receipts import archive_marker
 from finintel.runtime.states import TASK_TERMINAL_STATES
 from finintel.runtime.task_delivery import delivery_state
 from finintel.task_stages import STAGE_LABELS, STAGE_SOURCE_KINDS, task_stage_expr
@@ -519,6 +521,128 @@ async def _scanner_signals(db: AsyncSession, now: datetime) -> list[Signal]:
     return signals
 
 
+async def _closeout(db: AsyncSession, now: datetime) -> list[Signal]:
+    """最近七天的下播核验。先缩小到可见、已停止处理且有异常的场次。"""
+    stage = task_stage_expr(Task)
+    other = aliased(Task)
+    outstanding = (
+        select(other.id)
+        .where(
+            other.content_id == Task.content_id,
+            task_stage_expr(other) == stage,
+            other.state.not_in(TASK_TERMINAL_STATES),
+        )
+        .correlate(Task)
+        .exists()
+    )
+    cutoff = now - timedelta(minutes=2)
+
+    # 每场只核对最新的整场总结，避免旧版已切离产生假警报。
+    def final_stage(t: type[Task]) -> ColumnElement[bool]:
+        spec = t.input_manifest["semantic_inputs"]
+        return and_(
+            task_stage_expr(t) == "live.summary",
+            t.state.in_(("SUCCESS", "PARTIAL_SUCCESS")),
+            spec["code"].astext == "PT-010",
+            spec["session_id"].astext == sql_cast(LiveSession.id, Text),
+            spec["digest"].astext != "",
+            or_(spec["summary_stage"].astext.is_(None), spec["summary_stage"].astext == "detail"),
+            spec["page"].astext.is_(None),
+            t.result_manifest["simulated"].astext.is_distinct_from("true"),
+        )
+
+    published = (
+        select(Document.id)
+        .join(Report, Report.document_id == Document.id)
+        .where(
+            Document.kind == "report",
+            Document.content_id == Task.content_id,
+            Document.state == "active",
+            Report.kind == "live_transcript",
+            Report.content_id == Task.content_id,
+            Report.report_key == "transcript_final_v1:" + sql_cast(LiveSession.id, Text),
+            sql_cast(Document.current_version_id, Text)
+            == Task.result_manifest["result_version_ids"][0].astext,
+        )
+        .correlate(Task, LiveSession)
+        .exists()
+    )
+    final = and_(
+        final_stage(Task),
+        ~published,
+        ~select(other.id)
+        .where(
+            other.content_id == Task.content_id,
+            task_stage_expr(other) == stage,
+            other.created_at > Task.created_at,
+            final_stage(other),
+        )
+        .correlate(Task, LiveSession)
+        .exists(),
+    )
+    candidates = (
+        await db.execute(
+            select(
+                Task.id,
+                Task.content_id,
+                LiveSession.id,
+                PlatformAccount.platform,
+                stage,
+                Task.revision,
+            )
+            .join_from(Task, LiveSession, LiveSession.content_id == Task.content_id)
+            .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
+            .where(
+                LiveSession.state.in_(("CLOSED", "INTERRUPTED")),
+                LiveSession.ended_at.between(now - timedelta(days=7), cutoff),
+                visible("live", LiveSession.id),
+                ~session_processing_blocked(),
+                visible("task", Task.id),
+                Task.kind.in_(STAGE_SOURCE_KINDS),
+                Task.updated_at <= cutoff,
+                stage.in_(tuple(STAGE_LABELS)),
+                or_(and_(Task.state == "FAILED", ~archive_marker()), final),
+                ~outstanding,
+            )
+            .order_by(LiveSession.ended_at.desc(), Task.updated_at.desc(), Task.id)
+        )
+    ).all()
+    if not candidates:
+        return []
+    states = dict(
+        (
+            await db.execute(
+                select(
+                    Task.id, live_task_state(list({r[1] for r in candidates if r[1] is not None}))
+                ).where(Task.id.in_([r[0] for r in candidates]))
+            )
+        ).all()
+    )
+    signals: dict[str, Signal] = {}
+    for key, _, sid, platform, kind, revision in candidates:
+        if states.get(key) not in ("FAILED", "PARTIAL_SUCCESS", "SUCCESS"):
+            continue
+        name = f"pipeline.closeout.{sid}.{kind}"
+        if name not in signals:
+            signals[name] = Signal(
+                key=name,
+                reason="PIPELINE_TASK_STALLED",
+                severity="warning",
+                title=f"{STAGE_LABELS[kind]}下播核验未通过",
+                body="仍有失败或交付不完整的任务，请核对材料、任务和费用。巡检不会重发请求。",
+                target="task",
+                object_id=key,
+                platform=platform,
+                evidence=f"{key}:{revision}",
+            )
+    return list(signals.values())
+
+
 async def pipeline_signals(db: AsyncSession, now: datetime) -> list[Signal]:
     """读取所有未解除信号。查询失败交由上层保留旧通知，禁止用空集合替代失败页。"""
-    return [*await _billing(db, now), *await _tasks(db, now), *await _scanner_signals(db, now)]
+    return [
+        *await _billing(db, now),
+        *await _tasks(db, now),
+        *await _scanner_signals(db, now),
+        *await _closeout(db, now),
+    ]

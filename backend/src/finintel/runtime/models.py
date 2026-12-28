@@ -273,9 +273,22 @@ class TaskReviewDetail(BaseModel):
 CorrectionSource = Literal["model", "legacy", "simulated", "unknown"]
 
 
+class TaskExceptionReview(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    archived: bool
+
+
+type ExceptionStatus = Literal[
+    "SOURCE_LOST", "REVIEW_REQUIRED", "REPROCESS", "DELIVERED_PENDING", "RECOVERED"
+]
+
+
 class TaskContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    exception_status: ExceptionStatus | None = None
+    review_tag: str | None = None
+    archived: bool = False
     replacement_task_id: uuid.UUID | None = None
     historical_state: Literal["RECOVERED", "RECONCILING"] | None = None
     bills: list[TaskBill] = Field(default_factory=list)
@@ -356,6 +369,7 @@ class TaskSummary(BaseModel):
     waiting: int = Field(ge=0)
     attention: int = Field(ge=0)
     partial: int = Field(ge=0)
+    archived: int = Field(default=0, ge=0)
     recovered: int = Field(default=0, ge=0)
     replaced: int = Field(default=0, ge=0)
     cancelled: int = Field(default=0, ge=0)

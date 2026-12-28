@@ -416,6 +416,7 @@ tasks:
   offline_depends_on: [POC-01, M0-04]
   status: in_progress
 - id: M1-03
+  ai_progress_320: 本次提供转写区间、空识别与纠错版本证据。词库统计、识别热词及正式实体统计另排。
   silent_packets_318: 逐帧核验连续零值跳变，提取两侧原声，保留历史缺口和已发布版本。
   continuity_306: ADR-306，识别完成但无文字按核验证据单列，不虚增正文覆盖。
   transcript_policy:
@@ -456,6 +457,13 @@ tasks:
   offline_depends_on: [M0-06, POC-04]
   status: in_progress
 - id: M1-04
+  ai_progress_320:
+    decision: ADR-320
+    plan: docs/development/M1-04/ai-progress.md
+    status: not_started
+    p0: 同场互斥任务统计、连续位置及延迟、覆盖归入阶段、五阶段紧凑布局、统一样式、只读异常定位与筛选。
+    included_p1: 有数据基础的纠错、分句分段和主题统计，按当前有效版本去重。
+    deferred: 词库与热词、正式实体统计、速度预测、停滞提醒和费用概况。
   playback_controls_319: ADR-319，字幕一键开关、自动选稿和五档倍速。验证窄屏、全屏及旧偏好。
   reading_gaps_308: ADR-308，按相邻片和已确认音频缺口核验跨窗阅读和覆盖。已有部署记录，待自然实播验收。
   continuity_306: ADR-306，直播窗口恢复、跨轨定位、过期主题结果隔离及混合分章阅读。待实播复验。
@@ -478,7 +486,7 @@ tasks:
   - M1-03
   - M0-05
   post_live_presentation: ADR-156、ADR-297，AI 处理进度展示已登记媒体覆盖率，直播详情总结页签支持阅读、搜索与复制，隐藏引用时间和定位按钮。
-  deliverable: PT-003、版本操作、回看、逐字稿、SSE联动、下播覆盖率及总结展示基础
+  deliverable: PT-003、版本操作、回看、逐字稿、SSE联动、下播覆盖率及总结展示基础 另按 ADR-320 交付单场进度与三类结果统计。
   prompt_integration: PT-003 增量时间轴、PT-026 语义排版、PT-027 部分报告，PT-010 整场交付归 M1-07。
   acceptance:
   - UI-038
@@ -527,6 +535,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-07
+  ai_progress_320: 复用本轮等待原因、正式发布及可读核验，旧稿和本轮状态并列。
   continuity_306: ADR-306，首轮保留文字就绪门槛，既有冻结输入接续与发布排除独立排版干扰，保留有效概览。
   summary_clock_301: ADR-301、ADR-316，按相邻包、累计采样和首尾时钟核验批次与尾差，覆盖和本地来源不决定交付终态。
   editorial_299: ADR-299，直播主题和总结统一称谓、精简重复内容和无关缺项，保持既有输入和原文引用。
@@ -555,6 +564,7 @@ tasks:
     - 重启补跑幂等，费用不明先对账，验证实际授权场次、处理时延和费用。
   status: in_progress
 - id: M1-08
+  ai_progress_320: 本场任务计数与筛选同源，按阶段、异常和版本只读核对，保留返回及费用保护。
   transcript_304: ADR-304，按冻结版本核对来源。分别展示校对零采纳、历史直通、模拟、等待与未知。费用单独查账。
   reading_gaps_308: ADR-308，重算时重新核对当前缺口和跨窗邻文，防止覆盖过期或自动重复外呼。
   title: 任务详情只读诊断与处理导航
@@ -1095,6 +1105,8 @@ tasks:
   status: in_progress
 - id: M1-11
   recording_process: UI-042、D07-09、D07-15 在诊断内按运行查看过程、重连、封存、回放和多格式清理保护。只读清单前移，实际回收及审计按 M1-05，上传按 M2-04。
+  playback_controls: D07-12、D08-12，画面内切换断流处理、回看原始缺口，长场常显刻度最多 12 个。见 docs/design/ui-ux/live.md。
+  ai_progress_320: ADR-320，承接 M1-04 单场进度弹窗、阶段状态、三类产出、窄屏和跨页返回。专项未开始，见 docs/development/M1-04/ai-progress.md。
   priority: P1
   title: 总览、直播及统一阅读
   reading_scope: ADR-317 列表和页签分项显示进度，有正文时保留异常及恢复提示。短总结和精选分节与搜索复制一致，时间轴不跳稿，逐字稿只读校对内容，无阅读模式标签和空识别开关。
@@ -1118,6 +1130,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-13
+  ai_progress_320: D09-01 综合验收复用 M1-04、M1-11 的五阶段统计，不重复建设。按后续规划核对词库和提速证据。
   priority: P1
   title: 三类工程与下播提速
   batch: R4

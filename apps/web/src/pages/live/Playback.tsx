@@ -975,6 +975,17 @@ export function Playback({
   // 收起只改变布局。保留原画面节点、音量、播放意图、进度和缺口处置能力。
   const collapsible = narrow && !fullscreen && !!playable && !gap && !error;
   const compact = collapsible && collapsed;
+  const showGapMode =
+    !playback.media_gap_pending &&
+    !archivePending &&
+    (mediaGaps.some(isDiscontinuity) || playback.items.some(isDiscontinuity));
+  const gapNotice = showGapMode && stillConfirmed ? transition : null;
+  const skipped = gapNotice?.phase === "played" ? gapNotice : null;
+  const loadingLabel = checking
+    ? "正在核对后续录像…"
+    : reloading
+      ? "正在重新加载直播流"
+      : "正在缓冲";
   const statusPadding = controlsHeight ? { paddingBottom: controlsHeight + 4 } : undefined;
   const controlsHidden =
     !compact && !focusedControls && idle && playing && !buffering && !overControls;
@@ -1227,6 +1238,9 @@ export function Playback({
                 {skipTo === null && " · 恢复点暂无可播放录像"}
               </p>
             )}
+            {gapNotice?.phase === "failed" && (
+              <p className="text-amber-300">后续录像未能播放，已停在缺口。</p>
+            )}
             {skipTo !== null && (
               <Button
                 size="compact"
@@ -1241,11 +1255,8 @@ export function Playback({
             )}
           </div>
         ) : compact ? (
-          (reloading || buffering || pendingSeek !== null) && (
-            <InlineLoading
-              className="text-white"
-              label={reloading ? "正在重新加载直播流" : "正在缓冲"}
-            />
+          (checking || reloading || buffering || pendingSeek !== null) && (
+            <InlineLoading className="text-white" label={loadingLabel} />
           )
         ) : playable ? (
           <button
@@ -1255,10 +1266,10 @@ export function Playback({
             onClick={toggle}
             onDoubleClick={expand}
           >
-            {reloading || buffering || pendingSeek !== null ? (
+            {checking || reloading || buffering || pendingSeek !== null ? (
               <InlineLoading
                 className="rounded-full bg-black/70 px-3 py-1 text-white"
-                label={reloading ? "正在重新加载直播流" : "正在缓冲"}
+                label={loadingLabel}
               />
             ) : (
               !playing && (
@@ -1327,46 +1338,73 @@ export function Playback({
             </div>
           </div>
         )}
-        {collapsible && (
-          <button
-            type="button"
-            aria-expanded={!compact}
-            title={compact ? "展开画面" : "收起画面，保留声音和播放控制"}
-            className={cn(
-              "absolute top-2 left-2 inline-flex min-h-11 items-center gap-1 rounded-control bg-black/70 px-2 text-xs text-white hover:bg-black/90 focus-visible:opacity-100",
-              controlsHidden && "pointer-events-none opacity-0",
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-x-2 top-2 flex items-center gap-1 text-xs transition-opacity [&>*]:pointer-events-auto",
+            controlsHidden &&
+              "opacity-0 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [&:not(:focus-within)>*]:pointer-events-none",
+          )}
+        >
+          {collapsible && (
+            <button
+              type="button"
+              aria-expanded={!compact}
+              title={compact ? "展开画面" : "收起画面，保留声音和播放控制"}
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-control bg-black/70 px-2 text-white hover:bg-black/90"
+              onClick={() => {
+                setCollapsed(!compact);
+                wake();
+              }}
+            >
+              {compact ? (
+                <ChevronsDown aria-hidden className="size-4" />
+              ) : (
+                <ChevronsUp aria-hidden className="size-4" />
+              )}
+              <span className={cn(skipped && "@max-[32rem]:sr-only")}>
+                {compact ? "展开画面" : "收起画面"}
+              </span>
+            </button>
+          )}
+          {skipped && (
+            <button
+              type="button"
+              aria-label="回看缺口"
+              title={"回到 " + shown(skipped.start, true) + " 查看原始缺口"}
+              className="inline-flex min-h-8 min-w-0 flex-wrap items-center justify-center gap-x-2 rounded-control bg-black/75 px-2 text-white hover:bg-black/90 pointer-coarse:min-h-11"
+              onClick={() => jump(skipped.start, false)}
+            >
+              <span role="status">
+                已略过{" "}
+                {gapDuration({
+                  kind: "GAP",
+                  segment_id: null,
+                  start_ms: skipped.start,
+                  end_ms: skipped.end,
+                })}
+              </span>
+              <span className="text-sky-300">回看缺口</span>
+            </button>
+          )}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {workspace.toggleBackground && (
+              <button
+                type="button"
+                className="inline-flex min-h-8 items-center justify-center gap-1 rounded-control bg-black/70 px-2 text-white hover:bg-black/90 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                aria-pressed={workspace.enabled}
+                aria-label="允许后台播放"
+                title={workspace.enabled ? "关闭后台播放，切走时暂停" : "切换应用标签后继续播放"}
+                onClick={workspace.toggleBackground}
+              >
+                <AudioLines aria-hidden className="size-4" />
+                <span className={cn((gap || !playable || skipped) && "@max-[32rem]:sr-only")}>
+                  {workspace.enabled ? "后台播放已开" : "后台播放"}
+                </span>
+              </button>
             )}
-            onClick={() => {
-              setCollapsed(!compact);
-              wake();
-            }}
-          >
-            {compact ? (
-              <ChevronsDown aria-hidden className="size-4" />
-            ) : (
-              <ChevronsUp aria-hidden className="size-4" />
-            )}
-            {compact ? "展开画面" : "收起画面"}
-          </button>
-        )}
-        {workspace.toggleBackground && (
-          <button
-            type="button"
-            className={cn(
-              "absolute top-2 right-2 inline-flex min-h-8 items-center gap-1 rounded-control bg-black/70 px-2 text-xs text-white transition-opacity hover:bg-black/90 focus-visible:opacity-100 pointer-coarse:min-h-11",
-              controlsHidden && "pointer-events-none opacity-0",
-            )}
-            aria-pressed={workspace.enabled}
-            aria-label="允许后台播放"
-            title={workspace.enabled ? "关闭后台播放，切走时暂停" : "切换应用标签后继续播放"}
-            onClick={workspace.toggleBackground}
-          >
-            <AudioLines aria-hidden className="size-4" />
-            <span className={cn((gap || !playable) && "@max-[32rem]:sr-only")}>
-              {workspace.enabled ? "后台播放已开" : "后台播放"}
-            </span>
-          </button>
-        )}
+            {showGapMode && <GapMode automatic={automatic} change={changeMode} />}
+          </div>
+        </div>
         {hint && (
           <span
             role="status"
@@ -1572,19 +1610,6 @@ export function Playback({
           </div>
         </div>
       </div>
-      {!playback.media_gap_pending &&
-        !archivePending &&
-        (mediaGaps.some(isDiscontinuity) || playback.items.some(isDiscontinuity)) && (
-          <GapMode
-            automatic={automatic}
-            change={changeMode}
-            transition={stillConfirmed ? transition : null}
-            origin={origin}
-            review={() => {
-              if (transition?.phase === "played") jump(transition.start, false);
-            }}
-          />
-        )}
     </section>
   );
 }

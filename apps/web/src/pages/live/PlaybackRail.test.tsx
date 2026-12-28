@@ -136,7 +136,7 @@ it("非零播放原点只影响坐标，缺口和主题长度保持比例，极�
   });
 });
 
-it("长场次按最多三分钟的间隔收敛轨道刻度，完整主题仍可悬停定位", () => {
+it("半小时回放按整场跨度收敛轨道刻度，完整主题仍可悬停定位", () => {
   const topics = Array.from({ length: 31 }, (_, index) =>
     topic(`topic-${index}`, index * 60_000, index * 60_000 + 50_000, `主题 ${index}`),
   );
@@ -168,6 +168,32 @@ it("长场次按最多三分钟的间隔收敛轨道刻度，完整主题仍可�
   expect(nodes.at(-1)).toHaveAttribute("data-topic-node", "topic-27");
   fireEvent.pointerMove(rail, { clientX: 7 + (600 * 65_000) / 1_800_000 });
   expect(screen.getByRole("tooltip")).toHaveTextContent("00:01:05 主题 1");
+});
+
+it("三小时回放最多显示十二个刻度，未画刻度的主题和断流仍能定位", () => {
+  const end = 180 * 60_000;
+  const topics = Array.from({ length: 180 }, (_, n) =>
+    topic(String(n), n * 60_000, (n + 1) * 60_000, "第" + String(n) + "分钟"),
+  );
+  const view = render(
+    <PlaybackRail
+      ref={createRef<HTMLInputElement>()}
+      topics={topics}
+      items={[{ kind: "GAP", segment_id: null, start_ms: 90_000, end_ms: 92_000 }]}
+      end={end}
+      position={0}
+      live={false}
+      seek={vi.fn()}
+    />,
+  );
+  const rail = view.container.firstElementChild as HTMLDivElement;
+  vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 614, 28));
+  expect(rail.querySelectorAll("[data-topic-node]")).toHaveLength(12);
+  expect(rail.querySelector("[data-topic-node='1']")).toBeNull();
+  fireEvent.pointerMove(rail, { clientX: 11 });
+  expect(screen.getByRole("tooltip")).toHaveTextContent("00:01:12 第1分钟");
+  fireEvent.pointerMove(rail, { clientX: 12 });
+  expect(screen.getByRole("tooltip")).toHaveTextContent("录像缺口 · 00:01:30 – 00:01:32");
 });
 
 it("进度条只显示最多十五字且不带省略号的短主题名", () => {
