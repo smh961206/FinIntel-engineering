@@ -216,3 +216,18 @@ def test_plan_and_progress_disagree(repo: Path) -> None:
     path.write_text(path.read_text().replace("passed", "blocked", 1))
     with pytest.raises(ValueError, match="状态不一致"):
         check.current_tasks(repo)
+
+
+def test_audit_transition_checks_both_ledgers(repo: Path) -> None:
+    tasks = check.current_tasks(repo)
+    tasks["M0-01"] = "in_progress"
+    _write_plans(repo, tasks)
+    page = repo / check.AUDIT / "m0.md"
+    page.write_text(HEADER + ROW.replace("passed", "passed → in_progress"))
+    assert check.main([]) == check.main(["--current"]) == 0
+    page.write_text(HEADER + ROW.replace("passed", "not_started → in_progress"))
+    assert check.main([]) == 1
+    page.write_text(HEADER + ROW.replace("passed", "passed → not_started"))
+    assert check.main(["--current"]) == 1
+    page.write_text(HEADER + ROW.replace("passed", "passed → → in_progress"))
+    assert check.main([]) == check.main(["--current"]) == 1

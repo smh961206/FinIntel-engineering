@@ -4,6 +4,7 @@
 
 - Collector 的[直播轮询](../../backend/src/finintel/collection/live_poll.py)按平台账号隔离，基础周期 5 秒。同账号检查串行，单次检查可并行验证独立官方接口。异常会退避，周期不能当成开播时延承诺。抖音长期房间优先与 UID 发现详见[绑定规格](live-room-binding-v2.md)。
 - [Scheduler](../../backend/src/finintel/runtime/scheduler.py)释放等待任务并派发 Outbox，数据库通知负责唤醒，空闲轮询最多退避到 5 秒。已登记的直播媒体清理按通知或 30 秒补扫，仍须复核释放条件。[站内巡检](../../backend/src/finintel/notice_inspection.py)由同一服务另起协程。
+- [进程入口](../../backend/src/finintel/entrypoints/scheduler.py)还启动[下播核验](../../backend/src/finintel/recording/closeout_patrol.py)和[关场封装](../../backend/src/finintel/recording/envelope_store.py)。前者每 30 秒最多只读核对一场，后者每轮最多处理一次录制，有游标时等待 30 秒，无游标时等待 120 秒。两者遇到录制保护均让行。
 - [主 Worker](../../backend/src/finintel/live_maintenance.py)在已授权的长期模式下分阶段扫描、接续和补偿。两个批处理 Worker 只消费批分析队列。
 - [启动恢复](../../backend/src/finintel/entrypoints/recover.py)核对数据库、执行权和投递。尚未启用的周期报告、预测及备份计划不能据候选表推断已经定时运行。
 

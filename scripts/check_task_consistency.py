@@ -211,6 +211,10 @@ def audit(root: Path, expected: dict[str, str], *, current: bool = False) -> lis
             for row in rows[1:]:
                 cells = row.children
                 key, status = (cell.children[0].content for cell in cells[:2])
+                # 同一任务可保留冻结状态和后续进度，两个入口分别严格比对。
+                transition = re.fullmatch(r"([a-z_]+) → ([a-z_]+)", status)
+                if transition:
+                    status = transition.group(2 if current else 1)
                 assert row.map is not None
                 location = f"{source.name}:{row.map[0] + 1}"
                 # GFM 会截去多出的列，避免漏查最后一个链接。
