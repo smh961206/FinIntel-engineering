@@ -51,7 +51,8 @@ import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { DetailPageHeader } from "../components/DetailPageHeader";
 import { PageHeader } from "../components/PageHeader";
-import { History, X, Square } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+import { History, X, Square, Ellipsis } from "lucide-react";
 import { PanelHeader } from "../components/PanelHeader";
 import { platform } from "./creatorConfig";
 import {
@@ -547,20 +548,34 @@ function LiveRecord({ id }: { id: string }) {
                     : undefined
                 }
               />
-              <StopRecording key={session.id} session={session} />
-              <DeleteRecord
-                kind="live"
-                id={session.id}
-                name={liveTitle(session) + " · " + (name ?? "直播场次")}
-                revision={session.revision}
-                disabled={detail.isError}
-                blocker={
-                  session.session_state !== "CLOSED" && session.session_state !== "INTERRUPTED"
-                    ? "本场直播尚未结束，请在直播结束后再删除。"
-                    : session.delete_blocker
-                }
-                failedAsrAbandonCount={session.failed_asr_abandon_count ?? 0}
-              />
+              <Popover key={session.id}>
+                <PopoverTrigger asChild>
+                  <Button title="更多操作" className="@max-[36rem]:size-8 @max-[36rem]:px-0">
+                    <Ellipsis aria-hidden />
+                    <span className="@max-[36rem]:sr-only">更多操作</span>
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  aria-label="本场操作"
+                  className="flex flex-col gap-1 p-2"
+                >
+                  <StopRecording session={session} />
+                  <DeleteRecord
+                    kind="live"
+                    id={session.id}
+                    name={liveTitle(session) + " · " + (name ?? "直播场次")}
+                    revision={session.revision}
+                    disabled={detail.isError}
+                    blocker={
+                      session.session_state !== "CLOSED" && session.session_state !== "INTERRUPTED"
+                        ? "本场直播尚未结束，请在直播结束后再删除。"
+                        : session.delete_blocker
+                    }
+                    failedAsrAbandonCount={session.failed_asr_abandon_count ?? 0}
+                  />
+                </PopoverContent>
+              </Popover>
             </>
           )
         }

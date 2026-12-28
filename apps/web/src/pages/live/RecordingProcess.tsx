@@ -10,6 +10,8 @@ type Data = ReturnType<typeof processData>;
 export function ProcessTimeline({
   data,
   run,
+  duration,
+  impact,
   result,
   warning,
   children,
@@ -17,6 +19,8 @@ export function ProcessTimeline({
   children: React.ReactNode;
   data: Data;
   run: string;
+  duration: string;
+  impact: string;
   result: string;
   warning: boolean;
 }) {
@@ -31,15 +35,25 @@ export function ProcessTimeline({
             <Activity aria-hidden className="size-4 text-accent" />
             {data.status}
           </h3>
-          {data.health.warning && (
-            <p role="status" aria-label="录制健康" className="mt-1 text-xs text-warning">
+          {(data.health.warning || data.receiving) && (
+            <p
+              role="status"
+              aria-label="录制健康"
+              className={cn(
+                "mt-1 text-xs",
+                data.health.warning ? "text-warning" : "text-secondary",
+              )}
+            >
               {data.health.label}
             </p>
           )}
-          {run && <p className="mt-1 text-xs text-secondary">{run}</p>}
+          {duration && <p className="mt-1 text-xs text-secondary">{duration}</p>}
         </div>
         <p className={cn("text-xs", warning ? "text-warning" : "text-secondary")}>{result}</p>
       </div>
+      {impact && <p className="text-xs text-secondary">{impact}</p>}
+      <p className="text-xs text-secondary">{data.replay}</p>
+      {children}
       {data.noRun && <p className="text-secondary">{data.noRun}</p>}
       {data.recent && (
         <p className="rounded-md bg-surface-muted px-3 py-2 text-xs leading-5 wrap-anywhere">
@@ -47,78 +61,83 @@ export function ProcessTimeline({
           {data.recent}
         </p>
       )}
-      {children}
-      <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_17rem]">
-        <section className="surface-panel min-w-0 p-3 sm:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <PanelHeading as="h3" icon={Clock3}>
-              关键节点
-            </PanelHeading>
-            <label className="flex min-h-8 items-center gap-1.5 text-xs text-secondary">
-              <input
-                type="checkbox"
-                className="accent-accent"
-                checked={issues}
-                onChange={(e) => setIssues(e.target.checked)}
-              />
-              只看异常与恢复
-            </label>
-          </div>
-          <p className="mb-3 text-xs text-muted">{date} · 北京时间</p>
-          <ol aria-label="录制过程时间线">
-            {items.map((e) => {
-              const time = formatBeijingTime(e.at);
-              return (
-                <li key={e.at + e.title + e.detail} className="group flex gap-3">
-                  <time
-                    className="w-16 shrink-0 text-xs leading-5 text-secondary"
-                    dateTime={e.at}
-                    title={time}
-                  >
-                    {time.startsWith(date) ? time.slice(11) : time.slice(5)}
-                  </time>
-                  <div className="relative min-w-0 flex-1 border-l border-border pb-4 pl-4 md:grid md:grid-cols-[9rem_1fr] md:pb-5 group-last:border-transparent group-last:pb-0">
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "absolute top-1.5 -left-[4.5px] size-2 rounded-full ring-4 ring-surface",
-                        e.warning ? "bg-warning" : "bg-accent",
+      <details className="space-y-3">
+        <summary className="cursor-pointer text-sm font-medium text-accent">运行与重连详情</summary>
+        {run && <p className="text-xs text-secondary">{run}</p>}
+        <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_17rem]">
+          <section className="surface-panel min-w-0 p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <PanelHeading as="h3" icon={Clock3}>
+                关键节点
+              </PanelHeading>
+              <label className="flex min-h-8 items-center gap-1.5 text-xs text-secondary">
+                <input
+                  type="checkbox"
+                  className="accent-accent"
+                  checked={issues}
+                  onChange={(e) => setIssues(e.target.checked)}
+                />
+                只看异常与恢复
+              </label>
+            </div>
+            <p className="mb-3 text-xs text-muted">{date} · 北京时间</p>
+            <ol aria-label="录制过程时间线">
+              {items.map((e) => {
+                const time = formatBeijingTime(e.at);
+                return (
+                  <li key={e.at + e.title + e.detail} className="group flex gap-3">
+                    <time
+                      className="w-16 shrink-0 text-xs leading-5 text-secondary"
+                      dateTime={e.at}
+                      title={time}
+                    >
+                      {time.startsWith(date) ? time.slice(11) : time.slice(5)}
+                    </time>
+                    <div className="relative min-w-0 flex-1 border-l border-border pb-4 pl-4 md:grid md:grid-cols-[9rem_1fr] md:pb-5 group-last:border-transparent group-last:pb-0">
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "absolute top-1.5 -left-[4.5px] size-2 rounded-full ring-4 ring-surface",
+                          e.warning ? "bg-warning" : "bg-accent",
+                        )}
+                      />
+                      <p className={cn("font-medium", e.warning && "text-warning")}>{e.title}</p>
+                      <p className="mt-0.5 text-xs leading-5 wrap-anywhere text-secondary">
+                        {e.detail}
+                      </p>
+                      {e.extra && (
+                        <details className="mt-1 text-xs leading-5 wrap-anywhere md:col-span-2">
+                          <summary className="cursor-pointer text-warning">
+                            查看本次异常记录
+                          </summary>
+                          {e.extra}
+                        </details>
                       )}
-                    />
-                    <p className={cn("font-medium", e.warning && "text-warning")}>{e.title}</p>
-                    <p className="mt-0.5 text-xs leading-5 wrap-anywhere text-secondary">
-                      {e.detail}
-                    </p>
-                    {e.extra && (
-                      <details className="mt-1 text-xs leading-5 wrap-anywhere md:col-span-2">
-                        <summary className="cursor-pointer text-warning">查看本次异常记录</summary>
-                        {e.extra}
-                      </details>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-          {issues && !items.length && (
-            <p className="text-secondary">未找到带时间的异常或恢复节点。</p>
-          )}
-          {!data.runs.length && <p className="mt-3 text-xs text-muted">暂无逐次运行记录。</p>}
-        </section>
-        <section className="surface-panel min-w-0 p-3 sm:p-4">
-          <PanelHeading as="h3" icon={Radio}>
-            各环节状态
-          </PanelHeading>
-          <dl className="mt-1 divide-y divide-border">
-            {data.stages.map(([label, value]) => (
-              <div key={label} className="py-2.5 last:pb-0">
-                <dt className="text-xs text-secondary">{label}</dt>
-                <dd className="mt-1">{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+            {issues && !items.length && (
+              <p className="text-secondary">未找到带时间的异常或恢复节点。</p>
+            )}
+            {!data.runs.length && <p className="mt-3 text-xs text-muted">暂无逐次运行记录。</p>}
+          </section>
+          <section className="surface-panel min-w-0 p-3 sm:p-4">
+            <PanelHeading as="h3" icon={Radio}>
+              各环节状态
+            </PanelHeading>
+            <dl className="mt-1 divide-y divide-border">
+              {data.stages.map(([label, value]) => (
+                <div key={label} className="py-2.5 last:pb-0">
+                  <dt className="text-xs text-secondary">{label}</dt>
+                  <dd className="mt-1">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        </div>
+      </details>
     </>
   );
 }
