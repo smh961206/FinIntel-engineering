@@ -1230,7 +1230,7 @@ tasks:
       - backend/tests/integration/test_live_pipeline.py
   M1-03:
     status: in_progress
-    silent_packets_318: 747c087f 两段原声已独立提取，保留历史跳过标记。另两场无缺批。待真实新场次验证。
+    silent_packets_318: b67ef211 已发布本机主 Worker 和 Web，容器解码与隔离 Chrome 复验通过。747c087f 两段原声已独立提取，保留历史跳过标记。另两场无缺批。待真实新场次验证。
     retry_approval: 集成候选 9ff3d74a 含 f87421b3，真实识别、校对和分段重发均增加同任务同账本人工批准复核。旧许可、错业务类型和批准后尝试变化仍待交叉验证，未切换 Worker。见 docs/development/M1-07-delivery-316.md。
     delivery_316: bec666b1 已合入首尾时钟、累计采样与相邻包核验。历史 1 ms、33 ms 成因未定，待实播核对，不改原始覆盖。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-03.yaml
