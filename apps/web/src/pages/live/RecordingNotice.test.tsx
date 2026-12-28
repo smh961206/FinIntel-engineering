@@ -516,6 +516,7 @@ it("重连后已录时长只估算媒体尾片，时间轴的累计间隔单列"
   expect(screen.getByText("已确认 00:05:00.135")).toBeInTheDocument();
   expect(screen.queryByText("已确认时间轴跨度")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
+  fireEvent.click(screen.getByRole("tab", { name: "核验详情" }));
   expect(screen.getByText("已确认时间轴跨度")).toBeVisible();
   expect(screen.getByText("00:06:03.640")).toBeVisible();
   expect(screen.queryByText("00:06:21")).toBeNull();
@@ -544,6 +545,7 @@ it.each(["bilibili", "douyin"] as const)("%s 封存后详情和列表均排除�
   expect(screen.getByTitle("00:11:21.953")).toHaveTextContent("00:11:21");
   expect(screen.queryByText("时间轴跨度")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
+  fireEvent.click(screen.getByRole("tab", { name: "核验详情" }));
   expect(screen.getByText("时间轴跨度")).toBeVisible();
   expect(screen.getByText("00:11:30.286")).toBeVisible();
   expect(screen.getByRole("dialog")).toHaveTextContent("00:11:21.953");
@@ -734,6 +736,7 @@ it("媒体核验延期时单列原始采集跨度，首片尚未确认时不虚�
   expect(screen.getByText("00:00:14")).toBeVisible();
   expect(screen.queryByText("采集跨度")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
+  fireEvent.click(screen.getByRole("tab", { name: "核验详情" }));
   expect(screen.getByText("采集跨度")).toBeVisible();
   expect(screen.getByText("约00:02:05")).toBeVisible();
   view.rerender(
@@ -761,6 +764,7 @@ it("仅详情展示录制质量，跨运行接收间隔不折算成漏录", () =
   expect(screen.queryByText(/最近使用 FLV/)).toBeNull();
   expect(screen.queryByText(/录像有/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
+  fireEvent.click(screen.getByRole("tab", { name: "核验详情" }));
   expect(screen.getByRole("dialog", { name: "录制诊断" })).toHaveTextContent(
     "2 次运行 · 最近使用 FLV",
   );
@@ -779,6 +783,7 @@ it("仅详情展示录制质量，跨运行接收间隔不折算成漏录", () =
   );
   expect(screen.queryByText(/录像有/)).toBeNull();
   fireEvent.click(screen.getByText("录制诊断"));
+  fireEvent.click(screen.getByRole("tab", { name: "核验详情" }));
   expect(screen.getByText(/已确认 1 处缺失/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "关闭" }));
   expect(screen.queryByText("FLV 候选 DNS 失败")).toBeNull();
@@ -815,6 +820,7 @@ it("单列已核验片内缺口扣除后的录像时长，不按收包间隔推�
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
+  fireEvent.click(screen.getByRole("tab", { name: "核验详情" }));
   expect(screen.getByText("00:08:47.253")).toBeVisible();
   expect(screen.getByText("扣除片内缺口后")).toBeVisible();
   expect(screen.getByText("00:07:14.849")).toBeVisible();
@@ -850,6 +856,7 @@ it("诊断复制使用完整场次编号和最新核验结果，Esc 返回入口
   const view = render(detail(quality));
   const trigger = screen.getByRole("button", { name: "录制诊断" });
   await user.click(trigger);
+  fireEvent.click(screen.getByRole("tab", { name: "核验详情" }));
   expect(screen.getByText("已核验范围内未发现缺口")).toBeVisible();
   expect(screen.queryByText("指标说明")).toBeNull();
   const heading = screen.getByRole("heading", { name: "录制诊断" });
@@ -890,6 +897,7 @@ it("仅有停录和分片复核信息时也能打开诊断并复制，页头不�
   await user.hover(screen.getByText("已结束 · 录制中断"));
   expect(screen.queryByText(/录制或封存失败|分片待复核|累计自动重试/)).toBeNull();
   await user.click(screen.getByRole("button", { name: "录制诊断" }));
+  fireEvent.click(screen.getByRole("tab", { name: "核验详情" }));
   expect(screen.getByText("录制流程异常结束")).toBeVisible();
   expect(screen.getByText("历史运行未保存终止异常详情")).toBeVisible();
   expect(screen.getByText("已独立核验")).toBeVisible();
@@ -926,6 +934,7 @@ it("正式录像缺口扫描已完成时，临时分片待复核不覆盖已核�
   };
   const view = render(<DetailSession session={session} gapPending />);
   await user.click(screen.getByRole("button", { name: "录制诊断" }));
+  fireEvent.click(screen.getByRole("tab", { name: "核验详情" }));
   expect(screen.getByText("已核验范围内未发现缺口")).toBeVisible();
   expect(screen.getByText("已独立核验")).toBeVisible();
   expect(screen.getByText("部分分片待复核")).toBeVisible();
@@ -985,6 +994,7 @@ it.each(["OperationalError", "RecordingDatabaseBusy"])(
       />,
     );
     await user.click(screen.getByRole("button", { name: "录制诊断" }));
+    fireEvent.click(screen.getByRole("tab", { name: "核验详情" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("00:20:19.255");
     expect(dialog).toHaveTextContent("00:21:55.133");
@@ -1022,6 +1032,7 @@ it("录制诊断各区块使用同一卡片样式，标题位于卡片内", asyn
   };
   render(<DetailSession session={session} />);
   await user.click(screen.getByRole("button", { name: "录制诊断" }));
+  fireEvent.click(screen.getByRole("tab", { name: "核验详情" }));
   const dialog = screen.getByRole("dialog", { name: "录制诊断" });
   const cards = [...dialog.querySelectorAll(".surface-panel")];
   expect(cards.length).toBeGreaterThanOrEqual(5);
@@ -1034,4 +1045,60 @@ it("录制诊断各区块使用同一卡片样式，标题位于卡片内", asyn
     "surface-panel",
   );
   expect(screen.queryByText("已登记媒体覆盖率")).toBeNull();
+});
+
+it("录制过程分开重试、候选失败、恢复和停录，文件页只展示可核对的清单数据", async () => {
+  const user = userEvent.setup();
+  const s: ApiSchemas["LiveSession"] = {
+    ...sample,
+    session_state: "CLOSED",
+    ended_at: "2026-12-18T01:00:00Z",
+    recording_stop_reason: "OFFLINE",
+    recording_runs: [
+      {
+        run_no: 1,
+        started_at: "2026-12-18T00:00:03Z",
+        first_at: "2026-12-18T00:00:04Z",
+        ended_at: "2026-12-18T00:00:12Z",
+        archive: "PARTIAL",
+        retired: false,
+        stop_reason: "NETWORK",
+        candidate_failure: "FLV:DNS_NAME_NOT_FOUND",
+        ts_bytes: 0,
+        ts_count: 0,
+      },
+      {
+        run_no: 2,
+        started_at: "2026-12-18T00:00:30Z",
+        first_at: "2026-12-18T00:00:34Z",
+        ended_at: "2026-12-18T00:59:58Z",
+        archive: "FINAL",
+        retired: false,
+        stop_reason: "OFFLINE",
+        mkv_count: 2,
+        mkv_bytes: 4096,
+      },
+    ],
+  };
+  render(<RecordingDiagnostics session={s} gapPending={false} playback={{ failed: true }} />);
+  await user.click(screen.getByRole("button", { name: "录制诊断" }));
+  expect(screen.getByRole("tab", { name: "录制过程" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByText(/第 2 次运行已收到媒体/)).toBeVisible();
+  expect(screen.getByText("回放索引读取失败")).toBeVisible();
+  expect(screen.getByText("停录时检测到平台未开播")).toBeVisible();
+  await user.click(screen.getByLabelText("只看异常与恢复"));
+  expect(screen.queryByText("平台开播")).toBeNull();
+  expect(screen.getByText("续录收到媒体")).toBeVisible();
+  await user.click(screen.getByText("查看本次异常记录"));
+  expect(screen.getByText(/DNS_NAME_NOT_FOUND/)).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "文件与清理" }));
+  expect(screen.getByText("部分记录 0 B")).toBeVisible();
+  expect(screen.getByText("部分记录 4.0 KiB")).toBeVisible();
+  expect(screen.getByText("大小未记录")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /删除|立即清理/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "复制诊断信息" }));
+  const copy = await navigator.clipboard.readText();
+  expect(copy).toContain("DNS_NAME_NOT_FOUND");
+  expect(copy).toContain("TS 临时分片 部分记录 0 B");
+  expect(copy.indexOf("收到首份媒体")).toBeLessThan(copy.indexOf("续录收到媒体"));
 });

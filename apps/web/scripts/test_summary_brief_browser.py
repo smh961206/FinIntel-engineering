@@ -44,6 +44,28 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "lag_ms": None,
         "revision": 1,
         "detected_at": "2026-12-24T00:00:00Z",
+        "recording_runs": [
+            {
+                "run_no": 1,
+                "started_at": "2026-12-24T00:00:01Z",
+                "first_at": "2026-12-24T00:00:03Z",
+                "stalled_at": "2026-12-24T00:15:20Z",
+                "recovered_at": "2026-12-24T00:15:27Z",
+                "last_at": "2026-12-24T01:04:01Z",
+                "ended_at": "2026-12-24T01:04:02Z",
+                "first_registered_at": "2026-12-24T01:04:04Z",
+                "stop_reason": "STREAM_ENDED",
+                "protocol": "FLV",
+                "archive": "FINAL",
+                "input_parts": 2,
+                "input_bytes": 320000000,
+                "ts_count": 640,
+                "ts_bytes": 332000000,
+                "mkv_count": 64,
+                "mkv_bytes": 319000000,
+                "retired": False,
+            }
+        ],
         "recording_quality": {
             "runs": 1,
             "verified_gap_count": 1,
@@ -214,6 +236,19 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     diagnostic.click()
     dialog = page.get_by_role("dialog", name="录制诊断")
     expect(dialog).to_contain_text("录像双轨 · 已确认 1 处缺失")
+    expect(dialog.get_by_role("tab", name="录制过程")).to_have_attribute("aria-selected", "true")
+    expect(dialog).to_contain_text("已索引 1 段录像")
+    expect(dialog).to_contain_text("首片录像登记")
+    assert dialog.evaluate("el => [...el.querySelectorAll('[role=tabpanel], [data-dialog-section=body]')].every(x => x.scrollWidth <= x.clientWidth)")
+    dialog.get_by_label("只看异常与恢复").check()
+    expect(dialog).to_contain_text("重连后收到媒体")
+    expect(dialog).not_to_contain_text("首片录像登记")
+    dialog.get_by_role("tab", name="文件与清理").click()
+    expect(dialog).to_contain_text("316.6 MiB")
+    dialog.get_by_text("按运行查看").first.click()
+    expect(dialog).to_contain_text("640片")
+    dialog.get_by_role("tab", name="文件与清理").press("ArrowRight")
+    expect(dialog.get_by_role("tab", name="核验详情")).to_have_attribute("aria-selected", "true")
     expect(dialog).to_contain_text("00:17:49.973–00:18:01.655")
     expect(dialog).to_contain_text("已登记但转写待核验")
     expect(dialog).not_to_contain_text("转写失败待处理")

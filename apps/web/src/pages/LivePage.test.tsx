@@ -1857,6 +1857,7 @@ it("仅回放索引报告核验未完成时，诊断弹窗可用且画面无核�
   expect(await screen.findByLabelText("录像播放器")).toBeVisible();
   expect(screen.queryByText(/媒体缺口待核验|尚未核验完成/)).toBeNull();
   await userEvent.setup().click(await screen.findByRole("button", { name: "录制诊断" }));
+  await userEvent.click(screen.getByRole("tab", { name: "核验详情" }));
   expect(screen.getByRole("dialog")).toHaveTextContent("回放索引存在待核验的媒体或归档记录");
 });
 
@@ -1931,6 +1932,7 @@ it("录制诊断与处理进度同为页头按钮，分别打开录制核验和�
   await userEvent.setup().click(diagnostics);
   const report = screen.getByRole("dialog", { name: "录制诊断" });
   expect(report).toHaveTextContent("暂无已确认缺口");
+  await userEvent.click(within(report).getByRole("tab", { name: "核验详情" }));
   expect(report).toHaveTextContent("未登记音频2 处");
   expect(report).toHaveTextContent("00:17:49.973–00:18:01.655");
   expect(report).not.toHaveTextContent("转写失败待处理");

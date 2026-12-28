@@ -1,0 +1,276 @@
+import type { ApiSchemas } from "../../api/client";
+import { formatBeijingTime, formatBytes } from "../../lib/utils";
+import { recordingStatus, sessionStatus } from "./sessionPresentation";
+import { candidateFailureLabel, reasons, stopErrorLabel } from "./recordingLabels";
+
+type Session = ApiSchemas["LiveSession"];
+type Run = ApiSchemas["RecordingRunTrace"];
+
+export type PlaybackEvidence = {
+  index?: ApiSchemas["LivePlayback"] | undefined;
+  failed?: boolean;
+};
+
+const archiveLabels = {
+  UNKNOWN: "无最终清单记录",
+  FINAL: "已登记最终清单",
+  PARTIAL: "临时分片待复核",
+  PENDING: "归档或核验待完成",
+};
+
+interface Event {
+  at: string;
+  title: string;
+  detail: string;
+  warning?: boolean;
+  extra?: string;
+  recovery?: boolean;
+}
+
+function abnormalStop(run: Run) {
+  return !!run.stop_reason && !["OFFLINE", "STREAM_ENDED", "MANUAL"].includes(run.stop_reason);
+}
+
+function recentIssue(runs: Run[]) {
+  const run = [...runs]
+    .reverse()
+    .find((r) => r.candidate_failure || r.stop_error || r.stalled_at || abnormalStop(r));
+  if (!run) return "";
+  const issue = run.stop_error
+    ? stopErrorLabel(run.stop_error)
+    : abnormalStop(run) && run.stop_reason
+      ? reasons[run.stop_reason]
+      : run.stalled_at
+        ? "媒体接收停滞"
+        : run.candidate_failure
+          ? "候选取流失败 · " + candidateFailureLabel(run.candidate_failure)
+          : "";
+  const next = runs.find(
+    (r) =>
+      r.run_no > run.run_no &&
+      r.first_at &&
+      (!run.ended_at || Date.parse(r.first_at) >= Date.parse(run.ended_at)),
+  );
+  const recovery = next
+    ? "第 " + String(next.run_no) + " 次运行已收到媒体"
+    : !run.stop_error &&
+        !abnormalStop(run) &&
+        run.stalled_at &&
+        run.recovered_at &&
+        Date.parse(run.recovered_at) > Date.parse(run.stalled_at)
+      ? "随后重连成功，已收到媒体"
+      : "";
+  return ["第 " + String(run.run_no) + " 次运行", issue, recovery].filter(Boolean).join(" · ");
+}
+
+function events(s: Session) {
+  const items: Event[] = [];
+  if (s.started_at)
+    items.push({ at: s.started_at, title: "平台开播", detail: "平台记录的开播时间" });
+  items.push({ at: s.detected_at, title: "轮询发现直播", detail: "首次检测到本场直播" });
+  if (s.poll_last_success_at && Date.parse(s.poll_last_success_at) >= Date.parse(s.detected_at))
+    items.push({ at: s.poll_last_success_at, title: "最近成功轮询", detail: "本场直播间状态检测" });
+  let received = false;
+  for (const run of s.recording_runs ?? []) {
+    const label = "第 " + String(run.run_no) + " 次";
+    const protocol = run.protocol ? " · " + run.protocol : "";
+    const error = run.stop_error && stopErrorLabel(run.stop_error);
+    const candidate = run.candidate_failure && candidateFailureLabel(run.candidate_failure);
+    const extra = [candidate && "取流候选失败 · " + candidate, error].filter(Boolean).join(" · ");
+    items.push({
+      at: run.started_at,
+      title: "启动录制",
+      detail: label + "运行",
+      extra: !run.ended_at ? extra : "",
+    });
+    if (run.first_at) {
+      items.push({
+        at: run.first_at,
+        title: received ? "续录收到媒体" : "收到首份媒体",
+        detail: label + "运行" + protocol,
+        recovery: received,
+      });
+      received = true;
+    }
+    if (run.stalled_at)
+      items.push({
+        at: run.stalled_at,
+        title: "媒体接收停滞",
+        detail: label + "运行" + protocol,
+        warning: true,
+      });
+    if (run.recovered_at)
+      items.push({
+        at: run.recovered_at,
+        title: "重连后收到媒体",
+        recovery: true,
+        detail: label + "运行" + protocol,
+      });
+    if (run.last_at && run.last_at !== run.first_at)
+      items.push({ at: run.last_at, title: "最近收到媒体", detail: label + "运行" + protocol });
+    if (run.ended_at)
+      items.push({
+        at: run.ended_at,
+        title: "本次运行结束",
+        detail: label + " · " + (run.stop_reason ? reasons[run.stop_reason] : "未记录原因"),
+        warning: !!error || abnormalStop(run),
+        extra,
+      });
+    if (run.first_registered_at)
+      items.push({
+        at: run.first_registered_at,
+        title: "首片录像登记",
+        detail: label + "运行 · MKV",
+      });
+  }
+  if (s.ended_at) items.push({ at: s.ended_at, title: "场次结束", detail: "场次记录的结束时间" });
+  return items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+function playbackLabel({ index, failed }: PlaybackEvidence) {
+  if (failed) return "回放索引读取失败";
+  if (!index) return "暂无回放索引";
+  const video = index.items.filter((item) => item.kind === "VIDEO").length;
+  const unavailable = index.items.filter((item) => item.kind === "UNAVAILABLE").length;
+  return (
+    [
+      index.live && "有直播回看窗口",
+      video && "已索引 " + String(video) + " 段录像",
+      unavailable && String(unavailable) + " 段不可用",
+    ]
+      .filter(Boolean)
+      .join(" · ") || "暂无可播放片段"
+  );
+}
+
+function inventory(s: Session) {
+  const runs = s.recording_runs ?? [];
+  const blocked =
+    s.session_state !== "CLOSED"
+      ? "场次尚未关闭"
+      : !runs.length
+        ? "缺少逐次录制记录"
+        : runs.some((r) => r.retired)
+          ? "存在已纳入删除计划的运行，请先核对清理记录"
+          : runs.some((r) => !r.ended_at)
+            ? "仍有运行未结束"
+            : s.recording_validation_state ||
+                runs.some((r) => r.archive !== "FINAL" || !r.mkv_count)
+              ? "封存或核验记录不完整"
+              : "尚未核实转写、读取、导出和恢复依赖是否全部释放";
+  const formats = [
+    {
+      title: "TS 临时分片",
+      note: "供直播回看和转写使用。依赖释放、确认能从正式录像重建后优先回收。",
+      count: "ts_count",
+      bytes: "ts_bytes",
+      unit: "片",
+    },
+    {
+      title: "原始输入与分卷",
+      note: "用于断流恢复和复核。需证明音视频内容、顺序和时间轴完整，且恢复不再依赖原件。",
+      count: "input_parts",
+      bytes: "input_bytes",
+      unit: "卷",
+    },
+    {
+      title: "MKV 正式录像",
+      note: "用于归档和历史回放。默认保留 7 天，锁定或仍被使用的录像继续保留。",
+      count: "mkv_count",
+      bytes: "mkv_bytes",
+      unit: "片",
+    },
+  ] as const;
+  return {
+    blocked,
+    formats: formats.map((f) => {
+      const rows = runs.map((r) => {
+        const bytes = r[f.bytes];
+        return {
+          archive: archiveLabels[r.archive],
+          label: "第 " + String(r.run_no) + " 次运行",
+          value:
+            [
+              r[f.count] != null && String(r[f.count]) + f.unit,
+              bytes != null && formatBytes(bytes),
+              r.retired && "已纳入删除计划",
+            ]
+              .filter(Boolean)
+              .join(" · ") || "未记录",
+        };
+      });
+      const known = runs.map((r) => r[f.bytes]).filter((n): n is number => n != null);
+      const size = known.length
+        ? (known.length < runs.length ? "部分记录 " : "") +
+          formatBytes(known.reduce((a, b) => a + b, 0))
+        : "大小未记录";
+      return { ...f, size, rows };
+    }),
+  };
+}
+
+export function processData(s: Session, playback: PlaybackEvidence) {
+  const timeline = events(s);
+  const files = inventory(s);
+  const runs = s.recording_runs ?? [];
+  const latest = runs.at(-1);
+  const status = [sessionStatus(s).label, recordingStatus(s).label].filter(Boolean).join(" · ");
+  const archive = latest
+    ? "第 " + String(latest.run_no) + " 次 · " + archiveLabels[latest.archive]
+    : s.recording_validation_state === "PENDING"
+      ? "归档或核验待完成"
+      : s.recording_validation_state === "PARTIAL"
+        ? "临时分片待复核"
+        : "暂无逐次封存记录";
+  const poll = { LIVE: "直播中", OFFLINE: "未开播", UNKNOWN: "待确认" }[s.platform_state];
+  const stages = [
+    [
+      "直播间轮询",
+      (s.ended_at ? "场次记录 · " : "") +
+        poll +
+        (s.poll_next_at ? " · 下次计划 " + formatBeijingTime(s.poll_next_at) : ""),
+    ],
+    ["录像封存", archive],
+    ...(s.recording_stop_reason &&
+    !["STARTING", "RECORDING", "STOPPING"].includes(s.recording_state)
+      ? [
+          [
+            s.recording_state === "RETRY_WAIT" ? "上次尝试" : "停录原因",
+            reasons[s.recording_stop_reason],
+          ],
+        ]
+      : []),
+    ["本地回放", playbackLabel(playback)],
+    ["外部上传", "未接入上传服务"],
+    ["多格式清理", "未启用自动回收"],
+  ];
+  const text = [
+    status,
+    ...stages.map((row) => row.join(" ")),
+    ...timeline.map((e) =>
+      [formatBeijingTime(e.at), e.title, e.detail, e.extra].filter(Boolean).join(" "),
+    ),
+    "清理保护 " + files.blocked,
+    ...files.formats.flatMap((f) => [
+      f.title + " " + f.size,
+      ...f.rows.map((r) => r.label + " " + r.value),
+    ]),
+    ...runs.map((r) => "第 " + String(r.run_no) + " 次 · " + archiveLabels[r.archive]),
+  ];
+  const noRun =
+    s.recording_state === "NOT_RECORDED"
+      ? "尚未创建录制。场次检测时间 " + formatBeijingTime(s.detected_at) + " · 平台状态 " + poll
+      : "";
+  const recent = recentIssue(runs);
+  return {
+    timeline,
+    files,
+    status,
+    stages,
+    text: [...text, noRun, recent],
+    runs,
+    noRun,
+    recent,
+    detected: s.detected_at,
+  };
+}

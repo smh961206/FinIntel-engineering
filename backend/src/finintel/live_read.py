@@ -50,7 +50,14 @@ from finintel.live_health import (
     stage_overview,
 )
 from finintel.recording.live_hls import published_tail
-from finintel.recording.quality import RecordingQuality, quality_columns, summarize
+from finintel.recording.quality import (
+    RecordingQuality,
+    RecordingRunTrace,
+    StopReason,
+    quality_columns,
+    run_trace,
+    summarize,
+)
 from finintel.recording.retirement import recording_files_retired
 from finintel.recording.retry import automatic_retry
 from finintel.search import contains, label_selected, search_terms
@@ -245,24 +252,7 @@ class SessionView(BaseModel):
     started_at: AwareDatetime | None
     ended_at: AwareDatetime | None
     recorded_ms: int = Field(ge=0)
-    recording_stop_reason: (
-        Literal[
-            "NETWORK",
-            "TIMEOUT",
-            "STREAM_ENDED",
-            "STATUS_STALE",
-            "AUTH_UNKNOWN",
-            "AUTH_BLOCKED",
-            "OFFLINE",
-            "TARGET_CHANGED",
-            "MANUAL",
-            "PERMISSION_DENIED",
-            "PRECHECK",
-            "STORAGE",
-            "FAILURE",
-        ]
-        | None
-    ) = None
+    recording_stop_reason: StopReason | None = None
     recording_validation_state: Literal["PENDING", "PARTIAL"] | None = None
     recording_input_stalled: bool = False
     recording_live_after_stop: bool = False
@@ -293,6 +283,9 @@ class SessionDetail(SessionView):
     task_groups: list[LiveTaskGroup] = Field(default_factory=list)
     analysis_progress: LiveAnalysisProgress | None = None
     recording_quality: RecordingQuality | None = None
+    recording_runs: list[RecordingRunTrace] = Field(default_factory=list)
+    poll_last_success_at: AwareDatetime | None = None
+    poll_next_at: AwareDatetime | None = None
     delete_blocker: str | None
     failed_asr_abandon_count: int = Field(default=0, ge=0)
 
@@ -671,7 +664,15 @@ PENDING_STATES = {
 
 
 def detail_query(session_id: UUID) -> Select[*tuple[Any, ...]]:
-    return session_query().add_columns(*quality_columns()).where(LiveSession.id == session_id)
+    return (
+        session_query()
+        .add_columns(
+            *quality_columns(),
+            MonitorCursor.last_success_at.label("poll_last_success_at"),
+            MonitorCursor.next_poll_at.label("poll_next_at"),
+        )
+        .where(LiveSession.id == session_id)
+    )
 
 
 def _group_state(state: str) -> str:
@@ -1094,6 +1095,11 @@ def build_live_router(
                 delete_blocker=blocker,
                 failed_asr_abandon_count=abandon_count,
                 recording_quality=quality,
+                recording_runs=[
+                    trace for run in row.get("quality_runs") or [] if (trace := run_trace(run))
+                ],
+                poll_last_success_at=row.get("poll_last_success_at"),
+                poll_next_at=row.get("poll_next_at"),
                 analysis_progress=progress,
             )
 

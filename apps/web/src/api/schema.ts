@@ -3153,6 +3153,50 @@ export interface components {
             ffmpeg_exit_code?: number | null;
         };
         /**
+         * @description 按运行序号返回的本场录制证据。字节数为清单或登记值，不代表磁盘实占或可回收量。时间缺失不补算。
+         * @example {
+         *       "run_no": 1,
+         *       "started_at": "2026-12-28T01:00:01Z",
+         *       "first_at": "2026-12-28T01:00:03Z",
+         *       "protocol": "FLV",
+         *       "archive": "PENDING",
+         *       "retired": false
+         *     }
+         */
+        RecordingRunTrace: {
+            run_no: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ended_at?: string | null;
+            /** Format: date-time */
+            first_at?: string | null;
+            /** Format: date-time */
+            last_at?: string | null;
+            /** Format: date-time */
+            recovered_at?: string | null;
+            /** Format: date-time */
+            stalled_at?: string | null;
+            /** @enum {string|null} */
+            protocol?: "FLV" | "HLS" | null;
+            /** @enum {string|null} */
+            stop_reason?: "NETWORK" | "TIMEOUT" | "STREAM_ENDED" | "STATUS_STALE" | "AUTH_UNKNOWN" | "AUTH_BLOCKED" | "OFFLINE" | "TARGET_CHANGED" | "MANUAL" | "PERMISSION_DENIED" | "PRECHECK" | "STORAGE" | "FAILURE" | null;
+            candidate_failure?: string | null;
+            stop_error?: components["schemas"]["RecordingStopError"] | null;
+            /** @enum {string} */
+            archive: "FINAL" | "PARTIAL" | "PENDING" | "UNKNOWN";
+            /** @description 运行已纳入本场删除计划，不等于磁盘已释放 */
+            retired: boolean;
+            /** Format: date-time */
+            first_registered_at?: string | null;
+            input_bytes?: number | null;
+            input_parts?: number | null;
+            mkv_count?: number | null;
+            mkv_bytes?: number | null;
+            ts_count?: number | null;
+            ts_bytes?: number | null;
+        };
+        /**
          * @description 仅直播详情。DNS 按最终失败的 FLV 候选计数。媒体缺口只汇总已登记双轨 PTS 区间，跨运行和未核验部分不推算。
          * @example {
          *       "runs": 2,
@@ -3352,6 +3396,18 @@ export interface components {
             task_groups?: components["schemas"]["LiveTaskGroup"][];
             stage_health?: components["schemas"]["LiveStageHealth"][];
             analysis_progress?: components["schemas"]["LiveAnalysisProgress"] | null;
+            /** @description 仅详情，逐运行的脱敏过程记录。旧服务可省略。 */
+            recording_runs?: components["schemas"]["RecordingRunTrace"][];
+            /**
+             * Format: date-time
+             * @description 仅详情，当前绑定同场监控最近一次成功时间。
+             */
+            poll_last_success_at?: string | null;
+            /**
+             * Format: date-time
+             * @description 仅详情，同场监控下次计划时间，不代表已执行。
+             */
+            poll_next_at?: string | null;
             recording_quality?: components["schemas"]["RecordingQuality"] | null;
             /** @description 仅详情返回。非空文本为当前禁止删除的原因，null 表示可确认删除。删除时服务端重新检查。 */
             delete_blocker?: string | null;

@@ -36,6 +36,7 @@ from .rolling import (
     live_rolling_policy,
     publish_manifest,
     sealed_digest,
+    spool_inventory,
 )
 from .session import Session
 
@@ -261,6 +262,7 @@ async def finalize_deferred(database: Database, root: Path, run_id: UUID) -> Non
             info.update(
                 {
                     "manifest": "manifest.json",
+                    **spool_inventory(manifest),
                     "manifest_sha256": digest,
                     "audio_batches": (len(result.spools) + 4) // 5,
                     "last_end_ms": videos[-1].end_ms,

@@ -25,78 +25,17 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../../components/ui/dialog";
-import { cn, formatBeijingTime } from "../../lib/utils";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
+import { ProcessTimeline, RecordingFiles } from "./RecordingProcess";
+import { processData, type PlaybackEvidence } from "./recordingProcessData";
+import { candidateFailureLabel, reasons, stopErrorLabel } from "./recordingLabels";
+import { cn } from "../../lib/utils";
 import { offset } from "./playbackTime";
 import { recordingInputStalled, showsRecordedDuration } from "./sessionPresentation";
 import { stageFailed } from "./stageStatus";
 import { liveTitle } from "./sessionTitle";
 
 type Session = ApiSchemas["LiveSession"];
-
-const reasons: Record<NonNullable<Session["recording_stop_reason"]>, string> = {
-  NETWORK: "媒体连接中断",
-  TIMEOUT: "读取媒体超时",
-  STREAM_ENDED: "媒体流已结束",
-  STATUS_STALE: "上次直播检测结果已过期",
-  AUTH_UNKNOWN: "暂时无法核验授权",
-  AUTH_BLOCKED: "授权不可用，请检查平台登录",
-  OFFLINE: "停录时检测到平台未开播",
-  TARGET_CHANGED: "绑定、授权或场次状态已变化",
-  MANUAL: "已请求手动停录",
-  PERMISSION_DENIED: "媒体服务器拒绝访问",
-  PRECHECK: "录制启动检查未通过",
-  STORAGE: "存储空间不足",
-  FAILURE: "录制流程异常结束",
-};
-
-function stopErrorLabel(error: ApiSchemas["RecordingStopError"]) {
-  const stages = {
-    PRECHECK: "启动检查",
-    CAPTURE: "录制采集",
-    FINALIZE: "录像封存",
-    PUBLISH: "清单发布",
-  };
-  const exceptionLabels: Record<string, string> = {
-    InputJournalReadIncomplete: "原始媒体缓冲读取不完整",
-    InputJournalWriteInterrupted: "原始媒体缓冲写入中断",
-    SpoolTimelineError: "媒体分片时间轴校验失败",
-    RecorderProcessFailed: "录制子进程异常退出",
-    MediaPermissionDenied: "媒体访问权限被拒绝",
-    StoragePressure: "录制存储空间不足",
-    OperationalError: "数据库操作失败",
-    RecordingDatabaseBusy: "数据库持续繁忙，录制状态写入未完成",
-  };
-  const kind = error.exception_type;
-  const exception = kind && exceptionLabels[kind] ? `${exceptionLabels[kind]}（${kind}）` : kind;
-  return [
-    error.stage && stages[error.stage],
-    exception,
-    error.errno != null && [error.errno_name, `errno ${error.errno}`].filter(Boolean).join(" / "),
-    error.ffmpeg_error_code && `FFmpeg ${error.ffmpeg_error_code}`,
-    error.ffmpeg_exit_code != null && `退出码 ${error.ffmpeg_exit_code}`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-function candidateFailureLabel(value: string) {
-  const [protocol, code] = value.split(":");
-  const labels: Record<string, string> = {
-    IPC_TIMEOUT: "本地媒体出口通信超时",
-    IPC_EOF: "本地媒体出口连接提前关闭",
-    IPC_UNAVAILABLE: "本地媒体出口连接不可用",
-    DNS_NAME_NOT_FOUND: "DNS 域名解析失败",
-    DNS_TIMEOUT: "DNS 解析超时",
-    HEADER_INTERRUPTED: "读取 FLV 头部中断",
-    NOT_FOUND: "媒体资源不存在",
-    REDIRECT_REJECTED: "媒体重定向未通过校验",
-    HLS_REFERENCE_REJECTED: "HLS 资源引用未通过校验",
-    FIRST_SEGMENT_STALLED: "首个媒体分片接收停滞",
-    FIRST_SEGMENT_FAILED: "首个媒体分片获取失败",
-    PLAYLIST_FAILED: "媒体播放清单读取失败",
-  };
-  return `${protocol} ${labels[code ?? ""] ?? "取流失败"}（${code}）`;
-}
 
 function seconds(ms: number | null) {
   return ms === null ? "暂无记录" : `${(ms / 1000).toFixed(3)} 秒`;
@@ -211,10 +150,12 @@ export function RecordingDiagnostics({
   session: s,
   gapPending,
   defaultOpen = false,
+  playback = {},
 }: {
   session: Session;
   gapPending: boolean;
   defaultOpen?: boolean;
+  playback?: PlaybackEvidence;
 }) {
   const [manual, setManual] = useState<string | null>(null);
   const active = recordingDiagnosticsActive(s, gapPending);
@@ -263,9 +204,6 @@ export function RecordingDiagnostics({
     input > (span ?? s.recorded_ms);
   const shown = raw ? input : span;
   const hasSpan = showsRecordedDuration(s) && shown !== undefined && shown > s.recorded_ms;
-  const noReport = !hasSpan && !q && !rows.length;
-  const noRun = s.recording_state === "NOT_RECORDED";
-  if (noReport && !noRun && !defaultOpen) return null;
   return (
     <>
       <Dialog
@@ -279,7 +217,7 @@ export function RecordingDiagnostics({
       >
         <DialogTrigger asChild>
           <Button
-            title={active ? "本场录制或核验进行中，查看录制诊断" : "查看录制核验与取流记录"}
+            title="查看录制过程、文件与核验记录"
             aria-label="录制诊断"
             className="relative @max-[36rem]:size-8 @max-[36rem]:px-0"
           >
@@ -303,7 +241,7 @@ export function RecordingDiagnostics({
             )}
           </Button>
         </DialogTrigger>
-        <DialogContent variant="detail" className="text-sm tabular-nums">
+        <DialogContent variant="detail" className="h-[min(760px,90dvh)] text-sm tabular-nums">
           <DialogHeader className="flex items-center gap-2 pr-14 pl-4 sm:pl-5">
             <DialogTitle icon={Activity} className="shrink-0 whitespace-nowrap">
               录制诊断
@@ -320,26 +258,15 @@ export function RecordingDiagnostics({
             </span>
             <DialogDescription className="sr-only">{liveTitle(s)}</DialogDescription>
           </DialogHeader>
-          {noReport ? (
-            <DialogBody className="space-y-2">
-              <h3 className="font-medium">{noRun ? "尚未创建录制" : "暂无录制核验记录"}</h3>
-              <p className="text-secondary">场次检测时间 {formatBeijingTime(s.detected_at)}</p>
-              <p className="text-secondary">
-                平台状态{" "}
-                {{ LIVE: "直播中", OFFLINE: "未开播", UNKNOWN: "待确认" }[s.platform_state]}
-              </p>
-              {noRun && <p className="text-muted">本场暂无取流、重试或停录记录。</p>}
-            </DialogBody>
-          ) : (
-            <DiagnosticReport
-              rows={rows}
-              pending={gapPending || !!s.recording_validation_state}
-              session={s}
-              span={hasSpan ? shown : null}
-              raw={raw}
-              onBlocked={setManual}
-            />
-          )}
+          <DiagnosticReport
+            playback={playback}
+            rows={rows}
+            pending={gapPending || !!s.recording_validation_state}
+            session={s}
+            span={hasSpan ? shown : null}
+            raw={raw}
+            onBlocked={setManual}
+          />
         </DialogContent>
       </Dialog>
       <ManualCopy text={manual} close={() => setManual(null)} />
@@ -385,6 +312,7 @@ function DiagnosticReport({
   session: s,
   rows,
   pending,
+  playback,
   span,
   raw,
   onBlocked,
@@ -392,11 +320,14 @@ function DiagnosticReport({
   session: Session;
   rows: string[][];
   pending: boolean;
+  playback: PlaybackEvidence;
   span: number | null;
   raw: boolean;
   onBlocked: (text: string) => void;
 }) {
   const q = s.recording_quality;
+  const [tab, setTab] = useState("process");
+  const process = processData(s, playback);
   const gap = q && q.verified_gap_count > 0;
   const audio = audioDiagnostics(s);
   // 回放索引的待核验标记还涵盖临时分片和延期归档。
@@ -463,6 +394,7 @@ function DiagnosticReport({
     return [
       `录制诊断 · ${liveTitle(s)} #${s.id}`,
       run,
+      ...process.text,
       result,
       note,
       ...durationRows.map((row) => row.join(" ")),
@@ -477,66 +409,91 @@ function DiagnosticReport({
   }
   return (
     <>
-      <DialogBody
-        tabIndex={0}
-        aria-label="诊断详情"
-        role="region"
-        className="space-y-4 p-4 focus-visible:-outline-offset-2 sm:p-5"
-      >
-        <section className="surface-panel space-y-2 p-3 sm:p-4">
-          <div className="flex items-start gap-2">
-            <Icon
-              aria-hidden
-              className={cn(
-                "mt-0.5 size-4 shrink-0",
-                gap ? "text-warning" : q && !incomplete ? "text-success" : "text-accent",
-              )}
-            />
-            <div>
-              <p className={cn("text-sm font-semibold", gap && "text-warning")}>{result}</p>
-              {note && <p className="mt-1 text-xs leading-5 text-secondary">{note}</p>}
-            </div>
-          </div>
-          {run && <p className="pl-6 text-xs text-secondary">{run}</p>}
-        </section>
-        {durationRows.length > 0 && (
-          <DiagnosticCard title="时长" icon={Timer}>
-            {durationRows.length === 2 ? (
-              <dl className="grid grid-cols-1 gap-3 py-3 min-[360px]:grid-cols-2">
-                {durationRows.map(([label, value]) => (
-                  <div key={label} className="min-w-0">
-                    <dt className="text-xs text-secondary">{label}</dt>
-                    <dd className="mt-1 text-base font-semibold">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            ) : (
-              <DiagnosticRows rows={durationRows} />
+      <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col space-y-0">
+        <TabsList
+          aria-label="诊断视图"
+          className="shrink-0 justify-start border-b border-border px-2 sm:px-4"
+        >
+          <TabsTrigger className="min-h-10 px-2" value="process">
+            录制过程
+          </TabsTrigger>
+          <TabsTrigger className="min-h-10 px-2" value="files">
+            文件与清理
+          </TabsTrigger>
+          <TabsTrigger className="min-h-10 px-2" value="verify">
+            核验详情
+          </TabsTrigger>
+        </TabsList>
+        <DialogBody
+          key={tab}
+          tabIndex={0}
+          aria-label="诊断详情"
+          role="region"
+          className="space-y-4 p-4 focus-visible:-outline-offset-2 sm:p-5"
+        >
+          <TabsContent value="process" className="space-y-4">
+            <ProcessTimeline data={process} run={run} result={result} warning={!!gap} />
+          </TabsContent>
+          <TabsContent value="files" className="space-y-4">
+            <RecordingFiles data={process} />
+          </TabsContent>
+          <TabsContent value="verify" className="space-y-4">
+            <section className="surface-panel space-y-2 p-3 sm:p-4">
+              <div className="flex items-start gap-2">
+                <Icon
+                  aria-hidden
+                  className={cn(
+                    "mt-0.5 size-4 shrink-0",
+                    gap ? "text-warning" : q && !incomplete ? "text-success" : "text-accent",
+                  )}
+                />
+                <div>
+                  <p className={cn("text-sm font-semibold", gap && "text-warning")}>{result}</p>
+                  {note && <p className="mt-1 text-xs leading-5 text-secondary">{note}</p>}
+                </div>
+              </div>
+              {run && <p className="pl-6 text-xs text-secondary">{run}</p>}
+            </section>
+            {durationRows.length > 0 && (
+              <DiagnosticCard title="时长" icon={Timer}>
+                {durationRows.length === 2 ? (
+                  <dl className="grid grid-cols-1 gap-3 py-3 min-[360px]:grid-cols-2">
+                    {durationRows.map(([label, value]) => (
+                      <div key={label} className="min-w-0">
+                        <dt className="text-xs text-secondary">{label}</dt>
+                        <dd className="mt-1 text-base font-semibold">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <DiagnosticRows rows={durationRows} />
+                )}
+                {durationNote && <p className="text-xs leading-5 text-secondary">{durationNote}</p>}
+              </DiagnosticCard>
             )}
-            {durationNote && <p className="text-xs leading-5 text-secondary">{durationNote}</p>}
-          </DiagnosticCard>
-        )}
-        {rows.length > 0 && (
-          <DiagnosticCard title="录制结果与核验" icon={ClipboardList}>
-            <DiagnosticRows rows={rows} />
-          </DiagnosticCard>
-        )}
-        {audio.rows.length > 0 && (
-          <DiagnosticCard title="音频登记与转写" icon={Activity}>
-            <DiagnosticRows rows={audio.rows} />
-            <p className="pb-3 text-xs leading-5 text-secondary">{audio.note}</p>
-          </DiagnosticCard>
-        )}
-        {groups.length > 0 && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {groups.map(({ title, icon, rows }) => (
-              <DiagnosticCard key={title} title={title} icon={icon}>
+            {rows.length > 0 && (
+              <DiagnosticCard title="录制结果与核验" icon={ClipboardList}>
                 <DiagnosticRows rows={rows} />
               </DiagnosticCard>
-            ))}
-          </div>
-        )}
-      </DialogBody>
+            )}
+            {audio.rows.length > 0 && (
+              <DiagnosticCard title="音频登记与转写" icon={Activity}>
+                <DiagnosticRows rows={audio.rows} />
+                <p className="pb-3 text-xs leading-5 text-secondary">{audio.note}</p>
+              </DiagnosticCard>
+            )}
+            {groups.length > 0 && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {groups.map(({ title, icon, rows }) => (
+                  <DiagnosticCard key={title} title={title} icon={icon}>
+                    <DiagnosticRows rows={rows} />
+                  </DiagnosticCard>
+                ))}
+              </div>
+            )}
+          </TabsContent>
+        </DialogBody>
+      </Tabs>
       <DialogFooter className="px-4 py-2">
         <CopyValue
           label="诊断信息"

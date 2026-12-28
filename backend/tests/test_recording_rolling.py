@@ -293,6 +293,8 @@ def test_read_while_running(tmp_path: Path, ts: bytes) -> None:
             assert hashlib.sha256((folder / row[0]).read_bytes()).hexdigest() == digest
         result = await work
         assert len(result.spools) == 7
+        assert store.info["ts_count"] == 7
+        assert store.info["ts_bytes"] == sum(s.path.stat().st_size for s in result.spools)
         assert store.info["audio_batches"] == 2
         assert store.info["manifest"] == "manifest.json"
         assert prefix.read_bytes() == before

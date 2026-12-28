@@ -391,11 +391,10 @@ function LiveRecord({ id }: { id: string }) {
         : liveDetailInterval(state.data),
   });
   // 只订阅 Documents 已取得的回放索引，未录制的场次不额外请求。
-  const { data: gapPending } = useQuery({
+  const playbackEvidence = useQuery({
     queryKey: ["live", id, "playback"],
     queryFn: ({ signal }) => getPlayback(id, signal),
     enabled: false,
-    select: (index) => !!index.media_gap_pending,
   });
   const session =
     isProblemError(detail.error) && [401, 403, 404].includes(detail.error.status)
@@ -446,7 +445,8 @@ function LiveRecord({ id }: { id: string }) {
                 key={"diag-" + session.id}
                 defaultOpen={panel === "recording"}
                 session={session}
-                gapPending={!!gapPending}
+                gapPending={!!playbackEvidence.data?.media_gap_pending}
+                playback={{ index: playbackEvidence.data, failed: playbackEvidence.isError }}
               />
               <LiveProcessing
                 key={"process-" + session.id}

@@ -9533,6 +9533,44 @@ components:
         errno_name: {type: [string, 'null']}
         ffmpeg_error_code: {type: [string, 'null']}
         ffmpeg_exit_code: {type: [integer, 'null']}
+    RecordingRunTrace:
+      type: object
+      additionalProperties: false
+      description: 按运行序号返回的本场录制证据。字节数为清单或登记值，不代表磁盘实占或可回收量。时间缺失不补算。
+      required: [run_no, started_at, archive, retired]
+      properties:
+        run_no: {type: integer, minimum: 1}
+        started_at: {type: string, format: date-time}
+        ended_at: {type: [string, 'null'], format: date-time}
+        first_at: {type: [string, 'null'], format: date-time}
+        last_at: {type: [string, 'null'], format: date-time}
+        recovered_at: {type: [string, 'null'], format: date-time}
+        stalled_at: {type: [string, 'null'], format: date-time}
+        protocol: {type: [string, 'null'], enum: [FLV, HLS, null]}
+        stop_reason:
+          type: [string, 'null']
+          enum: [NETWORK, TIMEOUT, STREAM_ENDED, STATUS_STALE, AUTH_UNKNOWN, AUTH_BLOCKED, OFFLINE, TARGET_CHANGED, MANUAL, PERMISSION_DENIED, PRECHECK, STORAGE, FAILURE, null]
+        candidate_failure: {type: [string, 'null']}
+        stop_error:
+          anyOf:
+          - $ref: "#/components/schemas/RecordingStopError"
+          - type: 'null'
+        archive: {type: string, enum: [FINAL, PARTIAL, PENDING, UNKNOWN]}
+        retired: {type: boolean, description: 运行已纳入本场删除计划，不等于磁盘已释放}
+        first_registered_at: {type: [string, 'null'], format: date-time}
+        input_bytes: {type: [integer, 'null'], minimum: 0}
+        input_parts: {type: [integer, 'null'], minimum: 1}
+        mkv_count: {type: [integer, 'null'], minimum: 0}
+        mkv_bytes: {type: [integer, 'null'], minimum: 0}
+        ts_count: {type: [integer, 'null'], minimum: 0}
+        ts_bytes: {type: [integer, 'null'], minimum: 0}
+      example:
+        run_no: 1
+        started_at: '2026-12-28T01:00:01Z'
+        first_at: '2026-12-28T01:00:03Z'
+        protocol: FLV
+        archive: PENDING
+        retired: false
     RecordingQuality:
       type: object
       additionalProperties: false
@@ -9740,6 +9778,18 @@ components:
           anyOf:
           - $ref: "#/components/schemas/LiveAnalysisProgress"
           - type: 'null'
+        recording_runs:
+          description: 仅详情，逐运行的脱敏过程记录。旧服务可省略。
+          type: array
+          items: {$ref: '#/components/schemas/RecordingRunTrace'}
+        poll_last_success_at:
+          description: 仅详情，当前绑定同场监控最近一次成功时间。
+          type: [string, 'null']
+          format: date-time
+        poll_next_at:
+          description: 仅详情，同场监控下次计划时间，不代表已执行。
+          type: [string, 'null']
+          format: date-time
         recording_quality:
           anyOf:
           - $ref: "#/components/schemas/RecordingQuality"

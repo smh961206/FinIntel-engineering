@@ -91,6 +91,12 @@ def live_rolling_policy(root: Path) -> RollingPolicy:
     )
 
 
+def spool_inventory(manifest: dict[str, Any]) -> dict[str, int]:
+    """仅统计最终清单已列的 TS，不再次扫描目录，也不推断未核验的尾片。"""
+    pieces = manifest["segments"][len(manifest["videos"]) :]
+    return {"ts_count": len(pieces), "ts_bytes": sum(piece[3] for piece in pieces)}
+
+
 def publish_manifest(path: Path, data: dict[str, Any]) -> str:
     raw = json.dumps(data, separators=(",", ":")).encode()
     with NamedTemporaryFile(dir=path.parent) as stream:
