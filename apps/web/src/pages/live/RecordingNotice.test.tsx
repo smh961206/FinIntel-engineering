@@ -1175,6 +1175,45 @@ it("清理页区分共享保护和已核对的实收，不提供整场删除操�
   expect(screen.queryByRole("button", { name: /删除|立即清理/ })).toBeNull();
 });
 
+it.each(["douyin", "bilibili"] as const)(
+  "%s 录制诊断只在录制流程进行中转动，关场后的待复核标记不会重新触发加载",
+  (platform) => {
+    const current = { ...sample, id: "spinner-" + platform, platform, recording_stop_reason: null };
+    const view = render(<RecordingDiagnostics session={current} gapPending={false} />);
+    for (const state of ["STARTING", "RECORDING", "RETRY_WAIT", "RECONNECT_WAIT", "STOPPING"]) {
+      view.rerender(
+        <RecordingDiagnostics
+          session={{ ...current, recording_state: state }}
+          gapPending={false}
+        />,
+      );
+      expect(screen.getByTestId("diagnostics-active")).toBeVisible();
+    }
+    const closed = {
+      ...current,
+      session_state: "CLOSED",
+      platform_state: "OFFLINE" as const,
+      ended_at: "2026-12-18T01:18:00Z",
+    };
+    for (const [state, validation, gapPending] of [
+      ["STOPPED", null, true],
+      ["STOPPED", "PENDING", false],
+      ["INTERRUPTED", "PENDING", true],
+      ["RECOVERED", "PARTIAL", true],
+    ] as const) {
+      view.rerender(
+        <RecordingDiagnostics
+          session={{ ...closed, recording_state: state, recording_validation_state: validation }}
+          gapPending={gapPending}
+        />,
+      );
+      expect(screen.queryByTestId("diagnostics-active")).toBeNull();
+      expect(screen.getByRole("button", { name: "录制诊断" })).toBeEnabled();
+    }
+    expect(screen.getByTestId("diagnostics-error")).toBeVisible();
+  },
+);
+
 it("下播封存失败与独立恢复分阶段提示，保留原错误和清理保护", async () => {
   const user = userEvent.setup();
   const run: ApiSchemas["RecordingRunTrace"] = {
@@ -1242,6 +1281,7 @@ it("下播封存失败与独立恢复分阶段提示，保留原错误和清理�
   expect(screen.queryByText("已结束 · 录像已恢复")).toBeNull();
   expect(screen.getByText("恢复录像登记")).toBeVisible();
   expect(screen.getByText("已索引 1 段录像")).toBeVisible();
+  expect(screen.queryByTestId("diagnostics-active")).toBeNull();
   expect(screen.getByText("已恢复 76 片，临时分片待复核")).toBeVisible();
   expect(screen.getByText(/受保护 · 未启用自动回收/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "复制诊断信息" }));
