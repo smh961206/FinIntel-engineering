@@ -2,11 +2,14 @@
 
 import asyncio
 import hashlib
+import multiprocessing
 import os
 import subprocess
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
+from unittest.mock import patch
+from uuid import UUID, uuid4
 
 import pytest
 from live_fixture import create_live
@@ -20,17 +23,20 @@ from finintel.db.models import (
     MediaHold,
     MediaSegment,
     RecordingRun,
+    Setting,
     Task,
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.live_media_cleanup import recording_media_delete_blocker
 from finintel.live_read import detail_query
+from finintel.recording import reclaim
 from finintel.recording.archive_check import check_run
 from finintel.recording.cleanup_preview import cleanup_preview
 from finintel.recording.input_journal import InputEvidence, input_name, verify_input
 from finintel.recording.lease import Video
 from finintel.recording.reclaim import advance, prepare, preview_isolated
-from finintel.recording.replicas import _remux, rebuild
+from finintel.recording.reclaim_status import PLAN_PREFIX
+from finintel.recording.replicas import Replica, _archive, _remux, rebuild
 from finintel.recording.rolling import publish_manifest, sealed_digest
 
 pytestmark = [
@@ -47,6 +53,81 @@ def test_reclaim(tmp_path: Path, container: str) -> None:
 def test_exact_remux_missing_audio_packet(tmp_path: Path) -> None:
     """旧样本能精确重建，但裁掉了负时间戳的首个 AAC 包。"""
     asyncio.run(_exercise(tmp_path.resolve(), "flv", priming=True))
+
+
+def _exit_after_file(root: Path, sid: UUID, remove: bool) -> None:
+    """只在本次合成样本的独立进程内，文件落盘后不执行事务收尾。"""
+    move = reclaim._move
+
+    def interrupted(folder: Path, file: Replica, clearing: bool) -> None:
+        assert folder.parent == root
+        assert file.kind == "ts"
+        assert clearing == remove
+        move(folder, file, clearing)
+        os._exit(42 if remove else 41)
+
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    with patch.object(reclaim, "_move", interrupted):
+        asyncio.run(advance(database, root, sid))
+
+
+async def _interrupt(database: Database, root: Path, sid: UUID, ts: Path, *, remove: bool) -> None:
+    child = multiprocessing.get_context("spawn").Process(
+        target=_exit_after_file, args=(root, sid, remove)
+    )
+    child.start()
+    try:
+        await asyncio.to_thread(child.join, 30)
+        assert child.exitcode == (42 if remove else 41)
+    finally:
+        if child.is_alive():
+            child.kill()
+            child.join()
+        child.close()
+    assert not await asyncio.to_thread(ts.exists)
+    stage = ts.with_name(".reclaim-" + ts.name)
+    assert await asyncio.to_thread(stage.exists) is not remove
+    async with database.session() as db:
+        plan = await db.scalar(select(Setting.value).where(Setting.key == PLAN_PREFIX + str(sid)))
+        assert plan
+        assert plan["status"] == ("STAGED" if remove else "PLANNED")
+        assert plan["next"] == 0
+        assert plan["released_bytes"] == 0
+        assert not await db.scalar(
+            select(AuditLog.id).where(
+                AuditLog.object_id == sid, AuditLog.operation == "recording.reclaim.released"
+            )
+        )
+        row = (await db.execute(detail_query(sid))).mappings().one()
+        assert row["released_bytes"] is None
+
+
+async def _late_hold(
+    database: Database, root: Path, sid: UUID, artifact: UUID, reason: str
+) -> None:
+    """首轮检查通过后，另一数据库事务在文件核验期间新增使用保护。"""
+    checked = asyncio.Event()
+    resume = threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def pause(folder: Path, run: RecordingRun) -> None:
+        _archive(folder, run)
+        loop.call_soon_threadsafe(checked.set)
+        assert resume.wait(10)
+
+    hold = MediaHold(artifact_id=artifact, reason=reason)
+    with patch.object(reclaim, "_archive", pause):
+        execution = asyncio.create_task(advance(database, root, sid))
+        try:
+            await asyncio.wait_for(checked.wait(), timeout=10)
+            async with database.session_factory.begin() as db:
+                db.add(hold)
+        finally:
+            resume.set()
+            with pytest.raises(ValueError, match="播放、转写或导出"):
+                await execution
+    async with database.session_factory.begin() as db:
+        (await db.get_one(MediaHold, hold.id)).released_at = datetime.now(UTC)
 
 
 async def _exercise(root: Path, container: str, *, priming: bool = False) -> None:
@@ -335,9 +416,19 @@ async def _exercise(root: Path, container: str, *, priming: bool = False) -> Non
                 datetime.now(UTC),
                 "OFFLINE",
             )
-        # 模拟改名后、数据库事务提交前退出。重试只能接管原来的文件。
-        ts.rename(folder / (".reclaim-" + ts.name))
+        # FLV 样本以真实子进程在两次磁盘操作后中断，另外两种保留手工改名对照。
+        if container == "flv":
+            await _late_hold(database, root, sid, artifact.id, "playback")
+            assert ts.exists()
+            await _interrupt(database, root, sid, ts, remove=False)
+        else:
+            ts.rename(folder / (".reclaim-" + ts.name))
         assert not await advance(database, root, sid)
+        if container == "flv":
+            await _late_hold(database, root, sid, artifact.id, "export")
+            assert (folder / (".reclaim-" + ts.name)).exists()
+            await _interrupt(database, root, sid, ts, remove=True)
+            assert sentinel.read_bytes() == b"other creator"
         assert not ts.exists()
         assert raw.exists()
         async with database.session() as db, db.begin():

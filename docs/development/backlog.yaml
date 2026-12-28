@@ -418,6 +418,7 @@ tasks:
   offline_depends_on: [POC-01, M0-04]
   status: in_progress
 - id: M1-03
+  correction_isolation: 双场重复派发和合成实体变更已离线验证，正式编排与长时压测待验。见 docs/development/M1-03/correction-isolation-20261228.md。
   offline_20261228: 临时库核实限流续接与重发证据，待实播核账。见 docs/development/M1-03/retry-evidence-20261228.md。
   task_center_321: 核对转写方案、识别热词、原音精度、冻结上下文、校对差异和词库召回证据。见 docs/development/M1-08/task-center.md。
   ai_progress_320: 本次提供转写区间、空识别与纠错版本证据。词库统计、识别热词及正式实体统计另排。
@@ -505,6 +506,7 @@ tasks:
   offline_depends_on: [M0-05]
   status: in_progress
 - id: M1-05
+  interruption_20261228: 合成 TS 隔离及移除后子进程退出、读写保护和诊断计量已验。真实文件仍受 ADR-134 约束。见 docs/development/M1-05.md。
   priority: P0
   title: 直播录制存储优化
   depends_on:

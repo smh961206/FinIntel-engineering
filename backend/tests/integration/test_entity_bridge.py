@@ -39,7 +39,7 @@ pytestmark = [
 ]
 
 
-@pytest.mark.parametrize("change", ["none", "manual", "archive_raw"])
+@pytest.mark.parametrize("change", ["none", "manual", "archive_raw", "catalog", "ambiguous"])
 def test_entity_bridge(tmp_path: Path, change: str) -> None:
     asyncio.run(_verify(tmp_path, change))
 
@@ -121,7 +121,13 @@ async def _verify(root: Path, change: str) -> None:
         version = UUID(corrected["result_version_ids"][0])
         entity = uuid4()
         # 多个测试共享临时库，避免同名实体干扰其他样本。
-        name = {"none": "确定性", "manual": "确定", "archive_raw": "性转写"}[change]
+        name = {
+            "none": "确定性",
+            "manual": "确定",
+            "archive_raw": "性转写",
+            "catalog": "定性转",
+            "ambiguous": "确定性转",
+        }[change]
         async with database.session_factory.begin() as db:
             db.add(
                 FinancialEntity(
@@ -209,6 +215,19 @@ async def _verify(root: Path, change: str) -> None:
                         )
                         await db.flush()
                         head.current_version_id = manual
+                    elif change == "catalog":
+                        row = await db.get(FinancialEntity, entity)
+                        assert row
+                        row.external_key = str(uuid4())
+                    elif change == "ambiguous":
+                        db.add(
+                            FinancialEntity(
+                                kind="industry",
+                                namespace="fixture",
+                                external_key=str(uuid4()),
+                                name=name,
+                            )
+                        )
                     else:
                         original = await db.get(DocumentVersion, spec.raw_version_id)
                         assert original
@@ -217,7 +236,6 @@ async def _verify(root: Path, change: str) -> None:
                         raw_doc.state = "archived"
                 resume.set()
             assert execution.result() == "failed:publication_failed"
-            await scan_entities(runtime, (target,))
             (failed,) = await tasks(KIND)
             assert failed.id == job.id
             assert failed.state == "FAILED"
@@ -228,10 +246,22 @@ async def _verify(root: Path, change: str) -> None:
                 assert not await db.scalar(
                     select(VersionEntity.entity_id).where(VersionEntity.entity_id == entity)
                 )
-            return
+            worker.task_worker.handlers[KIND] = handler
+            await scan_entities(runtime, (target,))
+            if change != "catalog":
+                assert len(await tasks(KIND)) == 1
+                return
+            # 外部目录键变化产生新摘要，旧任务保留失败，新证据仅允许一次发布。
+            jobs = await tasks(KIND)
+            assert len(jobs) == 2
+            job = next(t for t in jobs if t.id != failed.id)
+            assert (
+                job.input_manifest["semantic_inputs"]["digest"]
+                != failed.input_manifest["semantic_inputs"]["digest"]
+            )
         await execute(job)
         await scan_entities(runtime, (target,))
-        assert len(await tasks(KIND)) == 1
+        assert len(await tasks(KIND)) == (2 if change == "catalog" else 1)
         async with database.session() as db:
             linked = (
                 await db.scalars(select(VersionEntity).where(VersionEntity.entity_id == entity))
