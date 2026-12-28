@@ -57,6 +57,7 @@ import {
   taskStateFilters,
   taskStatesForFilter,
 } from "./taskPresentation";
+import { TaskSessionPicker } from "./TaskSessionPicker";
 import { TaskSummaryBar } from "./TaskSummaryBar";
 import { TaskFilterViews, TaskKindOptions } from "./TaskFilterViews";
 import {
@@ -226,6 +227,8 @@ function TaskListPage() {
     search,
     query,
     serverQuery,
+    picked,
+    pickSession,
     liveSessionId,
     overview,
     invalidOverview,
@@ -429,6 +432,13 @@ function TaskListPage() {
                   {collapsePage ? "收起本页" : "展开本页"}
                 </Button>
               )}
+              {!forbidden && !overview && (!liveSessionId || picked) && (
+                <TaskSessionPicker
+                  selected={liveSessionId}
+                  site={filters.platform}
+                  onPick={pickSession}
+                />
+              )}
               {!forbidden && (
                 <TaskFilterViews
                   current={{ state: viewState(state, unrecovered), kind, grouped }}
@@ -486,13 +496,13 @@ function TaskListPage() {
           {liveSessionId && (
             <div
               role="region"
-              aria-label="来自直播的本场筛选"
+              aria-label={picked ? "选定的直播场次" : "来自直播的本场筛选"}
               className="mb-3 flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border border-accent/20 bg-accent-soft px-3 py-2.5 text-xs"
             >
               <div className="flex min-w-0 flex-1 basis-64 items-start gap-2.5">
                 <span className="inline-flex h-5 shrink-0 items-center gap-1.5 font-medium text-accent">
                   <RadioTower aria-hidden className="size-3.5" />
-                  来自直播
+                  {picked ? "已选直播" : "来自直播"}
                 </span>
                 <span aria-hidden className="mt-0.5 h-3.5 w-px shrink-0 bg-accent/20" />
                 <div className="min-w-0 flex-1">
@@ -519,15 +529,23 @@ function TaskListPage() {
                   className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium text-accent transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
                   to={"/live/" + liveSessionId}
                 >
-                  <ArrowLeft aria-hidden className="size-3.5" />
-                  返回直播
+                  {picked ? (
+                    <ArrowUpRight aria-hidden className="size-3.5" />
+                  ) : (
+                    <ArrowLeft aria-hidden className="size-3.5" />
+                  )}
+                  {picked ? "查看直播" : "返回直播"}
                 </Link>
                 <Button
                   size="compact"
                   variant="ghost"
                   className="h-7 gap-1 px-2 text-secondary"
-                  title="清除本场、分片、类型与状态，保留搜索内容"
-                  onClick={() => clearFilters("remove-scope")}
+                  title={
+                    picked
+                      ? "移除场次和分片，保留其他条件"
+                      : "清除本场、分片、类型与状态，保留搜索内容"
+                  }
+                  onClick={() => (picked ? pickSession("") : clearFilters("remove-scope"))}
                 >
                   <X aria-hidden className="size-3.5" />
                   清除本场
@@ -696,7 +714,7 @@ function TaskListPage() {
                 sections={sections}
                 collapsed={collapsed}
                 toggle={toggle}
-                liveSessionId={liveSessionId}
+                liveSessionId={picked ? "" : liveSessionId}
               />
               {!matches.length && !filtered ? (
                 <EmptyState

@@ -492,3 +492,148 @@ it.each([
   expect(requests[0]?.has("unrecovered")).toBe(false);
   expect(requests[0]?.get("states")).toBe(invalid.includes("state=failed") ? "FAILED" : null);
 });
+
+const otherSession = "f0000000-0000-4000-8000-000000000222";
+function choice(id: string) {
+  return {
+    id,
+    creator_name: "海风",
+    platform_nickname: "海风财经",
+    title: "午间复盘",
+    platform: id === session ? "douyin" : "bilibili",
+    session_state: "CLOSED",
+    recording_state: "RECORDED",
+    ai_state: "UNKNOWN",
+    started_at: "2026-12-18T03:00:00Z",
+    detected_at: "2026-12-18T03:00:00Z",
+    ended_at: "2026-12-18T04:00:00Z",
+    revision: 1,
+  };
+}
+
+it("任务中心按博主搜索同名跨平台直播，选场、切换和移除均保留版本、状态、类型和任务关键词", async () => {
+  const user = userEvent.setup();
+  const requests = openTasks(
+    "/tasks?state=failed&kind=live_segment.correct&prompt_version_id=" + version,
+  );
+  const searches: string[] = [];
+  server.use(
+    http.get("*/api/v1/live-sessions", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      searches.push(params.get("q") ?? "");
+      return HttpResponse.json({
+        items: params.has("q") ? [choice(session), choice(otherSession)] : [choice(session)],
+        next_cursor: null,
+      });
+    }),
+    http.get("*/api/v1/live-sessions/:id", ({ params }) =>
+      HttpResponse.json(choice(String(params.id))),
+    ),
+  );
+  await user.type(await screen.findByLabelText("搜索任务"), "未采纳");
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe("未采纳"));
+  expect(searches).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "选择直播" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "选择直播场次" }));
+  await dialog.findByText("午间复盘");
+  await user.type(dialog.getByLabelText("搜索直播场次"), "海风");
+  expect(dialog.queryByText("午间复盘")).not.toBeInTheDocument();
+  await user.click(await dialog.findByRole("button", { name: /午间复盘.*B站/ }));
+  expect(searches.at(-1)).toBe("海风");
+  const conditions = { kind: "live_segment.correct", prompt_version_id: version, q: "未采纳" };
+  await waitFor(() =>
+    expect(Object.fromEntries(requests.at(-1) ?? [])).toMatchObject({
+      ...conditions,
+      live_session_id: otherSession,
+    }),
+  );
+  expect(requests.at(-1)?.get("states")).toContain("FAILED");
+  expect(screen.queryByText("返回直播")).not.toBeInTheDocument();
+  expect(canReopenTab(location.pathname + location.search)).toBe(true);
+  expect(new URLSearchParams(location.search).has("q")).toBe(false);
+  await user.click(screen.getByRole("button", { name: "切换场次" }));
+  await user.click(await screen.findByRole("button", { name: /午间复盘.*抖音/ }));
+  await waitFor(() =>
+    expect(Object.fromEntries(requests.at(-1) ?? [])).toMatchObject({
+      ...conditions,
+      live_session_id: session,
+    }),
+  );
+  // 改变关键词以覆盖移除场次后的实际请求，不依赖尚未过期的原查询缓存。
+  await user.type(screen.getByLabelText("搜索任务"), "修改");
+  conditions.q = "未采纳修改";
+  await waitFor(() => expect(requests.at(-1)?.get("q")).toBe(conditions.q));
+  await user.click(screen.getByRole("button", { name: "清除本场" }));
+  await waitFor(() => expect(requests.at(-1)?.has("live_session_id")).toBe(false));
+  expect(Object.fromEntries(requests.at(-1) ?? [])).toMatchObject(conditions);
+  expect(requests.at(-1)?.get("states")).toContain("FAILED");
+});
+
+it("切换手选直播移除旧分片，续页失败可重试，不串入直播来源", async () => {
+  const requests = openTasks(live + "&picked=1");
+  const user = userEvent.setup();
+  let fail = true;
+  server.use(
+    http.get("*/api/v1/live-sessions", ({ request }) => {
+      const next = new URL(request.url).searchParams.get("cursor");
+      if (next && fail) return HttpResponse.json({ detail: "分页失败" }, { status: 400 });
+      return HttpResponse.json({
+        items: [choice(next ? otherSession : session)],
+        next_cursor: next ? null : "next",
+      });
+    }),
+  );
+  await user.click(await screen.findByRole("button", { name: "切换场次" }));
+  await user.click(await screen.findByRole("button", { name: "加载更多场次" }));
+  const retry = await screen.findByRole("button", { name: "重试后续场次" });
+  fail = false;
+  await user.click(retry);
+  await user.click(await screen.findByRole("button", { name: /午间复盘.*B站/ }));
+  await waitFor(() => expect(requests.at(-1)?.get("live_session_id")).toBe(otherSession));
+  expect(requests.at(-1)?.has("sequence")).toBe(false);
+  go(live);
+  expect(await screen.findByText("来自直播")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "切换场次" })).not.toBeInTheDocument();
+});
+
+it.each([
+  "?picked=1",
+  "?picked=0&live_session_id=" + session,
+  "?picked=1&picked=1&live_session_id=" + session,
+])("残缺或重复选场参数 %s 不能查全量", async (url) => {
+  expect(canReopenTab("/tasks" + url)).toBe(false);
+  const queries = openTasks("/tasks" + url);
+  expect(await screen.findByText("移除无效范围")).toBeVisible();
+  expect(queries).toHaveLength(0);
+});
+
+it("按平台和北京时间筛选发现日期，空结果与重复游标都不能改变当前任务范围", async () => {
+  const user = userEvent.setup();
+  const requests = openTasks("/tasks?platform=douyin&created_from=2026-12-25");
+  const liveRequests: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/live-sessions", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      liveRequests.push(params);
+      return HttpResponse.json({ items: [], next_cursor: params.has("from") ? "repeat" : null });
+    }),
+  );
+  await user.click(await screen.findByRole("button", { name: "选择直播" }));
+  expect(await screen.findByText(/没有匹配的直播/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /选择直播发现日期/ }));
+  const editor = within(await screen.findByRole("dialog", { name: "选择直播发现日期" }));
+  fireEvent.change(await editor.findByLabelText("开始日期"), { target: { value: "2026-12-18" } });
+  fireEvent.change(editor.getByLabelText("结束日期"), { target: { value: "2026-12-18" } });
+  await user.click(editor.getByRole("button", { name: "应用" }));
+  await user.click(await screen.findByRole("button", { name: "加载更多场次" }));
+  expect(await screen.findByText(/分页位置重复/)).toBeVisible();
+  expect(Object.fromEntries(liveRequests.at(-1) ?? [])).toMatchObject({
+    platform: "douyin",
+    from: "2026-12-17T16:00:00.000Z",
+    to: "2026-12-18T16:00:00.000Z",
+    cursor: "repeat",
+  });
+  await user.keyboard("{Escape}");
+  expect(location.search).toBe("?platform=douyin&created_from=2026-12-25");
+  expect(requests.every((p) => !p.has("live_session_id"))).toBe(true);
+});

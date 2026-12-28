@@ -125,6 +125,13 @@ def verify(browser, width: int, height: int) -> None:
             "total_count": 26,
         },
         "/api/v1/live-monitors": {"items": []},
+        "/api/v1/live-sessions": {
+            "items": [
+                live_origin,
+                {**live_origin, "id": "f" + live_session[1:], "platform": "bilibili"},
+            ],
+            "next_cursor": None,
+        },
         **CONFIG_STATUS_API,
     }
     errors = []
@@ -173,7 +180,12 @@ def verify(browser, width: int, height: int) -> None:
             or "live_session_id=" in urlsplit(route.request.url).query
         ):
             params = parse_qs(urlsplit(route.request.url).query)
-            row = {**items[-1], "state": params.get("states", ["SUCCESS"])[0]}
+            row = {
+                **items[-1],
+                "state": params.get("state", params.get("states", ["SUCCESS"]))[
+                    0
+                ].split(",")[0],
+            }
             if "live_session_id" in params:
                 row["context"] = {
                     **row["context"],
@@ -228,7 +240,8 @@ def verify(browser, width: int, height: int) -> None:
     panel.get_by_role("button", name="按类型", exact=True).click()
     group = panel.get_by_role("button", name="逐字稿校对", exact=False)
     expect(group).to_contain_text("本页 5 条")
-    expect(group).to_contain_text("成功 2")
+    expect(group).to_contain_text("已完成 1")
+    expect(group).to_contain_text("待对账 1")
     expect(group).to_contain_text("有修改 1 条")
     expect(group).to_contain_text("失败 1")
     expect(group).to_contain_text("重试等待 1")
@@ -339,6 +352,34 @@ def verify(browser, width: int, height: int) -> None:
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("直播转写")
 
+    panel.get_by_role("button", name="选择直播").click()
+    choices = page.get_by_role("dialog", name="选择直播场次")
+    expect(choices).to_be_visible()
+    assert choices.evaluate("node => node.scrollWidth <= node.clientWidth")
+    expect(choices.get_by_role("button", name="B站", exact=False)).to_be_visible()
+    choices.get_by_label("搜索直播场次").fill("海风")
+    choices.get_by_role("button", name="抖音", exact=False).click()
+    expect(panel.get_by_role("region", name="选定的直播场次")).to_contain_text(
+        "海风说财经"
+    )
+    expect(panel.get_by_label("任务类型筛选")).to_have_value("live_segment.asr")
+    assert "picked=1" in page.url and "live_session_id=" + live_session in page.url
+    assert "from=live" not in (rows.last.get_attribute("href") or "")
+    panel.get_by_role("button", name="清除本场").click()
+    expect(panel.get_by_role("button", name="选择直播")).to_be_visible()
+    expect(panel.get_by_label("任务类型筛选")).to_have_value("live_segment.asr")
+    assert "live_session_id" not in page.url
+
+    # 旧状态只接受精确链接，常用筛选保持五项。
+    page.goto(
+        "https://tasks.invalid/tasks?live_session_id=" + live_session + "&state=partial"
+    )
+    expect(panel.get_by_role("link").filter(has_text="直播转写")).to_contain_text(
+        "待核验"
+    )
+    expect(
+        panel.get_by_role("group", name="状态筛选").get_by_role("button")
+    ).to_have_count(5)
     page.goto(
         "https://tasks.invalid/tasks?live_session_id="
         + live_session
@@ -366,9 +407,9 @@ def verify(browser, width: int, height: int) -> None:
         page.screenshot(path=Path(sys.argv[1]) / f"tasks-live-{width}.png")
     controls = panel.get_by_role("group", name="状态筛选")
     for label, status in [
-        ("部分完成", "部分完成"),
+        ("进行中", "等待登记"),
         ("已取消", "已取消"),
-        ("已完成", "成功"),
+        ("已完成", "已完成"),
     ]:
         controls.get_by_role("button", name=label, exact=True).click()
         expect(panel.get_by_role("link").filter(has_text="直播转写")).to_contain_text(

@@ -89,6 +89,7 @@ function liveSearchKey(params: URLSearchParams) {
     String(part) +
     (metric ? "/" + metric : "");
   const scope = JSON.stringify([
+    ...(params.has("picked") ? ["picked"] : []),
     legacy,
     readKind(params.get("kind")),
     readState(params.get("state")),
@@ -136,8 +137,14 @@ export function useTaskListScope() {
   const overview = isOverviewTaskScope(params);
   const invalidOverview = params.has("from") && !overview;
   const sequence = liveSessionId ? readSequenceFilter(params.get("sequence")) : null;
+  const picked = params.has("picked");
   const invalidScope =
     invalidOverview ||
+    (picked &&
+      (!liveSessionId ||
+        params.getAll("picked").length !== 1 ||
+        params.get("picked") !== "1" ||
+        !!filters.metric)) ||
     invalidFilters ||
     (!!filters.metric && !liveSessionId) ||
     (params.has("live_session_id") &&
@@ -314,6 +321,41 @@ export function useTaskListScope() {
     });
   };
 
+  // 手动选场只改变场次，保留用户已经确认的任务条件。直播来源必须先显式移除。
+  const pickSession = (id: string) => {
+    if (
+      invalidScope ||
+      overview ||
+      (liveSessionId && !picked) ||
+      (id && !readSessionFilter(id)) ||
+      id === liveSessionId
+    )
+      return;
+    const next = new URLSearchParams(params);
+    next.delete("sequence");
+    if (id) {
+      next.set("live_session_id", id);
+      next.set("picked", "1");
+      if (state) next.set("state", state);
+      if (kind) next.set("kind", kind);
+      if (!picked) {
+        setGrouped(regularGrouped);
+        setOriginSort(regularSort);
+      }
+      setScopedSearch({ scope: liveSearchKey(next).scope, value: search });
+    } else {
+      next.delete("live_session_id");
+      next.delete("picked");
+      setStoredState(state);
+      setStoredKind(kind);
+      setRegularGrouped(grouped);
+      setRegularSort(originSort);
+      setRegularSearch(search);
+      setScopedSearch(null);
+    }
+    setParams(next, { replace: true });
+  };
+
   const clearFilters = (mode: "ordinary" | "whole-session" | "remove-scope") => {
     if (mode === "remove-scope") {
       if (invalidFilters)
@@ -392,6 +434,8 @@ export function useTaskListScope() {
     search,
     query,
     serverQuery,
+    picked,
+    pickSession,
     liveSessionId,
     overview,
     invalidOverview,

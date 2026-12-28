@@ -67,6 +67,13 @@ export function canReopenTab(path: string): boolean {
     for (const [key, value] of params) {
       if (taskFilterKeys.some((name) => name === key)) continue;
       if (key === "live_session_id" && uuid(value)) continue;
+      if (
+        key === "picked" &&
+        value === "1" &&
+        params.has("live_session_id") &&
+        !params.has("metric")
+      )
+        continue;
       if (key === "sequence" && params.has("live_session_id") && readSequenceFilter(value) !== null)
         continue;
       if (key === "state" && (isTaskStateFilter(value) || Object.hasOwn(taskStateLabels, value)))
