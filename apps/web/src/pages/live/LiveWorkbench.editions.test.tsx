@@ -65,11 +65,18 @@ it("仅原稿、混合和迟到校对均不泄露未校对的文字，也不误�
     <LiveWorkbench session={session} segments={segments} timeline={null} />
   );
   const view = render(page([pending]));
-  expect(screen.getByText("暂无校对稿。")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "已转写，尚未校对" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "查看任务" })).toBeNull();
+  expect(screen.getByRole("button", { name: "逐字稿" })).toHaveAttribute(
+    "aria-description",
+    "待校对",
+  );
   expect(screen.queryByRole("searchbox")).toBeNull();
   expect(body()).not.toHaveTextContent(pending.text);
   view.rerender(page([{ ...revised, raw_text: null }, pending]));
   expect(screen.getByText("仅显示已校对的内容。")).toBeVisible();
+  expect(screen.queryByText("仍有文字未经校对")).toBeNull();
+  expect(screen.queryByRole("link", { name: "查看任务" })).toBeNull();
   expect(screen.queryByRole("button", { name: "复制整场逐字稿" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "复制已加载的校对稿" }));
   expect(await navigator.clipboard.readText()).not.toContain(pending.text);

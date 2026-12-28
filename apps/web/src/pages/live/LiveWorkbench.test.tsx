@@ -458,7 +458,7 @@ it("关场后没有可用逐字稿时，逐字稿和时间轴都说明输入终�
 
   await user.click(screen.getByRole("button", { name: "时间轴" }));
   expect(screen.getByText("未生成时间轴")).toBeVisible();
-  expect(screen.getByText(/没有可用于生成主题时间轴/)).toBeVisible();
+  expect(screen.getByText("没有可用逐字稿，请查看转写进度。")).toBeVisible();
 });
 it("无稿时隐藏搜索、计数和回看按钮，可从进度条选择缺口并显示自然时长", async () => {
   const user = userEvent.setup();

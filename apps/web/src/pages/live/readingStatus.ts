@@ -46,16 +46,31 @@ export type ReadingStatus = {
   tone: StatusTone;
   detail: string;
   kind?: string;
+  taskState?: Stage["state"];
   spinning?: boolean;
+  waiting?: boolean;
   recovered?: boolean;
   needsCheck?: boolean;
 };
+
+const tones = {
+  accent: "text-accent",
+  neutral: "text-secondary",
+  success: "text-secondary",
+  danger: "text-danger",
+  warning: "text-warning",
+};
+
+export function statusColor(status: Pick<ReadingStatus, "tone" | "spinning">) {
+  return status.tone === "accent" && !status.spinning ? "text-warning" : tones[status.tone];
+}
 
 const actions: Record<string, string> = {
   "live_segment.asr": "转写音频",
   "live_segment.correct": "校对文字",
   "transcript.reading_layout": "整理段落",
   "live.topics": "整理主题",
+  "live.summary": "生成总结",
 };
 
 function taskStatus(row: Stage, title: string): ReadingStatus {
@@ -83,6 +98,7 @@ function taskStatus(row: Stage, title: string): ReadingStatus {
     tone,
     detail,
     kind,
+    taskState: state,
     spinning: state === "RUNNING",
     recovered: state === "RECOVERED",
   };
@@ -182,12 +198,12 @@ export function panelStatus(
         : empty;
   }
   if (task && (task.tone === "accent" || row.state === "CANCELLED")) return task;
+  // 原稿只证明已转写。没有活动任务时，不把缺少校对版本当作异常或推断任务正在运行。
   if (input.incomplete)
     return {
-      ...checking,
+      ...empty,
       label: "待校对",
-      detail: "仍有文字未经校对",
-      kind: "live_segment.correct",
+      detail: input.readable ? "仅显示已校对的内容" : "已转写，尚未校对",
     };
   if (!input.readable) return empty;
   if (task?.recovered) return task;

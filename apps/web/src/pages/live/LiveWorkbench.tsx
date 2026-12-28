@@ -159,6 +159,8 @@ export function LiveWorkbench({
     lines,
     gaps.transcript,
   );
+  // 原稿可用于定位，但只有校对正文能替代阅读区的阶段提示。
+  const hasTranscript = corrected.length > 0;
   const topics = useMemo(
     () => (current?.entries ?? []).map(readingTopic).sort((a, b) => a.position - b.position),
     [current],
@@ -317,7 +319,7 @@ export function LiveWorkbench({
   const panelName: PanelName = panels.includes(savedPanel) ? savedPanel : defaultReadingPanel;
   const statuses = {
     逐字稿: panelStatus(session, "逐字稿", {
-      readable: corrected.length > 0,
+      readable: hasTranscript,
       incomplete,
       failed: !!failures?.transcript || !!pagination?.failed || !!nextPageFailed,
       loading: !!loading?.transcript,
@@ -336,25 +338,22 @@ export function LiveWorkbench({
   };
   function emptyStage(panel: "逐字稿" | "时间轴", fallbackTitle: string, hint?: string) {
     const status = statuses[panel];
-    const kind = status.kind ?? (panel === "逐字稿" ? "live_segment.asr" : "live.topics");
+    const transcriptKind = incomplete ? "live_segment.correct" : "live_segment.asr";
+    const kind = status.kind ?? (panel === "逐字稿" ? transcriptKind : "live.topics");
     const hasTasks =
       session.stage_health?.some((row) => row.kind === kind) ||
       session.task_groups?.some((row) => row.kind === kind);
     return {
       title: status.kind ? status.detail : fallbackTitle,
       description: status.kind ? undefined : hint,
-      label: status.label,
-      tone: status.tone,
+      panel,
+      status,
       taskHref: hasTasks ? sessionTasksHref(session.id, { kind }) : undefined,
     };
   }
   const openTimeline = topics.length > 0 ? () => switchPanel("时间轴") : undefined;
   const showUpdate =
-    panelName === "总结"
-      ? !!summary
-      : panelName === "时间轴"
-        ? !!topics.length
-        : !!corrected.length;
+    panelName === "总结" ? !!summary : panelName === "时间轴" ? !!topics.length : hasTranscript;
   const openedPanel = useRef(false);
   useEffect(() => {
     if (openedPanel.current || !openPanel) return;
@@ -904,18 +903,13 @@ export function LiveWorkbench({
     syncTranscript(false);
   }, [keyword, resultId, panelName, composing, transcriptHold, scrollPanel, syncTranscript]);
 
-  const compact = !lines.length && !topics.length && !listGaps.topics.length && !missingRow;
+  const compact = !hasTranscript && !topics.length && !listGaps.topics.length && !missingRow;
 
   const followLine =
     !!playingLineId || (needsPlaybackPage && !!pagination?.cursor && !pagination.failed);
   const latest = !session.ended_at && !replaying;
   const latestLine =
-    latest &&
-    !hasMore &&
-    !needsPlaybackPage &&
-    !keyword &&
-    !!corrected.length &&
-    !failures?.transcript;
+    latest && !hasMore && !needsPlaybackPage && !keyword && hasTranscript && !failures?.transcript;
   const latestTopic = latest && !!topics.length && !failures?.timeline;
   const resource =
     openPanel === "总结" ? "summary" : openPanel === "时间轴" ? "timeline" : "transcript";
@@ -1098,6 +1092,7 @@ export function LiveWorkbench({
                 ) : !summary ? (
                   !failures?.summary && (
                     <SummaryStatus
+                      tab={statuses.总结}
                       progress={session.analysis_progress}
                       sessionId={session.id}
                       openTimeline={openTimeline}
@@ -1139,19 +1134,19 @@ export function LiveWorkbench({
                 panelName === "逐字稿"
                   ? cn(
                       "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
-                      !lines.length && "[container:reading/size]",
+                      !hasTranscript && "[container:reading/size]",
                     )
                   : "hidden"
               }
               aria-label="逐字稿"
             >
               <div className="shrink-0 bg-surface px-4 pt-1 pb-1.5 empty:hidden">
-                {incomplete && !loading?.transcript && (
+                {hasTranscript && incomplete && !loading?.transcript && (
                   <p role="status" className="px-1 text-xs text-muted">
-                    {corrected.length ? "仅显示已校对的内容。" : "暂无校对稿。"}
+                    仅显示已校对的内容。
                   </p>
                 )}
-                {(corrected.length > 0 || hasMore || !!search) && (
+                {(hasTranscript || hasMore || !!search) && (
                   <ReadingSearch
                     label="逐字稿"
                     searchInput={searchInput}
@@ -1200,7 +1195,7 @@ export function LiveWorkbench({
                   key={keyword}
                   pagination={pagination}
                   active={panelName === "逐字稿"}
-                  hasContent={!!corrected.length}
+                  hasContent={hasTranscript}
                 />
               )}
               {failures?.transcript && !nextPageFailed && (
@@ -1263,16 +1258,21 @@ export function LiveWorkbench({
                   )}
                   {!loading?.transcript &&
                   !keyword &&
-                  !hasMore &&
-                  !lines.length &&
+                  !hasTranscript &&
+                  (!hasMore || incomplete) &&
                   !failures?.transcript &&
                   !pagination?.failed &&
                   !missingRow ? (
                     <ReadingPlaceholder
-                      icon={AudioLines}
                       {...emptyStage(
                         "逐字稿",
-                        transcriptUnavailable ? "未形成可用逐字稿" : "暂无逐字稿",
+                        incomplete
+                          ? hasMore
+                            ? "已加载的文字尚未校对"
+                            : statuses.逐字稿.detail
+                          : transcriptUnavailable
+                            ? "未形成可用逐字稿"
+                            : "暂无逐字稿",
                         transcriptUnavailable
                           ? "可能为静音、空识别或分片未完成。"
                           : hasVideo && !topics.length
@@ -1375,7 +1375,6 @@ export function LiveWorkbench({
                       !listGaps.topics.length &&
                       !topics.length && (
                         <ReadingPlaceholder
-                          icon={ListTree}
                           {...emptyStage(
                             "时间轴",
                             transcriptUnavailable
@@ -1386,7 +1385,7 @@ export function LiveWorkbench({
                                   ? "时间轴尚未生成"
                                   : "时间轴数据不可用",
                             transcriptUnavailable
-                              ? "本场没有可用于生成主题时间轴的逐字稿，请查看 AI 处理进度中的转写状态。"
+                              ? "没有可用逐字稿，请查看转写进度。"
                               : timeline === null && !session.ended_at
                                 ? "直播期间约每 3～5 分钟生成一次主题更新。"
                                 : undefined,

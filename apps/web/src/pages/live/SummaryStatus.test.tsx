@@ -87,26 +87,27 @@ it.each([
   "PARTIAL",
   "FAILED",
   "CANCELLED",
-  "NONE",
   "UNAVAILABLE",
 ] as const)("总结状态 %s 正文只用静态文档插图，动效交给页签", (summary_state) => {
   const { container } = render(<SummaryStatus progress={{ ...progress, summary_state }} />);
   const art = container.querySelector("[data-reading-placeholder]");
   expect(art).toHaveAttribute("aria-hidden", "true");
   expect(art?.querySelectorAll("svg")).toHaveLength(1);
-  expect(art?.querySelector("svg")).toHaveClass("lucide-text-align-start");
+  expect(art).toHaveAttribute("data-reading-placeholder", "总结");
+  expect(art?.querySelector("svg path[fill-opacity]")).toBeTruthy();
   expect(container.querySelector('[class*="animate-spin"]')).toBeNull();
 });
 
-it.each(["FAILED", "CANCELLED", "UNAVAILABLE"] as const)(
-  "总结状态 %s 使用橙色错误提醒",
-  (summary_state) => {
-    render(<SummaryStatus progress={{ ...progress, summary_state }} />);
+it.each([
+  ["FAILED", "text-danger"],
+  ["CANCELLED", "text-warning"],
+  ["UNAVAILABLE", "text-warning"],
+] as const)("总结状态 %s 区分失败和需核对的提醒", (summary_state, color) => {
+  render(<SummaryStatus progress={{ ...progress, summary_state }} />);
 
-    expect(screen.getByRole("heading")).toHaveClass("text-warning");
-    expect(document.querySelector("[data-reading-placeholder]")).toHaveClass("text-warning");
-  },
-);
+  expect(screen.getByRole("heading")).toHaveClass(color);
+  expect(document.querySelector("[data-reading-placeholder]")).toHaveClass(color);
+});
 
 it("没有可用逐字稿时显示确定原因，不保留生成动画或任务链接", () => {
   render(
@@ -114,13 +115,15 @@ it("没有可用逐字稿时显示确定原因，不保留生成动画或任务�
       progress={{
         ...progress,
         summary_state: "UNAVAILABLE",
+        transcript_bps: 0,
         summary_message: "已登记的音频未形成可用逐字稿，因此未生成整场总结。",
         task_id: null,
       }}
     />,
   );
 
-  expect(screen.getByRole("heading")).toHaveTextContent("未形成可用逐字稿");
+  expect(screen.getByRole("status").querySelector("svg")).toBeNull();
+  expect(screen.getByRole("heading")).toHaveTextContent("未生成整场总结");
   expect(screen.getByRole("status")).toHaveTextContent("未形成可用逐字稿");
   expect(screen.queryByRole("link")).toBeNull();
 });
@@ -165,7 +168,7 @@ it("等待时只展示具体原因和可用操作，保持静止", async () => {
   expect(openTimeline).toHaveBeenCalledOnce();
 });
 
-it("跨阶段等待、执行共用图标与操作，正文不重复页签动效，任务入口保留站内路由", async () => {
+it("跨阶段等待、执行区分虚实并保留操作，正文不重复页签动效，任务入口保留站内路由", async () => {
   function Location() {
     const { pathname, search } = useLocation();
     return <span>{pathname + search}</span>;
@@ -192,8 +195,12 @@ it("跨阶段等待、执行共用图标与操作，正文不重复页签动效�
   link.focus();
   expect(status).toHaveAttribute("aria-description", "等待下一步调度");
   expect(status.textContent).toBe("等待调度详述与发布");
+  expect(art).toHaveClass("text-warning");
+  expect(art?.querySelector("[stroke-dasharray]")).toBeTruthy();
   rerender(page(true));
   expect(status.querySelector("[data-reading-placeholder]")).toBe(art);
+  expect(art).toHaveClass("text-accent");
+  expect(art?.querySelector("[stroke-dasharray]")).toBeNull();
   expect(status.querySelector('[class*="animate-spin"]')).toBeNull();
   expect(art?.querySelectorAll("svg")).toHaveLength(1);
   expect(status.querySelector('[class*="animate-pulse"]')).toBeNull();
@@ -283,7 +290,9 @@ it("长时间等待时保持静态，保留原因、时长和本场任务范围"
   );
   const status = screen.getByRole("status");
   expect(status).toHaveAttribute("aria-description", "等待文字收尾");
-  expect(status).toHaveTextContent("正在等待直播转写、逐字稿校对和语义分段收尾");
+  expect(screen.getByRole("heading")).toHaveTextContent(/^等待逐字稿完成$/);
+  expect(status).not.toHaveTextContent("语义分段收尾");
+  expect(screen.getByRole("heading")).toHaveClass("text-ink");
   expect(status).toHaveTextContent("1 分 36 秒");
   expect(status.querySelector('[class*="animate-spin"]')).toBeNull();
   expect(screen.getByRole("link", { name: "查看任务" })).toHaveAttribute(
@@ -333,3 +342,80 @@ it.each([
     expect(stage?.attention).toBe(true);
   },
 );
+
+it.each([
+  ["ARCHIVE", "尾片仍在核验封存，完成后再生成整场总结。", "等待录像封存"],
+  ["AUDIO", "关场后音频仍在登记或核验，完成后再生成整场总结。", "等待音频核验"],
+  ["CONTINUE", "综述与补充已保存，等待调度详述与发布。", "等待调度详述与发布"],
+  [
+    "RECONCILE",
+    "总结调用结果或费用待核对，确认前不会自动重发。",
+    "总结调用结果或费用待核对，确认前不会自动重发",
+  ],
+] as const)("总结等待 %s 正文精简且保留核对说明，页签提示原文", (reason, message, title) => {
+  const analysis_progress = {
+    ...progress,
+    summary_state: "WAITING" as const,
+    summary_wait_reason: reason,
+    summary_message: message,
+  };
+  const tab = panelStatus({ ...session, analysis_progress }, "总结", {
+    readable: false,
+    loading: false,
+    failed: false,
+  });
+  expect(tab.detail).toBe(message);
+  render(<SummaryStatus progress={analysis_progress} tab={tab} />);
+  expect(screen.getByRole("heading").textContent).toBe(title);
+});
+
+it("总结任务先报错时，正文与页签保持同一故障状态", () => {
+  const analysis_progress = {
+    ...progress,
+    summary_state: "PROCESSING" as const,
+    summary_message: "正在生成详述。",
+  };
+  const tab = panelStatus(
+    {
+      ...session,
+      analysis_progress,
+      stage_health: [
+        {
+          kind: "live.summary",
+          stage: "总结",
+          state: "FAILED",
+          pending: 0,
+          running: 0,
+          failures: 1,
+          unrecovered_failures: 1,
+          reconciling: 0,
+          retries: 0,
+          last_at: session.detected_at,
+          last_error: null,
+          last_task_id: "task",
+          issues: [],
+        },
+      ],
+    },
+    "总结",
+    { readable: false, loading: false, failed: false },
+  );
+  expect(tab.tone).toBe("danger");
+  render(<SummaryStatus progress={analysis_progress} tab={tab} sessionId="live" />);
+  expect(screen.getByRole("alert")).toHaveTextContent(tab.detail);
+  expect(screen.getByRole("heading")).toHaveClass("text-danger");
+  expect(screen.getByRole("link")).toHaveAttribute(
+    "href",
+    "/tasks?live_session_id=live&kind=live.summary",
+  );
+});
+
+it("空态保留文字，不重复页签图标", () => {
+  render(
+    <SummaryStatus
+      progress={{ ...progress, task_id: null, summary_state: "NONE", summary_message: "" }}
+    />,
+  );
+  expect(screen.getByRole("heading")).toHaveTextContent("暂无下播整场总结");
+  expect(screen.getByRole("status").querySelector("svg")).toBeNull();
+});

@@ -45,3 +45,22 @@
 - 北京时间 22:00:06，Web `570b2d8b18af` 启动。738 个文件符合清单。HTTP 校验 49 个非映射文件、10 条路由、Web 和 API 数据库健康。9 个常驻服务健康，其他 8 个实例不变，录制器 `3b0c9f727f79` 的启动时间 21:48:18、重启次数 0、网络与挂载不变。
 - 本机证据 `data/releases/reading-72a63dae-rlW6ReQ4/` 下保留 preflight、manifest、web.verified、verified 和回退清单。回退前须先持锁复核最新版本、门禁及旧包摘要，仅对 Web 使用 web.rollback.json 中的旧挂载。若有新发布则重新评估，不覆盖其他改动。
 - 上线复验直接从本机 Web 加载页面和资源，入口摘要前缀 `4afb8f627629`。隔离 Chrome 重跑同一组 4 场 12 页签、49 次采样、9 次触屏搜索框命中、3 次触屏分页，退出 0。4 场首批 29、41、37、72 段均无通用说话人标签。三栏搜索框在 1440 宽度均为 578 像素。320 宽度逐字稿搜索 288 处时输入区由 53 增至 172 像素。12 月 28 日晚场相同观点只保留一次。12 月 24 日场 09:17、10:26 两个同名主题均能切换搜索命中，后一条显示过渡说明。未向仓库提交真实截图、会话或正文数据。
+
+## 直播中首段校对前的展示
+
+2026-12-28，M1-11、UI-042。此前检查使用空分片列表，遗漏了有转写原稿但没有可读校对稿的间隔。阅读区按原稿数量退出空态，正文却只接收校对稿，导致页签转圈且正文仅剩左上角的提示。时间轴、总结和选片对照已核对，选片对照保留逐片版本说明。
+
+- 逐字稿正文与页签统一按可读校对稿判断。无正文时复用 ReadingPlaceholder，按任务进度与异常状态展示。没有明确任务时不推断正在校对。首段完成后显示正文，混合版本保留范围说明，搜索和复制不包含原稿。
+- 22:17 只读查询用户反馈场次，首批 32 个分片中 6 个空文本，26 个非空分片有校对版本。此时仍在录制，校对阶段无未恢复失败。此快照不能倒推截图瞬间的任务状态。
+- 原实现针对有原稿的等待、运行、失败新增 3 项测试，均复现缺少进度标题。修订后在 apps/web 运行 Vitest 单进程，ReadingIndicators、LiveWorkbench.editions、LiveWorkbench、LiveWorkbench.transcript、LiveProcessing.partial 及 LivePage 共 222 项通过。Vite 构建通过，保留已有大分块提示。隔离 Chrome 用本地候选包和模拟在播数据核对 1440、390 宽度，含上述三种状态和无明确任务，共 8 种组合通过。未部署，未改任务、录制或数据库，后续待验自然实播首段到达时的展示。
+- 22:21 复查在用 Web 旧版本，本场校对有 3 项运行、0 项未恢复失败。22:21:17 实际逐字稿已显示 28 个段落，未出现旧提示。这是已有正文的实场观察，不作为新版首段前验收。TypeScript、改动文件 ESLint 及 Web 清单与交互规范测试 8 项通过。
+
+## 三个页签的状态对照复核
+
+2026-12-28，M1-11、UI-042，关联 UI-005、UI-013。本节记录本地候选版本，前文的部署和实场结论只对应当时的版本。
+
+- 旧版把失败和提醒合并成橙色，等待与处理共用同一套叠纸插图。ReadingIndicators 与 ReadingPlaceholder 现共用状态颜色。文档、时间节点、声波分别表示总结、时间轴、逐字稿。等待使用琥珀色和虚线、空心或低幅形态，处理使用蓝色和实线、实心或高幅形态。失败的图标、插图和标题均为红色。只有页签带动效。空态保留必要的文字和操作，去掉正文插图。
+- SummaryStatus 按等待原因精简标题，延迟时保留时长。页签提示与处理进度保留完整原因。对账提醒保留自动重发限制。任务先报错时正文跟随失败状态。缺稿提示仅在已知转写覆盖为零、无任务编号且状态为不可用时使用。已发布版本读取异常另行处理。
+- 隔离 Chrome 在 1440 × 900 和 390 × 844 各检查三页签的等待、处理、失败、暂无内容、未形成可用逐字稿五种情况，另核对在播首段有原稿时的等待、处理、失败、无明确任务四种情况。共 38 张本地模拟截图。核对页签图标与正文插图颜色、失败标题、动效数量、按钮可见范围、首段任务链接和原稿隔离。新版未实场验收或真机验收。未切换 Web、录制器及其他服务，无迁移。回退只需还原本次 Web 改动。
+- 合入导航改动后基于 `bc00628c` 工作区复测。apps/web 下 `node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/pages/live/{ReadingIndicators,LiveWorkbench.editions,LiveWorkbench,LiveWorkbench.transcript,LiveProcessing.partial,SummaryStatus,ProgressPanel}.test.tsx src/pages/LivePage.test.tsx` 269 项通过。Vite 临时构建与仓库根目录 `backend/.venv/bin/python -B apps/web/scripts/test_summary_brief_browser.py <构建目录>` 两种宽度通过，包含减少动效、正式稿替换及任务链接。保留既有大分块警告。jsdom 不支持的媒体加载由 Chrome 合成回放补测。
+- `tsc --noEmit`、变更文件 ESLint 和 Prettier、`pnpm --dir apps/web docs:sync`、`pnpm --dir apps/web docs:check` 以及 backend 下 `.venv/bin/python -B -m pytest -q tests/test_web_current.py ../scripts/test_task_context.py` 均退出 0，清单无差异，Web 规范 8 项与后端一致性 16 项通过。

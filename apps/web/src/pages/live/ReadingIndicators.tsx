@@ -12,20 +12,8 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import { LiveHint } from "./LiveHint";
-import { listStatus, type ReadingStatus } from "./readingStatus";
+import { listStatus, statusColor, type ReadingStatus } from "./readingStatus";
 import { sessionTasksHref } from "./sessionTasks";
-
-const tones = {
-  accent: "text-accent",
-  neutral: "text-secondary",
-  success: "text-secondary",
-  danger: "text-danger",
-  warning: "text-warning",
-};
-
-function statusColor(status: ReadingStatus) {
-  return status.tone === "accent" && !status.spinning ? "text-warning" : tones[status.tone];
-}
 
 export function ReadingStages({ session }: { session: ApiSchemas["LiveSession"] }) {
   const statuses = (["逐字稿", "时间轴", "总结"] as const).map((name) => ({
@@ -90,7 +78,7 @@ export function TabStatus({
     return <PanelIcon aria-hidden className="shrink-0" />;
   const Icon = status.spinning
     ? LoaderCircle
-    : status.tone === "accent"
+    : status.tone === "accent" || status.waiting
       ? Clock3
       : status.tone === "danger"
         ? CircleX

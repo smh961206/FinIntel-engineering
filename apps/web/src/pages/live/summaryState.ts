@@ -67,14 +67,17 @@ export function summaryTiming(progress: Progress, format: "full" | "compact" = "
     );
   return "距相关任务上次更新 " + age + (seconds >= 90 ? "，可查看任务记录核对进度。" : "。");
 }
-export function summaryBadge(progress: Progress): { label: string; tone: StatusTone } {
+export function summaryBadge(progress: Progress): {
+  label: string;
+  tone: StatusTone;
+  waiting?: boolean;
+} {
   if (summaryHasNoTranscript(progress)) return { label: "无可用逐字稿", tone: "neutral" };
   const reason = progress.summary_wait_reason;
   if (progress.summary_state === "WAITING" && reason) {
-    const warning =
-      ["RECONCILE", "AUTH", "BUDGET", "RECOVERY"].includes(reason) ||
-      (progress.summary_idle_seconds ?? 0) >= 90;
-    return { label: reasons[reason], tone: warning ? "warning" : "accent" };
+    const intervention = ["RECONCILE", "AUTH", "BUDGET", "RECOVERY"].includes(reason);
+    const warning = intervention || (progress.summary_idle_seconds ?? 0) >= 90;
+    return { label: reasons[reason], tone: warning ? "warning" : "accent", waiting: !intervention };
   }
   const [label, tone] = states[progress.summary_state];
   return { label, tone };

@@ -154,6 +154,12 @@ it("转写任务成功但没有可读正文时，空态和页签都不显示完�
     "暂无",
   );
   expect(screen.getByText("暂无逐字稿")).toBeVisible();
+  expect(screen.getByText("暂无逐字稿").parentElement?.querySelector("svg")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "时间轴" }));
+  expect(
+    screen.getByRole("region", { name: "主题时间轴" }).querySelector("[data-reading-placeholder]"),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "逐字稿" }));
   expect(screen.queryByText("已完成")).toBeNull();
   expect(screen.getByRole("link", { name: "查看任务" })).toBeVisible();
 });
@@ -221,9 +227,9 @@ it("逐字稿和时间轴只在页签显示任务图标，正文只写一次具�
   );
   const transcript = screen.getByRole("button", { name: "逐字稿", pressed: true });
   expect(transcript.querySelectorAll('[class*="animate-spin"]')).toHaveLength(1);
-  for (const [name, title, kind, icon] of [
-    ["逐字稿", "正在校对文字", "live_segment.correct", "lucide-audio-lines"],
-    ["时间轴", "等待整理主题", "live.topics", "lucide-list-tree"],
+  for (const [name, title, kind, shape] of [
+    ["逐字稿", "正在校对文字", "live_segment.correct", "path[stroke-width='4']"],
+    ["时间轴", "等待整理主题", "live.topics", "circle"],
   ] as const) {
     if (name === "时间轴") fireEvent.keyDown(transcript, { key: "Home" });
     const panel = screen.getByRole("region", { name: name === "逐字稿" ? name : "主题时间轴" });
@@ -232,10 +238,61 @@ it("逐字稿和时间轴只在页签显示任务图标，正文只写一次具�
     const status = heading.closest('[role="status"]');
     expect(status?.textContent).toBe(title);
     expect(status?.querySelectorAll("svg")).toHaveLength(1);
-    expect(status?.querySelector("svg")).toHaveClass(icon);
+    expect(status?.querySelector("[data-reading-placeholder]")).toHaveAttribute(
+      "data-reading-placeholder",
+      name,
+    );
+    expect(status?.querySelector("svg")?.querySelector(shape)).toBeTruthy();
+    expect(status?.querySelector("[data-reading-placeholder]")).toHaveClass(
+      name === "时间轴" ? "text-warning" : "text-accent",
+    );
     expect(status?.querySelector('[class*="animate-spin"]')).toBeNull();
     const link = within(panel).getByRole("link", { name: "查看任务" });
     expect(link).toHaveAttribute("href", "/tasks?live_session_id=session&kind=" + kind);
     expect(link).toHaveClass("bg-transparent", "text-accent");
   }
+});
+
+it.each([
+  ["PENDING", "等待处理", "等待校对文字"],
+  ["RUNNING", "处理中", "正在校对文字"],
+  ["FAILED", "失败", "逐字稿校对失败"],
+] as const)("首段只有原稿时按校对任务 %s 展示，首段可读后切回正文", (state, label, title) => {
+  const health = {
+    ...stage,
+    state,
+    pending: Number(state === "PENDING"),
+    running: Number(state === "RUNNING"),
+    failures: Number(state === "FAILED"),
+    unrecovered_failures: Number(state === "FAILED"),
+  };
+  const pending = { ...first, corrected_version_id: null, text: "尚未校对的原稿" };
+  const view = render(
+    <LiveWorkbench
+      session={{ ...session, stage_health: [health] }}
+      segments={[pending]}
+      timeline={null}
+    />,
+  );
+  const tab = screen.getByRole("button", { name: "逐字稿", pressed: true });
+  const panel = screen.getByRole("region", { name: "逐字稿" });
+  expect(tab).toHaveAttribute("aria-description", label);
+  expect(within(panel).getByRole("heading", { name: title })).toBeVisible();
+  expect(panel.querySelectorAll("[data-reading-placeholder]")).toHaveLength(1);
+  const color =
+    state === "FAILED" ? "text-danger" : state === "PENDING" ? "text-warning" : "text-accent";
+  expect(tab.querySelector("svg")).toHaveClass(color);
+  expect(panel.querySelector("[data-reading-placeholder]")).toHaveClass(color);
+  if (state === "FAILED") expect(within(panel).getByRole("heading")).toHaveClass(color);
+  expect(panel).not.toHaveTextContent(/暂无校对稿|尚未校对的原稿|仅显示已校对的内容/);
+  expect(within(panel).getByRole("link", { name: "查看任务" })).toHaveAttribute(
+    "href",
+    "/tasks?live_session_id=session&kind=live_segment.correct",
+  );
+  expect(within(panel).queryByRole("searchbox")).toBeNull();
+  view.rerender(<LiveWorkbench session={session} segments={[first]} timeline={null} />);
+  expect(tab).toHaveAttribute("aria-description", "可阅读");
+  expect(within(panel).getByText(first.text)).toBeVisible();
+  expect(panel.querySelector("[data-reading-placeholder]")).toBeNull();
+  expect(within(panel).queryByRole("link", { name: "查看任务" })).toBeNull();
 });
