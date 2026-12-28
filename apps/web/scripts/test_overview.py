@@ -127,7 +127,7 @@ def verify(
                 "creator_name": "海风说财经",
                 "platform": "douyin",
             },
-            "state": "RUNNING" if index == 0 else "QUEUED",
+            "state": "WAITING_AUTH" if index == 0 else "FAILED",
             "control": "none",
             "reason": None,
             "progress": 0.42 if index == 0 else None,
@@ -145,6 +145,7 @@ def verify(
     api = {
         "/api/v1/tasks": {
             "items": tasks[:3],
+            "summary": {"active": 6, "attention": len(tasks)},
             "total_count": len(tasks),
             "next_cursor": "next",
         },
@@ -222,7 +223,7 @@ def verify(
     expect(
         task_feed.get_by_role("progressbar", name="实时主题时间轴进度")
     ).to_have_attribute("aria-valuenow", "42")
-    expect(task_feed.get_by_role("link", name="查看全部")).to_have_attribute(
+    expect(task_feed.get_by_role("link", name="6 项进行中")).to_have_attribute(
         "href", "/tasks?from=overview&state=active"
     )
     feed = page.get_by_role("region", name="近期直播")

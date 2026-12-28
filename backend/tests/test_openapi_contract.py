@@ -17,6 +17,11 @@ from finintel.ai.service_runtime import RuntimeServiceValues
 from finintel.auth.channel import AuthView
 from finintel.auth.fake_api import FakeCredentialPage
 from finintel.auth.scan_failure import ScanFailure, public_failure
+from finintel.collection.creator_models import (
+    AccountProfile,
+    CreatorProfileAdd,
+    CreatorProfilePreview,
+)
 from finintel.main import Ack, Health, Login, Session, create_app
 from finintel.runtime.models import AttemptDTO, TaskDTO
 
@@ -39,6 +44,24 @@ def _validate_formal(schema_name: str, payload: dict[str, Any]) -> None:
         "components": document["components"],
     }
     Draft202012Validator(schema, format_checker=FormatChecker()).validate(payload)
+
+
+def test_creator_profile_contract() -> None:
+    profile = AccountProfile(platform="bilibili", profile_url="https://space.bilibili.com/456")
+    preview = CreatorProfilePreview(
+        external_id="456", uid="456", nickname="海风", owner_id=None, owner_name=None
+    )
+    request = CreatorProfileAdd(
+        platform=profile.platform,
+        profile_url=profile.profile_url,
+        name="海风",
+        external_id=preview.external_id,
+        uid=preview.uid,
+        live_enabled=False,
+        publication_enabled=True,
+    )
+    for item in (profile, preview, request):
+        _validate_formal(type(item).__name__, item.model_dump(mode="json"))
 
 
 def test_api_inventory_matches_lifespan_registrations(tmp_path: Path) -> None:

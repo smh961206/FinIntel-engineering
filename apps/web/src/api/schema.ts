@@ -193,6 +193,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/creators/from-profile/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 核验个人主页并查找已有归属，不建档、不绑定 */
+        post: operations["previewCreatorProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/creators/from-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 重验平台身份，原子创建档案、绑定账号并保存明确选择的监控设置 */
+        post: operations["addCreatorFromProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/creators/{creator_id}": {
         parameters: {
             query?: never;
@@ -2993,6 +3027,29 @@ export interface components {
             /** @default true */
             live_enabled: boolean;
             /** @default true */
+            publication_enabled: boolean;
+        };
+        AccountProfile: {
+            /** @enum {string} */
+            platform: "bilibili" | "douyin";
+            profile_url: string;
+        };
+        CreatorProfilePreview: {
+            external_id: string;
+            uid: string;
+            nickname: string | null;
+            /** Format: uuid */
+            owner_id: string | null;
+            owner_name: string | null;
+        };
+        CreatorProfileAdd: {
+            /** @enum {string} */
+            platform: "bilibili" | "douyin";
+            profile_url: string;
+            external_id: string;
+            uid: string;
+            name: string;
+            live_enabled: boolean;
             publication_enabled: boolean;
         };
         ReplacementCheck: {
@@ -6004,6 +6061,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Creator"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    previewCreatorProfile: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountProfile"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorProfilePreview"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    addCreatorFromProfile: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatorProfileAdd"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
                 };
             };
             400: components["responses"]["HTTP400"];

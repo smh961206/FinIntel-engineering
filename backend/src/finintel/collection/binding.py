@@ -9,8 +9,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.creator_models import (
+    AccountProfile,
     AccountView,
     AccountWrite,
+    CreatorProfileAdd,
     ReplacementCheck,
     ReplacementPreview,
 )
@@ -26,6 +28,8 @@ class BindingCommand(BaseModel):
 
     @property
     def identity(self) -> tuple[str, str, str]:
+        if isinstance(self, AddProfile):
+            return ("local", "addCreatorFromProfile", self.key)
         if isinstance(self, Bind) and self.replacement:
             return ("local", "replaceAccount", self.key)
         return (
@@ -58,6 +62,18 @@ class BindingCommand(BaseModel):
                 expires_at=datetime.now(UTC) + timedelta(days=7),
             )
         )
+
+
+class LookupProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    action: Literal["lookup_profile"] = "lookup_profile"
+    body: AccountProfile
+
+
+class AddProfile(BindingCommand):
+    action: Literal["add_profile"] = "add_profile"
+    creator_id: UUID
+    body: CreatorProfileAdd
 
 
 class PreviewBinding(BaseModel):

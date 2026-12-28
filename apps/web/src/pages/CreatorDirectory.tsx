@@ -5,119 +5,25 @@ import { PanelTitle } from "../components/PanelHeader";
 import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { useCursorPagination, cursorPageItems } from "../lib/usePagination";
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { UserPlus, ChevronRight, Plus, UsersRound, CircleAlert } from "lucide-react";
-import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { Plus, ChevronRight, UsersRound, CircleAlert } from "lucide-react";
+
+import { Link } from "react-router-dom";
 import { isProblemError } from "../api/client";
 import { PageHeader } from "../components/PageHeader";
-import { createCreator, listCreators, type Account, type Creator } from "../api/creators";
+import { listCreators, type Account, type Creator } from "../api/creators";
 import { Button } from "../components/ui/button";
 import { StatusBadge } from "../components/ui/badge";
-import { Input } from "../components/ui/input";
+
 import { RefreshLine } from "../components/ui/skeleton";
 import { RowSkeletons } from "../components/Loading";
-import {
-  Dialog,
-  DialogClose,
-  DialogTrigger,
-  DialogTitle,
-  DialogContent,
-  DialogHeader,
-  DialogBody,
-  DialogFooter,
-  DialogDescription,
-} from "../components/ui/dialog";
-import { cn, newIdempotencyKey } from "../lib/utils";
-import { useSession } from "../session/SessionProvider";
+import { CreateCreatorDialog } from "./CreateCreatorDialog";
+import { cn } from "../lib/utils";
+
 import { accountIdentifier, platform, publicationMonitorNotice, root } from "./creatorConfig";
-import { Avatar, StateBadge, PlatformBadge, Failure } from "./creatorUi";
+import { Avatar, StateBadge, PlatformBadge } from "./creatorUi";
 import { ReadFailure } from "../components/ReadFailure";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
-
-function CreateDialog() {
-  const { csrfToken } = useSession();
-  const client = useQueryClient();
-  const navigate = useNavigate();
-  const [name, setName] = useState("");
-  const [key, setKey] = useState(newIdempotencyKey);
-  const [open, setOpen] = useState(false);
-  const create = useMutation({
-    mutationFn: () => createCreator(name.trim(), csrfToken, key),
-    onSuccess: (item) => {
-      void client.invalidateQueries({ queryKey: root });
-      void navigate("/creators/" + item.id);
-    },
-  });
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (create.isPending) return;
-        if (!value && !create.isError) {
-          setName("");
-          setKey(newIdempotencyKey());
-        }
-        setOpen(value);
-      }}
-    >
-      <DialogTrigger asChild>
-        <Button variant="primary">
-          <Plus aria-hidden />
-          添加博主
-        </Button>
-      </DialogTrigger>
-      <DialogContent variant="form">
-        <DialogHeader>
-          <DialogTitle icon={UserPlus}>添加博主</DialogTitle>
-        </DialogHeader>
-        <form
-          className="flex min-h-0 flex-1 flex-col"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (name.trim() && !create.isPending) create.mutate();
-          }}
-        >
-          <DialogBody>
-            <DialogDescription>创建本地档案后，可继续绑定 B站和抖音账号。</DialogDescription>
-            <label className="grid gap-2 text-sm font-medium">
-              博主名称
-              <Input
-                value={name}
-                required
-                maxLength={120}
-                placeholder="输入博主名称"
-                disabled={create.isPending}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setKey(newIdempotencyKey());
-                  create.reset();
-                }}
-              />
-            </label>
-            <Failure error={create.error} />
-          </DialogBody>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button type="button" disabled={create.isPending}>
-                取消
-              </Button>
-            </DialogClose>
-            <Button
-              variant="primary"
-              type="submit"
-              loading={create.isPending}
-              loadingLabel="创建中"
-              disabled={!name.trim()}
-            >
-              创建档案
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 const columns = "@[740px]:grid-cols-[minmax(9rem,1.35fr)_minmax(0,4fr)_5rem_1rem]";
 const accountColumns =
@@ -172,7 +78,7 @@ function MonitorSetting({
 
 function AccountLine({ creator, account }: { creator: Creator; account: Account }) {
   const id = accountIdentifier(account);
-  const displayId = id ? id.label + " · " + id.value : account.external_id;
+  const displayId = id ? id.label + " · " + id.value : "账号 · …" + account.external_id.slice(-8);
   const issue = bindingNotice(account);
   return (
     <div
@@ -197,6 +103,13 @@ function AccountLine({ creator, account }: { creator: Creator; account: Account 
           <span className="block truncate font-mono text-xs text-secondary" title={displayId}>
             {displayId}
           </span>
+          {account.closing_session_id ? (
+            <span className="text-secondary">正在关场</span>
+          ) : account.recording_session_id ? (
+            <span className="text-success">录制进行中</span>
+          ) : account.active_session_id ? (
+            <span className="text-secondary">场次进行中</span>
+          ) : null}
           {issue && (
             <span className="mt-1 flex items-start gap-1 text-warning">
               <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
@@ -333,8 +246,8 @@ export function CreatorDirectory({
   );
   return (
     <div className="@container space-y-5">
-      <PageHeader description="点博主名称管理档案，点平台账号调整监控。作品监控暂时只保存设置。">
-        <CreateDialog />
+      <PageHeader description="点平台账号调整监控。作品监控仅保存设置，尚未启用采集。">
+        <CreateCreatorDialog />
       </PageHeader>
       {alerts.isError && !alerts.isFetchNextPageError && (
         <ReadFailure
@@ -428,7 +341,7 @@ export function CreatorDirectory({
                 list.hasNextPage
                   ? "本页没有匹配结果，可以查看下一页。"
                   : !query && filter === "全部" && pagination.page === 0
-                    ? "点击右上角「添加博主」，再绑定平台账号。"
+                    ? "点击「添加博主」，粘贴个人主页链接。"
                     : null
               }
               action={

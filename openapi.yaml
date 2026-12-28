@@ -516,6 +516,106 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CreatorWrite'
+  /creators/from-profile/preview:
+    post:
+      operationId: previewCreatorProfile
+      tags:
+      - creators
+      summary: 核验个人主页并查找已有归属，不建档、不绑定
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatorProfilePreview'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountProfile'
+  /creators/from-profile:
+    post:
+      operationId: addCreatorFromProfile
+      tags:
+      - creators
+      summary: 重验平台身份，原子创建档案、绑定账号并保存明确选择的监控设置
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatorProfileAdd'
   /creators/{creator_id}:
     delete:
       operationId: archiveCreator
@@ -9400,6 +9500,35 @@ components:
       - profile_url
       - live_enabled
       - publication_enabled
+    AccountProfile:
+      type: object
+      additionalProperties: false
+      required: [platform, profile_url]
+      properties:
+        platform: {type: string, enum: [bilibili, douyin]}
+        profile_url: {type: string, maxLength: 512}
+    CreatorProfilePreview:
+      type: object
+      additionalProperties: false
+      required: [external_id, uid, nickname, owner_id, owner_name]
+      properties:
+        external_id: {type: string, maxLength: 512}
+        uid: {type: string, pattern: '^[0-9]+$'}
+        nickname: {type: [string, 'null'], maxLength: 120}
+        owner_id: {type: [string, 'null'], format: uuid}
+        owner_name: {type: [string, 'null'], maxLength: 120}
+    CreatorProfileAdd:
+      type: object
+      additionalProperties: false
+      required: [platform, profile_url, external_id, uid, name, live_enabled, publication_enabled]
+      properties:
+        platform: {type: string, enum: [bilibili, douyin]}
+        profile_url: {type: string, maxLength: 512}
+        external_id: {type: string, maxLength: 512}
+        uid: {type: string, pattern: '^[0-9]+$'}
+        name: {type: string, minLength: 1, maxLength: 120, pattern: '\S'}
+        live_enabled: {type: boolean}
+        publication_enabled: {type: boolean}
     ReplacementCheck:
       type: object
       additionalProperties: false

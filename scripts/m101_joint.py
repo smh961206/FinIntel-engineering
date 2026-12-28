@@ -21,6 +21,11 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from m101_platform_fixture import Fixture, resolve_fixture
+from m101_web_handoff import SOURCE
+from playwright.async_api import async_playwright, expect
+from test_collector_credentials import connect
+
 from finintel.auth.browser import COOKIE, LOGIN, OfflineRoute
 from finintel.auth.channel import Command, Reply, call_collector
 from finintel.auth.douyin_scan import DouyinScan
@@ -33,10 +38,6 @@ from finintel.entrypoints.auth_collector import authorization_service
 from finintel.entrypoints.recover import recover
 from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
-from m101_platform_fixture import Fixture, resolve_fixture
-from m101_web_handoff import SOURCE
-from playwright.async_api import async_playwright, expect
-from test_collector_credentials import connect
 
 pytest_plugins = ["test_collector_credentials"]
 DIST = Path(__file__).resolve().parents[1] / "apps/web/dist"
@@ -435,6 +436,7 @@ async def bind_in_browser(app: FastAPI, sock: socket.socket, origin: str) -> Non
                         await expect(card.get_by_text("已取消", exact=True)).to_be_visible()
                     await page.keyboard.press("Escape")
                 await page.get_by_role("button", name="添加博主").click()
+                await page.get_by_role("button", name="只建档案").click()
                 await page.get_by_role("textbox", name="博主名称").fill("联合重启")
                 await page.get_by_role("button", name="创建档案").click()
                 await expect(page.get_by_role("heading", name="添加平台账号")).to_be_visible()

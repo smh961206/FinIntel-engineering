@@ -90,9 +90,11 @@ export const handlers = [
       error_code: credentialErrors[body.state] ?? null,
     });
   }),
-  http.get("*/api/v1/tasks", () =>
+  http.get("*/api/v1/tasks", ({ request }) =>
     HttpResponse.json({
-      items: [taskFixture],
+      ...(new URL(request.url).searchParams.get("focus") === "attention"
+        ? { items: [], total_count: 0, summary: { active: 1, attention: 0 } }
+        : { items: [taskFixture] }),
       next_cursor: null,
     }),
   ),

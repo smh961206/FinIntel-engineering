@@ -13,7 +13,9 @@ from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked
 from finintel.auth.profile_links import profile_id as profile_id
 from finintel.auth.profile_links import profile_target
 from finintel.collection.binding import (
+    AddProfile,
     Bind,
+    LookupProfile,
     PreviewBinding,
     Refresh,
     Replacement,
@@ -22,7 +24,7 @@ from finintel.collection.binding import (
 )
 from finintel.collection.creator_events import bump_creator as bump_creator
 from finintel.collection.creator_events import notify_creator as notify_creator
-from finintel.collection.creator_models import ReplacementPreview
+from finintel.collection.creator_models import CreatorProfilePreview, ReplacementPreview
 from finintel.collection.live_control import release_monitor
 from finintel.collection.rooms import (
     Observation,
@@ -199,6 +201,31 @@ class AccountStore:
             raise ValueError("无法确认平台账号身份")
         return external, identity
 
+    async def lookup_profile(self, cmd: LookupProfile) -> CreatorProfilePreview:
+        body = cmd.body
+        external, identity = await self._identity(
+            body.platform, body.profile_url, profile_target(body.platform, body.profile_url)
+        )
+        async with self._db.session() as db:
+            owner = await db.scalar(
+                select(Creator)
+                .join(PlatformAccount, PlatformAccount.creator_id == Creator.id)
+                .where(
+                    PlatformAccount.archived_at.is_(None),
+                    PlatformAccount.platform == body.platform,
+                    (PlatformAccount.external_uid == external)
+                    | (PlatformAccount.platform_user_id == identity.uid),
+                    Creator.archived_at.is_(None),
+                )
+            )
+            return CreatorProfilePreview(
+                external_id=external,
+                uid=identity.uid,
+                nickname=public_nickname(identity.profile.get("nickname")),
+                owner_id=owner.id if owner else None,
+                owner_name=owner.name if owner else None,
+            )
+
     async def preview(self, cmd: PreviewBinding) -> ReplacementPreview:
         body = cmd.body
         external, identity = await self._identity(
@@ -222,24 +249,33 @@ class AccountStore:
         *,
         live: bool,
         publications: bool,
-        command: Bind | None = None,
+        command: Bind | AddProfile | None = None,
     ) -> UUID:
         external = profile_target(platform, url)
-        replacement = command.replacement if command else None
-        async with self._db.session() as db:
-            creator = await db.get(Creator, creator_id)
-            if not creator or not creator.active or creator.archived_at:
-                raise LookupError("博主不存在或已停用")
-            if replacement:
-                await replacement_source(
-                    db, creator_id, platform, external, replacement, lock=False
-                )
+        replacement = command.replacement if isinstance(command, Bind) else None
+        adding = command.body if isinstance(command, AddProfile) else None
+        if not adding:
+            async with self._db.session() as db:
+                creator = await db.get(Creator, creator_id)
+                if not creator or not creator.active or creator.archived_at:
+                    raise LookupError("博主不存在或已停用")
+                if replacement:
+                    await replacement_source(
+                        db, creator_id, platform, external, replacement, lock=False
+                    )
         external, identity = await self._identity(platform, url, external)
         uid = identity.uid
         async with self._db.session() as db, db.begin():
-            creator = await db.get(Creator, creator_id, with_for_update=True)
-            if not creator or not creator.active or creator.archived_at:
-                raise LookupError("博主不存在或已停用")
+            if adding:
+                if adding.external_id != external or adding.uid != uid:
+                    raise StaleBinding("主页身份已变化，请重新核对")
+                db.add(Creator(id=creator_id, name=adding.name))
+                await db.flush()
+                db.add(AuditLog(actor="local", operation="creator.created", object_id=creator_id))
+            else:
+                creator = await db.get(Creator, creator_id, with_for_update=True)
+                if not creator or not creator.active or creator.archived_at:
+                    raise LookupError("博主不存在或已停用")
             if replacement:
                 old = await replacement_source(
                     db, creator_id, platform, external, replacement, lock=True
@@ -262,6 +298,15 @@ class AccountStore:
                 await archive_account(db, old)
                 await db.flush()
                 live = publications = False
+            # 抖音不同主页标识可能对应同一数字身份。与普通绑定、换绑共用检查。
+            if platform == "douyin" and await db.scalar(
+                select(PlatformAccount.id).where(
+                    PlatformAccount.platform == platform,
+                    PlatformAccount.archived_at.is_(None),
+                    PlatformAccount.platform_user_id == uid,
+                )
+            ):
+                raise StaleBinding("该账号已绑定，请重新核对归属")
             account = PlatformAccount(
                 creator_id=creator_id,
                 platform=platform,

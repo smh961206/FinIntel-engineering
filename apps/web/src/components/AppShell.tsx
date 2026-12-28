@@ -956,12 +956,29 @@ function StatusBar({
     >
       <ServiceDetails service={healthState} health={healthState === "error" ? undefined : health} />
       <RealtimeStatus status={sse.status} lastEventAt={sse.lastEventAt} />
+      {(stale || snapshotQuery.isError || snapshotQuery.isPaused) && (
+        <div role="status" className="inline-flex shrink-0 items-center gap-1 text-xs text-warning">
+          <Link to="/tasks" className="underline">
+            任务
+          </Link>
+          与
+          <Link to="/settings/billing" className="underline">
+            费用
+          </Link>
+          <span>{stale ? "刷新异常 · 上次结果" : "暂时无法读取"}</span>
+          {!denied && (
+            <button
+              type="button"
+              className="min-h-8 px-1 text-accent"
+              disabled={snapshotQuery.isFetching}
+              onClick={() => void snapshotQuery.refetch()}
+            >
+              重试
+            </button>
+          )}
+        </div>
+      )}
       <div className="@container hidden min-w-0 flex-1 items-center gap-4 sm:flex">
-        {stale && (
-          <span role="status" className="text-warning text-xs">
-            刷新异常 · 上次结果
-          </span>
-        )}
         <Link
           to="/tasks"
           title="打开任务中心"
@@ -998,7 +1015,7 @@ function StatusBar({
             )}
           </span>
           {snapshot && (
-            <span className="truncate tabular-nums">
+            <span className="hidden truncate tabular-nums @min-[38rem]:inline">
               · 用量 {periodUsage(snapshot.budget, "day")}
             </span>
           )}
@@ -1025,6 +1042,7 @@ export function AppShell() {
 }
 
 function ShellContent() {
+  const showPlanned = useLayoutStore((state) => state.showPlanned);
   const location = useLocation();
   const navigate = useNavigate();
   const { session, logout, logoutPending, errorMessage } = useSession();
@@ -1189,18 +1207,20 @@ function ShellContent() {
             </kbd>
           </button>
 
-          <button
-            type="button"
-            className="hidden h-9 shrink-0 cursor-not-allowed items-center gap-1.5 rounded-[6px] px-2.5 text-xs text-muted transition-colors duration-150 hover:bg-surface-muted lg:inline-flex"
-            title="链接导入尚未接入"
-            disabled
-          >
-            <Plus aria-hidden="true" className="size-3.5" />
-            <span>导入链接</span>
-            <span className="rounded-[4px] bg-surface-muted px-1.5 py-0.5 text-[10px] leading-none">
-              未接入
-            </span>
-          </button>
+          {showPlanned && (
+            <button
+              type="button"
+              className="hidden h-9 shrink-0 cursor-not-allowed items-center gap-1.5 rounded-[6px] px-2.5 text-xs text-muted transition-colors duration-150 hover:bg-surface-muted lg:inline-flex"
+              title="链接导入尚未接入"
+              disabled
+            >
+              <Plus aria-hidden="true" className="size-3.5" />
+              <span>导入链接</span>
+              <span className="rounded-[4px] bg-surface-muted px-1.5 py-0.5 text-[10px] leading-none">
+                未接入
+              </span>
+            </button>
+          )}
 
           <div className="ml-auto flex shrink-0 items-center gap-0.5 min-[420px]:gap-1 sm:gap-1.5">
             {session?.authenticated && <NotificationBell />}

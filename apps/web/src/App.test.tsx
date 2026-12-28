@@ -34,9 +34,10 @@ describe("application shell", () => {
     const taskFeed = within(
       await screen.findByRole("region", { name: "任务动态" }, { timeout: 5000 }),
     );
-    expect(await taskFeed.findByText("运行时模拟任务", {}, { timeout: 5000 })).toBeVisible();
-    expect(taskFeed.getByText("1 项进行中")).toBeVisible();
-    expect(taskFeed.getByRole("link", { name: "查看全部" })).toHaveAttribute(
+    expect(await taskFeed.findByText("1 项进行中", {}, { timeout: 5000 })).toBeVisible();
+    expect(taskFeed.queryByText("运行时模拟任务")).toBeNull();
+    expect(taskFeed.queryByText(/需要处理/)).toBeNull();
+    expect(taskFeed.getByRole("link", { name: "1 项进行中" })).toHaveAttribute(
       "href",
       "/tasks?from=overview&state=active",
     );
@@ -95,7 +96,7 @@ describe("application shell", () => {
     ).toHaveAttribute("aria-current", "page");
   });
 
-  it("总览任务动态展示前五项进行中任务并可进入任务中心", async () => {
+  it("总览优先展示前五项待处理任务，统计分开且可查看进行中任务", async () => {
     const user = userEvent.setup();
     const requests: URL[] = [];
     const tasks: ApiSchemas["Task"][] = Array.from({ length: 7 }, (_, index) => ({
@@ -113,7 +114,7 @@ describe("application shell", () => {
         result_summary: null,
         simulated: false,
       },
-      state: index === 0 ? "RUNNING" : "QUEUED",
+      state: index === 0 ? "WAITING_AUTH" : "FAILED",
       progress: index === 0 ? 0.42 : null,
       attempt_no: 1,
     }));
@@ -121,6 +122,7 @@ describe("application shell", () => {
       http.get("*/api/v1/tasks", ({ request }) => {
         requests.push(new URL(request.url));
         return HttpResponse.json({
+          summary: { active: 3, attention: tasks.length },
           items: tasks.slice(0, 5),
           total_count: tasks.length,
           next_cursor: "next",
@@ -133,7 +135,12 @@ describe("application shell", () => {
       await screen.findByRole("region", { name: "任务动态" }, { timeout: 5000 }),
     );
     expect(await region.findByText("盘后复盘", {}, { timeout: 5000 })).toBeVisible();
-    expect(region.getByText("7 项进行中")).toBeVisible();
+    expect(region.getByText("3 项进行中")).toBeVisible();
+    expect(region.getByText("需要处理 · 7")).toBeVisible();
+    expect(region.getByRole("link", { name: "查看全部待处理" })).toHaveAttribute(
+      "href",
+      "/tasks?focus=attention",
+    );
     expect(region.getByText("显示前 5 项，另有 2 项可在任务中心查看。")).toBeVisible();
     expect(region.getByRole("progressbar", { name: "实时主题时间轴进度" })).toHaveAttribute(
       "aria-valuenow",
@@ -145,12 +152,12 @@ describe("application shell", () => {
       `/tasks/${tasks[0]?.id}`,
     );
     expect(requests).toHaveLength(1);
-    expect(requests[0]?.searchParams.get("states")).toBe(
-      "PENDING,QUEUED,RUNNING,WAITING_DEPENDENCY,WAITING_BUDGET,WAITING_AUTH,RETRY_WAITING",
-    );
+    expect(requests[0]?.searchParams.has("states")).toBe(false);
+    expect(requests[0]?.searchParams.get("focus")).toBe("attention");
+    expect(requests[0]?.searchParams.get("include_summary")).toBe("true");
     expect(requests[0]?.searchParams.get("limit")).toBe("5");
 
-    await user.click(region.getByRole("link", { name: "查看全部" }));
+    await user.click(region.getByRole("link", { name: "3 项进行中" }));
     expect(
       await screen.findByRole("heading", { name: "任务中心" }, { timeout: 5000 }),
     ).toBeVisible();
@@ -164,7 +171,12 @@ describe("application shell", () => {
       http.get("*/api/v1/tasks", ({ request }) =>
         new URL(request.url).searchParams.has("q")
           ? HttpResponse.json({ code: "FORBIDDEN" }, { status: 403 })
-          : HttpResponse.json({ items: [taskFixture], total_count: 1, next_cursor: null }),
+          : HttpResponse.json({
+              items: [{ ...taskFixture, state: "WAITING_AUTH" }],
+              summary: { active: 1 },
+              total_count: 1,
+              next_cursor: null,
+            }),
       ),
     );
     render(<App />);
@@ -799,7 +811,9 @@ describe("application shell", () => {
     const tabs = within(screen.getByRole("tablist", { name: "应用标签页" }));
     const names = () => tabs.getAllByRole("tab").map((tab) => tab.textContent);
 
+    expect(screen.queryByText("导入链接")).toBeNull();
     await user.click(nav.getByRole("button", { name: "显示规划中页面" }));
+    expect(screen.getByTitle("链接导入尚未接入")).toBeDisabled();
     await user.click(nav.getByRole("button", { name: "财经情报" }));
     await user.click(nav.getByRole("button", { name: "情报中心" }));
     await waitFor(() => expect(window.location.pathname).toBe("/intelligence"));
@@ -841,7 +855,9 @@ describe("application shell", () => {
     ]);
     const settings = tabs.getByRole("tab", { name: "系统设置" });
     expect(settings).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByText("导入链接")).toBeNull();
     await user.click(nav.getByRole("button", { name: "显示规划中页面" }));
+    expect(screen.getByTitle("链接导入尚未接入")).toBeDisabled();
     await user.click(nav.getByRole("button", { name: "内容中心" }));
     await user.click(nav.getByRole("button", { name: "系统设置" }));
     expect(tabs.getAllByRole("tab")).toHaveLength(3);

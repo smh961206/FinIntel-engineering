@@ -212,3 +212,33 @@ export async function setAfterLive(creator: Creator, csrf: string, body: ApiSche
   });
   return required(data);
 }
+
+export async function previewCreatorProfile(
+  body: ApiSchemas["AccountProfile"],
+  csrf: string,
+  key: string,
+) {
+  return required(
+    (
+      await api.POST("/creators/from-profile/preview", {
+        params: { header: writeHeaders(csrf, key) },
+        body,
+      })
+    ).data,
+  );
+}
+
+export async function addCreatorFromProfile(
+  body: ApiSchemas["CreatorProfileAdd"],
+  csrf: string,
+  key: string,
+) {
+  return required(
+    (
+      await api.POST("/creators/from-profile", {
+        params: { header: writeHeaders(csrf, key) },
+        body,
+      })
+    ).data,
+  );
+}

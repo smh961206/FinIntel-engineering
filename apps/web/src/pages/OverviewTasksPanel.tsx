@@ -7,21 +7,14 @@ import { listTasks, type Task } from "../api/tasks";
 import { RowSkeletons } from "../components/Loading";
 import { PanelTitle } from "../components/PanelHeader";
 import { ReadFailure } from "../components/ReadFailure";
-import { EmptyState } from "../components/states";
-import { TaskStatusBadge } from "../components/taskStatus";
+
+import { TaskCenterBadge } from "../components/taskStatus";
 import { RefreshLine } from "../components/ui/skeleton";
 import { cn, formatBeijingTime } from "../lib/utils";
 import { TaskIcon } from "./TaskRow";
 import { taskGuidance } from "./taskGuidance";
-import {
-  taskKindTitle,
-  taskProgressLabel,
-  taskSource,
-  taskStatesForFilter,
-  taskStatusInfo,
-} from "./taskPresentation";
+import { taskKindTitle, taskProgressLabel, taskSource, taskStatusInfo } from "./taskPresentation";
 
-const activeStates = taskStatesForFilter("active").join(",");
 const previewLimit = 5;
 
 function OverviewTaskRow({ task }: { task: Task }) {
@@ -37,7 +30,10 @@ function OverviewTaskRow({ task }: { task: Task }) {
   const running = task.state === "RUNNING" && !controlled;
   const showProgress = percent !== null || running;
   const guidance =
-    reconcile || task.state === "WAITING_AUTH" || task.state === "WAITING_BUDGET"
+    task.state === "FAILED" ||
+    reconcile ||
+    task.state === "WAITING_AUTH" ||
+    task.state === "WAITING_BUDGET"
       ? taskGuidance(task)?.advice
       : retry
         ? "最早重试 " + formatBeijingTime(task.available_at)
@@ -76,29 +72,27 @@ function OverviewTaskRow({ task }: { task: Task }) {
               "@[760px]:order-none @[760px]:ml-auto @[760px]:w-28 @[760px]:shrink-0 @[760px]:pl-0",
             )}
           >
-            {running ? (
-              <span
-                role="progressbar"
-                aria-label={kind + "进度"}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={percent ?? undefined}
-                className="h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-surface-muted"
-              >
-                {percent === null ? (
-                  <span className="fi-track block h-full" />
-                ) : (
-                  <span
-                    className="block h-full rounded-full bg-accent"
-                    style={{ width: `${percent}%` }}
-                  />
-                )}
-              </span>
-            ) : null}
+            <span
+              role="progressbar"
+              aria-label={kind + "进度"}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent ?? undefined}
+              className="h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-surface-muted"
+            >
+              {percent === null ? (
+                <span className="fi-track block h-full" />
+              ) : (
+                <span
+                  className="block h-full rounded-full bg-accent"
+                  style={{ width: `${percent}%` }}
+                />
+              )}
+            </span>
             <span className="shrink-0">{taskProgressLabel(task)}</span>
           </span>
         )}
-        <TaskStatusBadge state={task.state} control={task.control} />
+        <TaskCenterBadge task={task} />
         <ChevronRight
           aria-hidden
           className="size-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
@@ -110,12 +104,14 @@ function OverviewTaskRow({ task }: { task: Task }) {
 
 export function OverviewTasksPanel() {
   const query = useQuery({
-    queryKey: [...queryKeys.tasks, "list", "overview", "active"],
-    queryFn: ({ signal }) => listTasks({ states: activeStates, limit: previewLimit, signal }),
-    refetchInterval: 10000,
+    queryKey: [...queryKeys.tasks, "list", "overview", "attention"],
+    queryFn: ({ signal }) =>
+      listTasks({ focus: "attention", include_summary: true, limit: previewLimit, signal }),
+    refetchInterval: 60000,
   });
   const tasks = query.data?.items ?? [];
   const total = query.data?.total_count ?? tasks.length;
+  const active = query.data?.summary?.active;
   const remaining = Math.max(0, total - tasks.length);
 
   return (
@@ -127,16 +123,22 @@ export function OverviewTasksPanel() {
       <RefreshLine active={query.isRefetching && !query.isPending} />
       <PanelTitle
         icon={ListChecks}
-        title="任务动态"
-        link={{ to: "/tasks?from=overview&state=active", label: "查看全部" }}
+        title={total ? "需要处理 · " + String(total) : "任务动态"}
+        link={total ? { to: "/tasks?focus=attention", label: "查看全部待处理" } : undefined}
         summary={
-          query.data ? (
-            <span className="text-xs tabular-nums text-secondary">{total} 项进行中</span>
-          ) : null
+          query.data && (
+            <Link
+              to="/tasks?from=overview&state=active"
+              className="inline-flex min-h-8 items-center gap-1 text-xs text-accent hover:underline"
+            >
+              {active == null ? "查看进行中任务" : String(active) + " 项进行中"}
+              <ChevronRight aria-hidden className="size-3.5" />
+            </Link>
+          )
         }
       />
       {query.isPending ? (
-        <RowSkeletons label="正在读取进行中任务" rows={3} layout="tasks" />
+        <RowSkeletons label="正在读取待处理任务" rows={3} layout="tasks" />
       ) : query.data ? (
         <>
           {query.isError && (
@@ -150,14 +152,12 @@ export function OverviewTasksPanel() {
             </div>
           )}
           {tasks.length ? (
-            <ul aria-label="进行中任务" className="divide-y divide-border">
+            <ul aria-label="需要处理的任务" className="divide-y divide-border">
               {tasks.map((task) => (
                 <OverviewTaskRow key={task.id} task={task} />
               ))}
             </ul>
-          ) : (
-            <EmptyState compact title="当前没有进行中的任务" />
-          )}
+          ) : null}
           {remaining > 0 && (
             <p className="border-t border-border px-4 py-2 text-xs text-muted">
               显示前 {tasks.length} 项，另有 {remaining} 项可在任务中心查看。

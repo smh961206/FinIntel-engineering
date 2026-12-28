@@ -160,3 +160,17 @@ class AccountReplacement(AccountProfile):
 class AccountWrite(AccountProfile):
     live_enabled: bool = Field(strict=True)
     publication_enabled: bool = Field(strict=True)
+
+
+class CreatorProfilePreview(Input):
+    external_id: str = Field(max_length=512)
+    uid: str = Field(pattern=r"^[0-9]+$")
+    nickname: str | None = Field(max_length=120)
+    owner_id: UUID | None
+    owner_name: str | None = Field(max_length=120)
+
+
+class CreatorProfileAdd(AccountWrite):
+    name: Name
+    external_id: str = Field(max_length=512)
+    uid: str = Field(pattern=r"^[0-9]+$")

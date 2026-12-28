@@ -111,7 +111,7 @@ it.each([
     expect(verified).not.toHaveTextContent(issue);
   }
   for (const row of [verified, pending]) {
-    expect(row).toHaveTextContent("作品监控仅保存设置，尚未监听");
+    expect(row).toHaveTextContent("作品监控已保存设置，尚未启用采集");
     expect(row).not.toHaveTextContent(/正在监听|直播中|录制中/);
   }
 });
@@ -258,7 +258,7 @@ it("停用和重新启用只改档案状态，保留各平台原有的开关选�
     "true",
   );
   expect(screen.getByRole("checkbox", { name: "B站作品监控" })).toHaveAccessibleDescription(
-    "仅保存设置，尚未监听",
+    "已保存设置，尚未启用采集",
   );
   await user.click(resume);
   await user.click(screen.getByRole("button", { name: "确认启用" }));

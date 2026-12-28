@@ -69,6 +69,7 @@ it("创建档案在响应丢失后复用幂等键，编辑只提交名称", asyn
   window.history.replaceState({}, "", "/creators");
   render(<App />);
   await user.click(await screen.findByRole("button", { name: "添加博主" }));
+  await user.click(screen.getByRole("button", { name: "只建档案" }));
   await user.type(await screen.findByRole("textbox", { name: "博主名称" }), "海风");
   const add = screen.getByRole("button", { name: "创建档案" });
   await user.click(add);
@@ -135,8 +136,8 @@ it("直播平台和作品独立设置，房间标识只读", async () => {
   const checkbox = screen.getByRole("checkbox", { name: "抖音作品监控" });
   await waitFor(() => expect(checkbox).toBeEnabled());
   expect(checkbox).toBeChecked();
-  expect(checkbox).toHaveAccessibleDescription("仅保存设置，尚未监听");
-  expect(settings.getByText("仅保存设置，尚未监听")).toBeVisible();
+  expect(checkbox).toHaveAccessibleDescription("已保存设置，尚未启用采集");
+  expect(settings.getByText("已保存设置，尚未启用采集")).toBeVisible();
   await user.click(checkbox);
   await waitFor(() => expect(checkbox).not.toBeChecked());
   expect(checkbox).toHaveAccessibleDescription("仅保存设置");
@@ -235,7 +236,7 @@ it("按平台对齐监控设置并隐藏检测时间，点击对应账号定位�
   expect(dy).not.toHaveTextContent("暂未检查");
   for (const row of [bili, dy]) {
     expect(row.querySelectorAll('svg[viewBox="0 0 36 36"]')).toHaveLength(1);
-    expect(row).toHaveTextContent("仅保存设置，尚未监听");
+    expect(row).toHaveTextContent("已保存设置，尚未启用采集");
   }
   server.use(
     http.get(profile, () => HttpResponse.json({ ...creator, live_platform: "bilibili" })),
@@ -372,7 +373,8 @@ it("抖音首次绑定默认关闭两项监控，按账号版本刷新房间不�
   const input = screen.getByLabelText("博主主页地址");
   expect(screen.queryByText("平台")).toBeNull();
   expect(screen.queryByText("博主主页地址")).toBeNull();
-  const guidance = "绑定后自动查找直播间。直播监控和作品监控默认关闭，作品监控暂时只保存设置。";
+  const guidance =
+    "绑定后自动查找直播间。直播监控和作品监控默认关闭，作品监控仅保存设置，尚未启用采集。";
   expect(input).toHaveAccessibleDescription(guidance);
   await user.type(input, "https://live.douyin.com/222");
   expect(input).toHaveAccessibleDescription(/直播间链接不可用/);
@@ -460,7 +462,7 @@ it("B站首次绑定不继承抖音的监控，之后可单独保存作品设置
   expect(publications).not.toBeChecked();
   await user.click(publications);
   await waitFor(() => expect(publications).toBeChecked());
-  expect(publications).toHaveAccessibleDescription("仅保存设置，尚未监听");
+  expect(publications).toHaveAccessibleDescription("已保存设置，尚未启用采集");
   expect(settings.getByRole("button", { name: "开启直播监控" })).toHaveAttribute(
     "aria-pressed",
     "false",
@@ -553,7 +555,7 @@ it("账号的核验异常直接进入对应平台的授权面板，不把监控�
   expect(article).toHaveTextContent("已配置");
   expect(article).not.toHaveTextContent(/录制中|已开启/);
   await user.click(link);
-  expect(await screen.findByText("仅保存设置，尚未监听")).toBeVisible();
+  expect(await screen.findByText("已保存设置，尚未启用采集")).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "查看抖音授权" }));
   const dialog = within(await screen.findByRole("dialog", { name: "平台授权" }));
   expect(dialog.getAllByRole("article")[0]).toHaveAttribute(
@@ -1662,4 +1664,111 @@ it("在播换绑先预核验，核验失败和取消都不会停录，确认只�
     await user.click(screen.getByRole("button", { name: i === 0 ? "取消" : "停录并换绑" }));
   }
   await waitFor(() => expect(calls).toEqual(["check", "check", "check", "commit"]));
+});
+
+it("主页先核对身份与归属，换链接清空确认，保存意愿后幂等提交", async () => {
+  const user = userEvent.setup();
+  const keys: (string | null)[] = [];
+  const requests: unknown[] = [];
+  let previews = 0;
+  server.use(
+    http.get("*/api/v1/health", () =>
+      HttpResponse.json({
+        ...healthFixture,
+        components: [{ name: "runtime", status: "mode:auth" }],
+      }),
+    ),
+    http.get("*/api/v1/credentials", () => HttpResponse.json(credentialPageFixture)),
+    http.get(base, () => HttpResponse.json({ items: [], accounts: [], next_cursor: null })),
+    http.get(profile, () => HttpResponse.json(creator)),
+    http.get(profile + "/accounts", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.post(base + "/from-profile/preview", async ({ request }) => {
+      expect(request.headers.get("X-CSRF-Token")).toBe(sessionFixture.csrf_token);
+      const body = await request.json();
+      previews++;
+      const id = previews === 1 ? "123" : "456";
+      expect(body).toEqual({
+        platform: "bilibili",
+        profile_url: "https://space.bilibili.com/" + id,
+      });
+      return HttpResponse.json({
+        nickname: "海风",
+        uid: id,
+        external_id: id,
+        owner_name: previews === 1 ? "海风" : null,
+        owner_id: previews === 1 ? creator.id : null,
+      });
+    }),
+    http.post(base + "/from-profile", async ({ request }) => {
+      keys.push(request.headers.get("Idempotency-Key"));
+      requests.push(await request.json());
+      return keys.length === 1
+        ? HttpResponse.error()
+        : HttpResponse.json({ ...account, platform: "bilibili", external_id: "456" });
+    }),
+  );
+  window.history.replaceState({}, "", "/creators");
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "添加博主" }));
+  const url = screen.getByRole("textbox", { name: "博主主页" });
+  const input = (id: string) =>
+    fireEvent.change(url, { target: { value: "https://space.bilibili.com/" + id } });
+  input("123");
+  const identify = screen.getByRole("button", { name: "识别主页" });
+  await waitFor(() => expect(identify).toBeEnabled());
+  await user.click(identify);
+  expect(await screen.findByRole("link", { name: /已绑定，查看博主/ })).toHaveAttribute(
+    "href",
+    "/creators/" + creator.id,
+  );
+  expect(screen.queryByRole("button", { name: "确认添加" })).toBeNull();
+  input("456");
+  await user.click(screen.getByRole("button", { name: "识别主页" }));
+  expect(await screen.findByRole("textbox", { name: "博主名称" })).toHaveValue("海风");
+  const live = screen.getByRole("checkbox", { name: "直播监控" });
+  expect(live).not.toBeChecked();
+  expect(screen.getByRole("checkbox", { name: /作品监控/ })).not.toBeChecked();
+  await user.click(live);
+  expect(keys).toHaveLength(0);
+  const submit = screen.getByRole("button", { name: "确认添加" });
+  await user.click(submit);
+  await waitFor(() => expect(submit).toBeEnabled());
+  await user.click(submit);
+  await waitFor(() => expect(window.location.pathname).toBe("/creators/" + creator.id));
+  expect(requests[0]).toEqual({
+    platform: "bilibili",
+    profile_url: "https://space.bilibili.com/456",
+    uid: "456",
+    external_id: "456",
+    name: "海风",
+    live_enabled: true,
+    publication_enabled: false,
+  });
+  expect(keys[0]).toBeTruthy();
+  expect(keys).toEqual([keys[0], keys[0]]);
+  expect(previews).toBe(2);
+});
+
+it("添加时授权过期，打开对应身份，关闭后恢复主页且不自动提交", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get("*/api/v1/health", () =>
+      HttpResponse.json({
+        ...healthFixture,
+        components: [{ name: "runtime", status: "mode:auth" }],
+      }),
+    ),
+    http.get("*/api/v1/credentials", () => HttpResponse.json(credentialPageFixture)),
+    http.get(base, () => HttpResponse.json({ items: [], accounts: [], next_cursor: null })),
+  );
+  window.history.replaceState({}, "", "/creators");
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "添加博主" }));
+  const url = "https://www.douyin.com/user/example";
+  fireEvent.change(screen.getByRole("textbox", { name: "博主主页" }), { target: { value: url } });
+  await user.click(await screen.findByRole("button", { name: "查看抖音授权" }));
+  expect(await screen.findByRole("dialog", { name: "平台授权" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(await screen.findByRole("textbox", { name: "博主主页" })).toHaveValue(url);
+  expect(screen.getByRole("button", { name: "识别主页" })).toBeDisabled();
 });

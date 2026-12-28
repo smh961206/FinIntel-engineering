@@ -423,6 +423,7 @@ def test_local_channel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 assert "ciphertext" not in page.text
                 assert "verified-fixture" not in page.text
                 await verify_binding(client, headers["X-CSRF-Token"], profiles)
+                await verify_profile_creation(client, headers["X-CSRF-Token"])
                 # 本机注销只终止管理会话，不能顺带撤销平台凭据。
                 logout = await client.post(
                     "session/logout", headers={**headers, "Idempotency-Key": "local-logout"}
@@ -494,6 +495,8 @@ class Profiles:
         self, platform: Platform, external_uid: str, state: bytes
     ) -> ProfileIdentity:
         if platform == "douyin":
+            if external_uid == "sec-new-profile":
+                return ProfileIdentity("9987", {"nickname": "主页直添"})
             if external_uid == "sec-taken":
                 return ProfileIdentity("90", {})
             if external_uid in ("sec-replace", "sec-invalid"):
@@ -2121,6 +2124,51 @@ async def verify_after_live(
         assert (
             await client.put(endpoint, json={**body, "target_id": bad}, headers=h)
         ).status_code == 409
+
+
+async def verify_profile_creation(client: httpx.AsyncClient, csrf: str) -> None:
+    path = "creators/from-profile"
+    headers = {"X-CSRF-Token": csrf, "Idempotency-Key": "from-profile"}
+    link = {"platform": "douyin", "profile_url": "https://www.douyin.com/user/sec-new-profile"}
+
+    async def count() -> int:
+        return int((await client.get("creators")).json()["total_count"])
+
+    before = await count()
+    assert (await client.post(path + "/preview", json=link)).status_code in (403, 422)
+    invalid = {**link, "profile_url": "https://live.douyin.com/222"}
+    assert (await client.post(path + "/preview", headers=headers, json=invalid)).status_code == 422
+    preview = await client.post(path + "/preview", headers=headers, json=link)
+    assert preview.status_code == 200, preview.text
+    assert preview.json() == {
+        "uid": "9987",
+        "nickname": "主页直添",
+        "external_id": "sec-new-profile",
+        "owner_id": None,
+        "owner_name": None,
+    }
+    assert await count() == before
+    add = {
+        **link,
+        "uid": "9987",
+        "external_id": "sec-new-profile",
+        "name": "直添测试",
+        "live_enabled": False,
+        "publication_enabled": True,
+    }
+    assert (await client.post(path, headers=headers, json={**add, "uid": "12"})).status_code == 412
+    assert await count() == before
+    result = await client.post(path, headers=headers, json=add)
+    assert result.status_code == 200, result.text
+    assert (await client.post(path, headers=headers, json=add)).json() == result.json()
+    assert result.json()["publication_enabled"]
+    assert not result.json()["live_enabled"]
+    owner = (await client.post(path + "/preview", headers=headers, json=link)).json()
+    assert owner["owner_id"] == result.json()["creator_id"]
+    assert owner["owner_name"] == "直添测试"
+    headers["Idempotency-Key"] = "duplicate"
+    assert (await client.post(path, headers=headers, json=add)).status_code in (409, 412)
+    assert await count() == before + 1
 
 
 async def verify_binding(client: httpx.AsyncClient, csrf: str, profiles: Profiles) -> None:

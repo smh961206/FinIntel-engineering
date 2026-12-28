@@ -463,6 +463,8 @@ it("未生成录制会话时也显示已启用账号的直播状态", async () =
       "/api/v1/accounts/a/avatar",
     ),
   );
+  expect(screen.getByRole("button", { name: "查看授权 · 哔站昵称 · B站" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: /进入直播 · 哔站昵称/ })).toBeNull();
   expect(screen.getByText("哔站昵称").closest(".group")?.querySelector("img")).toHaveAttribute(
     "src",
     "/api/v1/accounts/b/avatar",

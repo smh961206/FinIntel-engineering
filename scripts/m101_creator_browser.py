@@ -13,10 +13,11 @@ from tempfile import TemporaryDirectory
 import uvicorn
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from playwright.async_api import async_playwright, expect
+
 from finintel.app_runtime import RuntimeContext
 from finintel.config.models import Role
 from finintel.main import create_app
-from playwright.async_api import async_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "apps/web/dist"
@@ -100,6 +101,7 @@ async def check() -> None:
                         await page.goto(origin + "/creators")
                     print("通过：双平台长期地址，档案不展示开播状态和检测时间")
                 await page.get_by_role("button", name="添加博主").click()
+                await page.get_by_role("button", name="只建档案").click()
                 await page.get_by_role("textbox", name="博主名称").fill("本机测试博主")
                 await page.get_by_role("button", name="创建档案").click()
                 await expect(page.get_by_text("尚未绑定平台账号")).to_be_visible()

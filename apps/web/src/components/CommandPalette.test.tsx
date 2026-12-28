@@ -268,6 +268,9 @@ it("全局搜索与任务中心共用已恢复、费用待核及交付待核语�
     id: taskFixture.id.slice(0, -1) + String(i),
     state: "FAILED",
     context: {
+      creator_name: "同名博主",
+      content_title: "收盘复盘",
+      platform: i === 0 ? "bilibili" : "douyin",
       historical_state: i === 0 ? state : "RECONCILING",
       reconciliation_kind: i === 0 ? null : state,
     },
@@ -283,5 +286,8 @@ it("全局搜索与任务中心共用已恢复、费用待核及交付待核语�
   const dialog = within(screen.getByRole("dialog", { name: "全局搜索" }));
   for (const label of ["已恢复", "费用待核", "交付待核"])
     expect(await dialog.findByText(new RegExp(label + " · #"))).toBeVisible();
-  expect(dialog.queryByText(/^失败 · #/)).toBeNull();
+  expect(dialog.getAllByText(/同名博主 · 收盘复盘/)).toHaveLength(3);
+  expect(dialog.getByText(/B站 · .*已恢复/)).toBeVisible();
+  expect(dialog.getByText(/抖音 · .*费用待核/)).toBeVisible();
+  expect(dialog.queryByText(/失败 · #/)).toBeNull();
 });

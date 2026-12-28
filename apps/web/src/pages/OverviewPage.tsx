@@ -206,9 +206,6 @@ export function OverviewPage() {
         )}
       </PageHeader>
 
-      <UsageCard />
-      <OverviewTasksPanel />
-
       {(liveMonitors.length > 0 || monitors.isPending || monitors.isError) && (
         <section
           ref={liveSection}
@@ -271,6 +268,7 @@ export function OverviewPage() {
         </section>
       )}
 
+      <OverviewTasksPanel />
       <OverviewResume />
       <section
         ref={recentSection}
@@ -397,6 +395,7 @@ export function OverviewPage() {
         )}
         {!invalidRange && !preview && <Pagination sticky {...pagination.controls} />}
       </section>
+      <UsageCard />
     </div>
   );
 }

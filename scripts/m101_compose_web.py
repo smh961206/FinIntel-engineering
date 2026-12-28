@@ -33,7 +33,7 @@ async def authorize(page: Page, platform: str, *, reuse: bool) -> None:
 
 async def verify_accounts(page: Page) -> None:
     await expect(page.locator("article")).to_have_count(2)
-    for platform, (_, address) in PROFILES.items():
+    for _, address in PROFILES.values():
         card = page.locator("article").filter(has=page.get_by_text(address, exact=True))
         await expect(card).to_be_visible()
         await expect(card.get_by_text("已绑定", exact=True)).to_be_visible()
@@ -74,6 +74,7 @@ async def exercise(page: Page, *, phase: str) -> None:
     await page.goto(ORIGIN + "/creators")
     if not reuse:
         await page.get_by_role("button", name="添加博主").click()
+        await page.get_by_role("button", name="只建档案").click()
         await page.get_by_role("textbox", name="博主名称").fill(NAME)
         await page.get_by_role("button", name="创建档案").click()
     else:

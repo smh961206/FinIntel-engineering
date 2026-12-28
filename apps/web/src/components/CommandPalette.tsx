@@ -475,10 +475,23 @@ export function CommandPalette({
               {taskItems.map((task) => (
                 <li key={task.id} className="fi-command-item">
                   <ResultButton
-                    description={`${taskCenterLabels[taskDisplayState(task)]} · #${task.id.slice(0, 8)} · ${formatBeijingTime(task.updated_at)}`}
+                    description={[
+                      task.context?.platform && platform[task.context.platform],
+                      formatBeijingTime(task.updated_at),
+                      taskCenterLabels[taskDisplayState(task)],
+                      "#" + task.id.slice(0, 8),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                     onClick={() => select(`/tasks/${task.id}`)}
                   >
-                    {taskTitle(task.kind, task.stage)}
+                    {[
+                      task.context?.creator_name,
+                      task.context?.content_title,
+                      taskTitle(task.kind, task.stage),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </ResultButton>
                 </li>
               ))}

@@ -2,6 +2,7 @@ import { EmptyState } from "../components/states";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
 import { ReadFailure } from "../components/ReadFailure";
+import { usePlatformAuthPanel } from "../components/platformAuthContext";
 import { LiveHint } from "./live/LiveHint";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
@@ -100,6 +101,7 @@ function MonitorRow({
   const filterName = nickname || m.name;
   const accountLabel = `${filterName} · ${platform[m.platform]}`;
   const liveId = records?.liveId(m);
+  const { setPanel } = usePlatformAuthPanel();
   return (
     <div
       className={cn(
@@ -125,7 +127,7 @@ function MonitorRow({
                 <PlatformBadge kind={m.platform} />
               </span>
             </span>
-            <span className="text-xs font-medium text-accent">监控设置</span>
+            <span className="text-xs text-secondary group-hover:text-accent">监控设置</span>
           </Link>
           <div className="shrink-0">
             <MonitorStatus monitor={m} />
@@ -143,10 +145,22 @@ function MonitorRow({
               "暂无记录"
             )}
           </span>
+          {m.reason === "AUTH" && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="compact"
+              className="relative z-10 text-accent"
+              aria-label={"查看授权 · " + accountLabel}
+              onClick={() => setPanel(m.platform)}
+            >
+              查看授权
+            </Button>
+          )}
           {liveId && (
             <Link
               to={"/live/" + liveId}
-              className="relative z-10 ml-auto inline-flex min-h-7 shrink-0 items-center rounded px-1 font-medium text-accent hover:bg-accent/10"
+              className="relative z-10 ml-auto inline-flex min-h-8 shrink-0 items-center rounded-md bg-accent-soft px-2 font-medium text-accent hover:bg-accent/10 pointer-coarse:min-h-11"
               aria-label={"进入直播 · " + accountLabel}
             >
               进入直播
@@ -155,7 +169,10 @@ function MonitorRow({
           {records && (
             <button
               type="button"
-              className="relative z-10 inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 font-medium text-accent hover:bg-accent/10 aria-pressed:bg-accent/10"
+              className={cn(
+                "relative z-10 inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md px-2 font-medium hover:bg-accent/10 aria-pressed:bg-accent/10 pointer-coarse:min-h-11",
+                liveId ? "text-secondary" : "text-accent bg-accent-soft",
+              )}
               aria-label={"查看直播记录 · " + accountLabel}
               aria-pressed={records.selected(m)}
               onClick={() => records.choose(m, filterName)}

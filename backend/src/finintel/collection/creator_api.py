@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy import ColumnElement, and_, exists, or_, select
@@ -25,10 +25,18 @@ from finintel.collection.accounts import (
     set_account_live,
 )
 from finintel.collection.after_live import configure, tracked
-from finintel.collection.binding import Bind, PreviewBinding, Refresh, Replacement
+from finintel.collection.binding import (
+    AddProfile,
+    Bind,
+    LookupProfile,
+    PreviewBinding,
+    Refresh,
+    Replacement,
+)
 from finintel.collection.creator_models import (
     AccountDetail,
     AccountPatch,
+    AccountProfile,
     AccountReplacement,
     AccountView,
     AccountWrite,
@@ -36,6 +44,8 @@ from finintel.collection.creator_models import (
     CreatorDetail,
     CreatorPage,
     CreatorPatch,
+    CreatorProfileAdd,
+    CreatorProfilePreview,
     CreatorView,
     CreatorWrite,
     LivePlatformWrite,
@@ -276,6 +286,48 @@ def build_creator_router(
             reply.status if reply.status != 200 else 503,
             messages.get(reply.status, "未收到有效回执"),
         )
+
+    @router.post(
+        "/creators/from-profile/preview", dependencies=writes, operation_id="previewCreatorProfile"
+    )
+    async def preview_creator_profile(body: AccountProfile, key: Key) -> CreatorProfilePreview:
+        try:
+            profile_target(body.platform, body.profile_url)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if socket is None:
+            raise HTTPException(503, "平台核验服务未启用")
+        reply = await call_collector(socket, LookupProfile(body=body))
+        if reply.status == 200 and reply.profile:
+            return reply.profile
+        raise HTTPException(
+            409 if reply.status == 409 else 503, "未能确认主页身份，请检查链接和平台授权"
+        )
+
+    @router.post(
+        "/creators/from-profile", dependencies=writes, operation_id="addCreatorFromProfile"
+    )
+    async def add_creator_from_profile(body: CreatorProfileAdd, key: Key) -> AccountView:
+        try:
+            profile_target(body.platform, body.profile_url)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if socket is None:
+            raise HTTPException(503, "平台核验服务未启用")
+        reply = await call_collector(
+            socket,
+            AddProfile(
+                creator_id=uuid4(),
+                body=body,
+                key=digest(b"add-profile:" + key.encode()),
+                checksum=digest(body.model_dump_json().encode()),
+            ),
+        )
+        if reply.status == 200 and reply.account:
+            return reply.account
+        if reply.status in (409, 412):
+            raise HTTPException(reply.status, "账号归属、身份或授权可能已变化，请重新识别主页")
+        raise HTTPException(503, "未收到添加回执，请核对列表或用原请求重试")
 
     @router.post("/creators/{creator_id}/accounts", dependencies=writes, operation_id="bindAccount")
     async def bind_account(creator_id: UUID, body: AccountWrite, key: Key) -> AccountView:

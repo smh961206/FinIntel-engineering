@@ -363,7 +363,13 @@ export function PlatformAuthStatus({
       <Dialog
         open={open}
         onOpenChange={(next) => {
-          if (!next) setPanel(null);
+          if (!next) {
+            setPanel(null);
+            if (!fakeMode && serviceReady && panel && panel !== "all") {
+              void credentialsQuery.refetch({ cancelRefetch: false });
+              void queryClient.invalidateQueries({ queryKey: queryKeys.liveMonitors });
+            }
+          }
         }}
       >
         <DialogContent motion="right-sheet" className="p-0">
