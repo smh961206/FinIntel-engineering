@@ -312,6 +312,7 @@ tasks:
   approval: offline
   status: passed
 - id: M1-02
+  offline_20261228: 双平台限频和验证暂停交错、新进程冷却及关场边界已在临时库验证，待自然样本。见 docs/development/M1-02/offline-monitor-20261228.md。
   poll_history: ADR-322，逐次记录同场轮询、限频和最终关场观测。按场次与账号隔离，空闲不写场次历史，迟到结果不覆盖。
   continuity_306: ADR-306，隔离跨时钟跳变的直播片，保留原件与归档。区分接收间隔、片内缺失和录像跨度。
   priority: P0
@@ -417,6 +418,7 @@ tasks:
   offline_depends_on: [POC-01, M0-04]
   status: in_progress
 - id: M1-03
+  offline_20261228: 临时库核实限流续接与重发证据，待实播核账。见 docs/development/M1-03/retry-evidence-20261228.md。
   task_center_321: 核对转写方案、识别热词、原音精度、冻结上下文、校对差异和词库召回证据。见 docs/development/M1-08/task-center.md。
   ai_progress_320: 本次提供转写区间、空识别与纠错版本证据。词库统计、识别热词及正式实体统计另排。
   silent_packets_318: 逐帧核验连续零值跳变，提取两侧原声，保留历史缺口和已发布版本。
@@ -526,6 +528,7 @@ tasks:
   offline_depends_on: []
   status: in_progress
 - id: M1-06
+  offline_20261228: 临时库核实配置轮换、拒绝与未知费用分流，待真实调用与账单。见 docs/development/M1-03/retry-evidence-20261228.md。
   scope: ADR-326 简化项 P0-04、P1-26、P1-27、P1-28。核对后台加载证据、账单含义、来源及管理入口。P2 随相关改动优化。见 docs/product/simplification.md。
   task_center_321: 逐笔核对账单与原请求、尝试及预留，未决费用和合并结算独立处理。见 docs/development/M1-08/task-center.md。
   unknown_review_301: ADR-301，待对账筛选隔离在途、无关和模拟调用，旧租约按任务核对。
@@ -1170,6 +1173,7 @@ tasks:
   approval: offline
   status: not_started
 - id: M1-14
+  offline_20261228: 短时过载与停止流入已在临时库逐件核对，待长时真实积压与交接。见 docs/development/M1-14.md。
   title: Worker 安全发布与自动续接
   priority: P0
   depends_on: [M0-03, M0-04, M0-06]
