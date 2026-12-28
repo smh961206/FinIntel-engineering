@@ -10,7 +10,7 @@ const states = {
   FAILED: ["失败", "danger"],
   READY: ["已完成", "success"],
   CANCELLED: ["已取消", "neutral"],
-  UNAVAILABLE: ["无可用逐字稿", "neutral"],
+  UNAVAILABLE: ["总结不可用", "warning"],
 } satisfies Record<Progress["summary_state"], [string, StatusTone]>;
 const reasons = {
   LIVE: "等待下播",
@@ -50,13 +50,25 @@ export function summaryReadIssue(
   if (!readableSummary(report)) return "报告中暂未读到可展示的总结正文。";
 }
 
-export function summaryTiming(progress: Progress) {
+// 已发布的版本不可读也会返回 UNAVAILABLE，不能仅凭状态推断缺稿。
+export function summaryHasNoTranscript(progress: Progress | null | undefined) {
+  return (
+    progress?.summary_state === "UNAVAILABLE" && !progress.task_id && progress.transcript_bps === 0
+  );
+}
+
+export function summaryTiming(progress: Progress, format: "full" | "compact" = "full") {
   const seconds = progress.summary_idle_seconds;
   if (progress.summary_state !== "WAITING" || seconds == null) return "";
   const age = seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+  if (format === "compact")
+    return (
+      "距上次更新 " + (seconds >= 60 && seconds % 60 === 0 ? String(seconds / 60) + " 分钟" : age)
+    );
   return "距相关任务上次更新 " + age + (seconds >= 90 ? "，可查看任务记录核对进度。" : "。");
 }
 export function summaryBadge(progress: Progress): { label: string; tone: StatusTone } {
+  if (summaryHasNoTranscript(progress)) return { label: "无可用逐字稿", tone: "neutral" };
   const reason = progress.summary_wait_reason;
   if (progress.summary_state === "WAITING" && reason) {
     const warning =

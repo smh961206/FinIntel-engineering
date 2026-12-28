@@ -2163,7 +2163,7 @@ it("总结读取失败时保留错误，空结果仅提供已有内容的入口"
   expect(panel.getByRole("status", { name: "正在读取整场总结" }).querySelector("svg")).toBeNull();
   rerender(<LiveWorkbench {...props} />);
   expect(panel.getByRole("heading", { name: "暂无下播整场总结" })).toBeVisible();
-  expect(panel.getByText("生成后，可查看核心结论和专题详解。")).toBeVisible();
+  expect(panel.getByRole("status").textContent).toBe("暂无下播整场总结");
   expect(panel.queryByText(/引用原文/)).toBeNull();
   expect(panel.queryByRole("button")).toBeNull();
   rerender(<LiveWorkbench {...props} timeline={timeline} segments={[first]} />);
