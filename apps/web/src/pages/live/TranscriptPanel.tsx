@@ -91,7 +91,7 @@ export class TranscriptPanel extends Component<TranscriptProps> {
         }}
         tabIndex={0}
         aria-label="逐字稿分片"
-        className="app-scrollbar min-h-36 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 text-sm empty:hidden focus-visible:-outline-offset-2 @[48rem]:min-h-0"
+        className="app-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 text-sm empty:hidden focus-visible:-outline-offset-2"
       >
         {this.props.children}
       </div>

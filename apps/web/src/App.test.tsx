@@ -585,8 +585,8 @@ describe("application shell", () => {
     const historical = await screen.findByRole("tab", {
       name: /B站 12\/17 23:59.*历史平台昵称.*2026\/12\/17 23:59/,
     });
-    expect(current).toHaveTextContent("直播详情 · 抖音实时分析");
-    expect(historical.textContent).toBe("直播详情 · B站 12/17 23:59");
+    expect(current.textContent).toBe("开播账号 12/18 07:58");
+    expect(historical.textContent).toBe("历史平台昵称 12/17 23:59");
     expect(current.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(historical.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(historical).toHaveAttribute("title", expect.stringContaining("#archived"));

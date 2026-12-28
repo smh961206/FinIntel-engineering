@@ -1096,7 +1096,7 @@ export function Playback({
       <div>
         {notice}
         <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-lg">
-          <div className="relative isolate grid aspect-video max-h-[68vh] min-h-60 w-full place-items-center overflow-hidden rounded-[11px] bg-surface px-4 py-6 text-center">
+          <div className="relative isolate grid aspect-video max-h-[min(68vh,var(--player-limit,68vh))] min-h-[min(15rem,var(--player-limit,15rem))] w-full place-items-center overflow-hidden rounded-[11px] bg-surface px-4 py-6 text-center">
             <div
               aria-hidden
               className="pointer-events-none absolute inset-0 bg-gradient-to-b from-surface via-surface to-surface-muted/75"
@@ -1311,9 +1311,9 @@ export function Playback({
                 ? "relative w-full flex-col rounded-[11px] " + (skipped ? "pt-24" : "pt-14")
                 : portrait
                   ? narrow
-                    ? "relative aspect-[3/4] max-h-[44dvh] min-h-60 w-full rounded-[11px]"
+                    ? "relative aspect-[3/4] max-h-[min(44dvh,var(--player-limit,44dvh))] min-h-[min(15rem,var(--player-limit,15rem))] w-full rounded-[11px]"
                     : "relative aspect-[3/4] max-h-[68dvh] min-h-60 w-full rounded-[11px]"
-                  : "relative aspect-video max-h-[68vh] min-h-60 w-full rounded-[11px]")
+                  : "relative aspect-video max-h-[min(68vh,var(--player-limit,68vh))] min-h-[min(15rem,var(--player-limit,15rem))] w-full rounded-[11px]")
         }
       >
         {playable &&

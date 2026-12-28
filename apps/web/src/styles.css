@@ -485,6 +485,14 @@
     }
 
     @container (width < 48rem) {
+      /* 单栏按实测可用高度给页签、检索、正文和分页留位。 */
+      [data-player-mode="normal"] > .live-player {
+        --player-limit: max(
+          12rem,
+          calc(var(--reading-space, 100dvh) - var(--detail-height, 0px) - 17rem)
+        );
+      }
+
       .reading-tabs {
         top: calc(var(--detail-height, 0px) + var(--player-height, 0px));
       }
