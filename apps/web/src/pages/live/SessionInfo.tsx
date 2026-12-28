@@ -28,7 +28,7 @@ function sessionBadgeTone(state: string): StatusTone {
 }
 
 const columns =
-  "@[48rem]:grid-cols-[minmax(12rem,1.4fr)_minmax(11rem,1fr)_minmax(13rem,1.2fr)_minmax(5rem,0.5fr)_1rem] items-center gap-x-3 gap-y-1.5";
+  "@[48rem]:grid-cols-[minmax(13rem,1.45fr)_minmax(9rem,0.85fr)_minmax(13rem,1.2fr)_minmax(5rem,0.5fr)_1rem] items-center gap-x-3 gap-y-1.5";
 
 export function SessionColumns() {
   return (
@@ -329,10 +329,16 @@ export function SessionInfo({
       status={
         <>
           <SessionStatusBadge session={s} inLink />
-          {s.reading_stages?.length ? delay && <span className="text-warning">{delay}</span> : ai}
+          {s.reading_stages?.length ? (
+            <>
+              <ReadingStages session={s} />
+              {delay && <span className="text-warning">{delay}</span>}
+            </>
+          ) : (
+            ai
+          )}
         </>
       }
-      stages={s.reading_stages?.length ? <ReadingStages session={s} /> : null}
       time={<SessionTimes session={s} />}
       duration={showDuration ? duration : "—"}
     />
@@ -341,13 +347,11 @@ export function SessionInfo({
 
 function SessionGrid({
   identity,
-  stages,
   status,
   time,
   duration,
 }: {
   identity: ReactNode;
-  stages?: ReactNode;
   status: ReactNode;
   time: ReactNode;
   duration: ReactNode;
@@ -357,11 +361,8 @@ function SessionGrid({
       <div className="flex min-w-0 items-center gap-2.5 @max-[48rem]:col-span-full @max-[48rem]:pr-5">
         {identity}
       </div>
-      <div className="flex min-w-0 flex-col items-start gap-1 text-xs text-secondary @max-[48rem]:contents">
-        <div className="flex min-w-0 flex-wrap items-center gap-1 @max-[48rem]:row-start-3">
-          {status}
-        </div>
-        {stages}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary @max-[48rem]:row-start-3">
+        {status}
       </div>
       <div className="min-w-0 @max-[48rem]:col-span-full @max-[48rem]:row-start-2">{time}</div>
       <div className="whitespace-nowrap text-xs tabular-nums text-secondary @max-[48rem]:row-start-3 @max-[48rem]:text-right">

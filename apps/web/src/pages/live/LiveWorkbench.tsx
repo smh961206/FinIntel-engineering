@@ -957,7 +957,7 @@ export function LiveWorkbench({
           <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-clip rounded-lg">
             <ContentTabs
               aria-label="切换工作区"
-              className="reading-tabs @container/reader flex-nowrap bg-surface px-2 pt-2 pb-2"
+              className="reading-tabs mb-3 flex-nowrap items-center gap-4 border-b border-border bg-surface px-3"
               onKeyDown={(event) => {
                 if (event.key === "Home") switchPanel(panels[0] ?? defaultReadingPanel);
                 else if (event.key === "End") switchPanel(panels.at(-1) ?? defaultReadingPanel);
@@ -980,23 +980,14 @@ export function LiveWorkbench({
                   ref={
                     name === "总结" ? summaryTab : name === "逐字稿" ? transcriptTab : timelineTab
                   }
-                  aria-description={statuses[name].detail}
+                  aria-description={statuses[name].label}
                   title={statuses[name].detail}
-                  className="h-auto min-h-11 min-w-0 flex-1 flex-col gap-0.5 px-0 py-1.5 @[30rem]/reader:flex-row @[30rem]/reader:gap-2 @[30rem]/reader:px-2"
+                  className="h-11 min-w-0 gap-1 whitespace-nowrap rounded-none px-1.5 text-sm after:inset-x-1.5 aria-pressed:font-semibold"
                   active={panelName === name}
                   tabIndex={panelName === name ? 0 : -1}
                   onClick={() => switchPanel(name)}
                 >
-                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                    {name === "总结" ? (
-                      <FileText aria-hidden />
-                    ) : name === "时间轴" ? (
-                      <ListTree aria-hidden />
-                    ) : (
-                      <AudioLines aria-hidden />
-                    )}
-                    {name}
-                  </span>
+                  {name}
                   <TabStatus status={statuses[name]} />
                 </ContentTab>
               ))}

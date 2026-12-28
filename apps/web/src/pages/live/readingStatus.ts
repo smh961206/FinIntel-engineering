@@ -48,6 +48,7 @@ export type ReadingStatus = {
   kind?: string;
   spinning?: boolean;
   recovered?: boolean;
+  needsCheck?: boolean;
 };
 
 function taskStatus(row: Stage, title: string): ReadingStatus {
@@ -88,7 +89,12 @@ export function listStatus(session: Session, panel: PanelName): ReadingStatus {
   if (status.tone !== "success") return status;
   if (panel === "总结") {
     if (!row.has_report)
-      return { ...checking, tone: "neutral", detail: "任务已处理，尚未确认整场总结版本" };
+      return {
+        ...checking,
+        tone: "neutral",
+        needsCheck: true,
+        detail: "任务已处理，尚未确认整场总结版本",
+      };
     return {
       ...status,
       label: row.state === "RECOVERED" ? "已恢复" : "有报告",
@@ -102,7 +108,7 @@ export function listStatus(session: Session, panel: PanelName): ReadingStatus {
         item.kind === "live_segment.correct" && ["SUCCESS", "RECOVERED"].includes(item.state),
     )
   )
-    return { ...empty, label: "待核对", detail: "暂未确认校对稿" };
+    return { ...empty, needsCheck: true, label: "待核对", detail: "暂未确认校对稿" };
   return status;
 }
 
