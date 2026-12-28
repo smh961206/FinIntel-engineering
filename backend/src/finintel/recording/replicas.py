@@ -19,6 +19,21 @@ from .lease import Video
 from .media_discontinuity import scan_media_gaps
 from .rolling import spool_gaps
 
+# 相邻两端各有 1 ms 量化误差。仅允许进入统计和逐包核对，不平移时间或授权回收。
+MAX_BOUNDARY_MS = 2
+
+
+class CoverageError(ValueError):
+    """仅使用固定文案，预览可展示覆盖失败的具体原因。"""
+
+
+@dataclass(frozen=True)
+class Boundaries:
+    video: int
+    spool: int
+    maximum_ms: int
+
+
 type Kind = Literal["ts", "input"]
 
 
@@ -98,7 +113,7 @@ def _remux(source: Path, output: Path, container: str, offset: int, duration: in
 
 def read_archive_manifest(
     folder: Path, run: RecordingRun
-) -> tuple[dict[str, Any], tuple[Video, ...]]:
+) -> tuple[dict[str, Any], tuple[Video, ...], Boundaries]:
     info = run.process_info
     data = _sealed_bytes(folder, "manifest.json", 4 * 1024**2)
     if hashlib.sha256(data).hexdigest() != info.get("manifest_sha256"):
@@ -118,24 +133,57 @@ def read_archive_manifest(
         or manifest.get("spool_validation")
     ):
         raise ValueError("归档或双轨核验不完整")
+    return manifest, videos, _coverage(manifest, videos, run)
+
+
+def _coverage(manifest: dict[str, Any], videos: tuple[Video, ...], run: RecordingRun) -> Boundaries:
+    info = run.process_info
     cursor = info["start_ms"]
+    video_offsets: list[int] = []
     for seq, video in enumerate(videos):
         if (
             video.name != f"video-{seq:06d}.mkv"
-            or video.start_ms != cursor
-            or video.end_ms <= cursor
+            or type(video.start_ms) is not int
+            or type(video.end_ms) is not int
+            or video.end_ms <= video.start_ms
+            or video.start_ms < cursor
+            or (seq == 0 and video.start_ms != cursor)
         ):
-            raise ValueError("正式录像时间映射不连续")
+            raise CoverageError("正式录像片序、起点或时间范围异常")
+        if video.start_ms > cursor:
+            video_offsets.append(video.start_ms - cursor)
         cursor = video.end_ms
     if cursor != info["last_end_ms"] or manifest["segments"][: len(videos)] != [
         [v.name, v.start_ms, v.end_ms, v.size] for v in videos
     ]:
-        raise ValueError("正式录像覆盖不符")
-    return manifest, videos
+        raise CoverageError("正式录像覆盖不符")
+    pieces = manifest["segments"][len(videos) :]
+    if not pieces or len(pieces) != len(manifest["spool_sha256"]) or pieces[-1][2] != cursor:
+        raise CoverageError("播放分片数量或终点不符")
+    try:
+        gaps = spool_gaps(pieces, videos[0].start_ms)
+    except ValueError as exc:
+        raise CoverageError("播放分片起点或时间范围异常") from exc
+    if gaps != manifest.get("spool_gaps", []):
+        raise CoverageError("播放分片间隔与封存清单不符")
+    maximum = max([0, *video_offsets, *(right - left for left, right in gaps)])
+    if maximum > MAX_BOUNDARY_MS:
+        raise CoverageError("片间空档超过 2 毫秒，需复核覆盖范围")
+    if maximum and (
+        manifest.get("media_gap_validation") != "VERIFIED"
+        or manifest.get("media_gaps") != []
+        or info.get("media_gaps") != []
+    ):
+        raise CoverageError("存在片间间隔且缺少无双轨缺口的核验证据")
+    return Boundaries(len(video_offsets), len(gaps), maximum)
 
 
-def _archive(folder: Path, run: RecordingRun) -> tuple[dict[str, Any], tuple[Video, ...]]:
-    manifest, videos = read_archive_manifest(folder, run)
+def _archive(
+    folder: Path, run: RecordingRun, *, require_contiguous: bool = False
+) -> tuple[dict[str, Any], tuple[Video, ...]]:
+    manifest, videos, boundaries = read_archive_manifest(folder, run)
+    if require_contiguous and boundaries.maximum_ms:
+        raise ValueError("存在片间间隔，不能证明逐字节重建")
     info = run.process_info
     for video in videos:
         digest, _, _, _, size = _fingerprint(folder, video.name)
@@ -154,11 +202,9 @@ def rebuild(
     """只向空临时目录重建。成功返回前逐片比对原清单摘要。"""
     if destination.is_symlink() or any(destination.iterdir()):
         raise ValueError("重建目标须为空")
-    manifest, videos = _archive(folder, run)
+    manifest, videos = _archive(folder, run, require_contiguous=True)
     start, end = videos[0].start_ms, videos[-1].end_ms
     pieces = manifest["segments"][len(videos) :]
-    if not pieces or spool_gaps(pieces, start) or pieces[-1][2] != end:
-        raise ValueError("播放分片未完整覆盖正式录像")
     result: list[tuple[str, Kind, int, int, str]] = []
     for seq, (piece, expected) in enumerate(zip(pieces, manifest["spool_sha256"], strict=True)):
         name, left, right, size = piece

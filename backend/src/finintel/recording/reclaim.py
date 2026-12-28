@@ -29,22 +29,24 @@ from finintel.db.session import Database
 from finintel.live_media_cleanup import recording_media_delete_blocker
 
 from .archive_check import check_run
-from .cleanup_preview import LiveCleanupPreview, cleanup_preview
+from .cleanup_preview import LiveCleanupPreview, inventory
 from .diagnostics import _folder
 from .equivalence import Comparison, compare_replicas
 from .reclaim_status import PLAN_PREFIX, protections, recording_protected
-from .replicas import Replica, _archive, _fingerprint, _identity, prove_replicas
+from .replicas import MAX_BOUNDARY_MS, Replica, _archive, _fingerprint, _identity, prove_replicas
 from .retirement import LIVE_DELETE_PREFIX
 from .supervisor import claim_recorded_runs
 
 
 async def _snapshot(
-    db: AsyncSession, sid: UUID, *, lock: bool = True
+    db: AsyncSession, sid: UUID, *, preview_only: bool = False
 ) -> tuple[LiveSession, list[RecordingRun], dict[UUID, list[MediaBlob]]]:
     def guarded[*Ts](query: Select[*Ts]) -> Select[*Ts]:
-        return query.with_for_update(nowait=True) if lock else query
+        return query.with_for_update(nowait=True) if not preview_only else query
 
-    live = await db.get(LiveSession, sid, with_for_update={"nowait": True} if lock else None)
+    live = await db.get(
+        LiveSession, sid, with_for_update={"nowait": True} if not preview_only else None
+    )
     if not live or live.state != "CLOSED" or not live.ended_at or live.platform_state != "OFFLINE":
         raise ValueError("未确认关场")
     if await recording_protected(db):
@@ -124,7 +126,10 @@ async def _snapshot(
             not bounds
             or bounds[0][0] != r.process_info["start_ms"]
             or bounds[-1][1] != r.process_info["last_end_ms"]
-            or any(a[1] != b[0] for a, b in itertools.pairwise(bounds))
+            or any(
+                not 0 <= b[0] - a[1] <= (MAX_BOUNDARY_MS if preview_only else 0)
+                for a, b in itertools.pairwise(bounds)
+            )
         ):
             raise ValueError("登记时间覆盖不符")
     if blocker := await recording_media_delete_blocker(db, live):
@@ -197,11 +202,13 @@ async def preview_isolated(database: Database, root: Path, sid: UUID) -> LiveCle
     """仅临时库合成样本。与真实预览共用 DTO，额外验证音视频和逐字节重建。"""
     async with database.session() as db:
         await page_snapshot(db)
-        live, runs, blobs = await _snapshot(db, sid, lock=False)
+        live, runs, blobs = await _snapshot(db, sid, preview_only=True)
         signature = _signature(live, runs, blobs)
-    preview = await cleanup_preview(database, root, sid)
+    preview, notes = await inventory(database, root, sid)
     if preview.blocks or not preview.groups:
+        preview.blocks.extend(notes)
         return preview
+    preview.blocks.extend(notes)
     for run in runs:
         groups = [g for g in preview.groups if g.run_no == run.run_no and g.kind != "MKV"]
         include = any(g.kind != "TS" for g in groups)
@@ -225,7 +232,7 @@ async def preview_isolated(database: Database, root: Path, sid: UUID) -> LiveCle
             preview.blocks.append(f"第 {run.run_no} 次运行未通过音视频等价或逐字节重建核验")
     async with database.session() as db:
         await page_snapshot(db)
-        if signature != _signature(*await _snapshot(db, sid, lock=False)):
+        if signature != _signature(*await _snapshot(db, sid, preview_only=True)):
             raise ValueError("预览期间录制证据变化")
         if await db.scalar(select(Setting.id).where(Setting.key == PLAN_PREFIX + str(sid))):
             raise ValueError("预览期间已生成回收计划")

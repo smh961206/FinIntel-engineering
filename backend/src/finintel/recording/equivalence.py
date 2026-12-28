@@ -12,7 +12,6 @@ from finintel.db.models import RecordingRun
 
 from .input_journal import InputEvidence, input_name, verify_input
 from .replicas import _archive, _fingerprint
-from .rolling import spool_gaps
 
 
 @dataclass(frozen=True)
@@ -155,8 +154,6 @@ def compare_replicas(folder: Path, run: RecordingRun, *, include_input: bool = T
     manifest, videos = _archive(folder, run)
     start, end = videos[0].start_ms, videos[-1].end_ms
     pieces = manifest["segments"][len(videos) :]
-    if not pieces or spool_gaps(pieces, start) or pieces[-1][2] != end:
-        raise ValueError("播放分片未完整覆盖正式录像")
     spools = []
     for seq, (row, digest) in enumerate(zip(pieces, manifest["spool_sha256"], strict=True)):
         name, left, right, size = row

@@ -25,7 +25,11 @@ from sqlalchemy.exc import SQLAlchemyError
 
 
 async def evidence(
-    database: Database, since: datetime, *, preview_root: Path | None = None
+    database: Database,
+    since: datetime,
+    *,
+    preview_root: Path | None = None,
+    platform_filter: str | None = None,
 ) -> dict[str, Any]:
     if since.tzinfo is None:
         raise ValueError("时间须含时区")
@@ -48,7 +52,9 @@ async def evidence(
                     LiveSession.detected_at >= since,
                     visible("live", LiveSession.id),
                     ~synthetic,
-                    PlatformAccount.platform.in_(("douyin", "bilibili")),
+                    PlatformAccount.platform.in_(
+                        [platform_filter] if platform_filter else ["douyin", "bilibili"]
+                    ),
                 )
                 .order_by(LiveSession.detected_at, LiveSession.id)
                 .limit(1)
@@ -119,6 +125,7 @@ async def main() -> None:
     from finintel.config.loader import load_effective_settings
 
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--platform", choices=("douyin", "bilibili"))
     parser.add_argument("--since", type=datetime.fromisoformat, required=True)
     parser.add_argument(
         "--closed-preview", action="store_true", help="仅关场后核对清单与回放索引"
@@ -132,6 +139,7 @@ async def main() -> None:
                 await evidence(
                     database,
                     args.since,
+                    platform_filter=args.platform,
                     preview_root=settings.deployment.media_dir
                     if args.closed_preview
                     else None,

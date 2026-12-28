@@ -420,6 +420,20 @@ def test_native_segments_keep_unreproducible_ts(tmp_path: Path, container: str) 
     with pytest.raises(ValueError, match="TS 无法逐字节重建"):
         prove_replicas(folder, run, include_input=False)
     assert [sealed_digest(p) for p in paths] == before
+    # 同一批真实音视频包，两侧封装边界分别偏移 1 ms。不得逐片重置时钟。
+    from finintel.recording.rolling import publish_manifest, spool_gaps
+
+    for i in (0, 2):
+        doc["segments"][i][2] -= 1
+        doc["segments"][i + 1][1] += 1
+    doc["videos"][0]["end_ms"] -= 1
+    doc["videos"][1]["start_ms"] += 1
+    doc["spool_gaps"] = spool_gaps(doc["segments"][2:], 0)
+    m.rename(folder / "before.json")
+    run.process_info = {**run.process_info, "manifest_sha256": publish_manifest(m, doc)}
+    assert compare_replicas(folder, run) == comparison
+    with pytest.raises(ValueError, match="不能证明逐字节重建"):
+        prove_replicas(folder, run, include_input=False)
 
 
 def test_packet_order_timing_and_track_boundaries(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -460,3 +474,121 @@ def test_packet_order_timing_and_track_boundaries(monkeypatch: pytest.MonkeyPatc
     lines[:] = [line for line in lines if not line.startswith("1,")]
     with pytest.raises(ValueError, match="音视频缺失"):
         equivalence._tracks(parts, "matroska")
+
+
+@pytest.mark.parametrize(
+    ("mkv", "ts", "evidence", "ok"),
+    [
+        (2, 2, "verified", True),
+        (2, 0, "verified", True),
+        (0, 1, "verified", True),
+        (-1, 0, "verified", False),
+        (0, -1, "verified", False),
+        (3, 0, "verified", False),
+        (0, 3, "verified", False),
+        (2, 2, "missing", False),
+        (2, 2, "actual_gap", False),
+        (2, 2, "wrong_spool", False),
+        (2, 2, "wrong_end", False),
+        (2, 2, "wrong_start", False),
+    ],
+)
+def test_preview_boundaries(tmp_path: Path, mkv: int, ts: int, evidence: str, ok: bool) -> None:
+    import time
+
+    from finintel.recording.cleanup_preview import inspect_run
+    from finintel.recording.replicas import CoverageError, rebuild
+    from finintel.recording.rolling import publish_manifest, sealed_digest
+
+    folder = tmp_path.resolve()
+    run = RecordingRun(id=uuid4(), session_id=uuid4(), fence=1, run_no=1)
+    rows: list[list[Any]] = []
+    videos = []
+    for kind, offset in (("video", mkv), ("spool", ts)):
+        for i, (start, end) in enumerate([(100, 600), (600 + offset, 1100)]):
+            name = f"{kind}-{i:06}." + ("mkv" if kind == "video" else "ts")
+            (folder / name).write_bytes(b"abc")
+            digest = sealed_digest(folder / name)
+            if kind == "video":
+                videos.append(dict(name=name, digest=digest, size=3, start_ms=start, end_ms=end))
+            rows.append([name, start, end, 3])
+    data: dict[str, Any] = {
+        "run": str(run.id),
+        "session": str(run.session_id),
+        "fence": 1,
+        "videos": videos,
+        "segments": rows,
+        "spool_sha256": [digest, digest],
+        "spool_gaps": [[600, 600 + ts]] if ts > 0 else [],
+        "media_gap_validation": "VERIFIED",
+        "media_gaps": [],
+    }
+    if evidence == "wrong_end":
+        rows[-1][2] -= 1
+    if evidence == "wrong_start":
+        rows[-2][1] += 1
+    if evidence == "wrong_spool":
+        data["spool_gaps"] = []
+    if evidence == "missing":
+        del data["media_gap_validation"]
+    run.process_info = {
+        "start_ms": 100,
+        "last_end_ms": 1100,
+        "media_gap_validation": "VERIFIED",
+        "media_gaps": [{"start_ms": 600, "end_ms": 602}] if evidence == "actual_gap" else [],
+        "manifest_sha256": publish_manifest(folder / "manifest.json", data),
+    }
+    if not ok:
+        with pytest.raises(CoverageError):
+            inspect_run(folder, run, deadline=time.monotonic() + 1, remaining=4)
+        return
+    groups, offsets = inspect_run(folder, run, deadline=time.monotonic() + 1, remaining=4)
+    assert [(g.kind, g.size_bytes, g.equivalence) for g in groups] == [
+        ("MKV", 6, "ARCHIVE"),
+        ("TS", 6, "UNCHECKED"),
+    ]
+    assert (offsets.video, offsets.spool, offsets.maximum_ms) == (
+        int(mkv > 0),
+        int(ts > 0),
+        max(mkv, ts),
+    )
+    destination = folder / "isolated"
+    destination.mkdir()
+    with pytest.raises(ValueError, match="不能证明逐字节重建"):
+        rebuild(folder, run, destination, include_input=False)
+    assert not list(destination.iterdir())
+
+
+def test_preview_yields_to_another_recording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """第二次运行开始文件检查前出现其他博主保护，第一批数字也必须撤下。"""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from finintel.recording import cleanup_preview as preview
+    from finintel.recording.replicas import Boundaries
+
+    runs = [
+        RecordingRun(id=uuid4(), run_no=i, fence=i, state="STOPPED", process_info={})
+        for i in (1, 2)
+    ]
+    monkeypatch.setattr(preview, "_snapshot", AsyncMock(return_value=([], runs)))
+    monkeypatch.setattr(preview, "page_snapshot", AsyncMock())
+    monkeypatch.setattr(preview, "recording_protected", AsyncMock(return_value=True))
+    row = preview.ReplicaGroup(
+        run_no=1,
+        kind="TS",
+        count=1,
+        size_bytes=123,
+        allocated_bytes=None,
+        equivalence="UNCHECKED",
+        reconstruction="UNCHECKED",
+    )
+    inspect = MagicMock(return_value=([row], Boundaries(0, 1, 2)))
+    monkeypatch.setattr(preview, "inspect_run", inspect)
+    result = asyncio.run(preview.cleanup_preview(MagicMock(), tmp_path, uuid4()))
+    assert inspect.call_count == 1
+    assert result.blocks == ["核对期间出现录制保护，已停止文件检查"]
+    assert not result.groups
+    assert result.candidate_bytes is None
+    assert result.releasable_bytes == 0

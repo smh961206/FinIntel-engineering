@@ -26,8 +26,9 @@ const rebuild = {
 };
 
 function Summary({ preview }: { preview: ApiSchemas["LiveCleanupPreview"] }) {
+  const complete = preview.candidate_bytes !== null && preview.groups.length > 0;
   const allocated =
-    preview.candidate_bytes !== null && preview.groups.every((g) => g.allocated_bytes !== null)
+    complete && preview.groups.every((g) => g.allocated_bytes !== null)
       ? preview.groups.reduce((total, g) => total + (g.allocated_bytes ?? 0), 0)
       : null;
   return (
@@ -35,9 +36,9 @@ function Summary({ preview }: { preview: ApiSchemas["LiveCleanupPreview"] }) {
       <dl className="grid grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-2 rounded-control bg-surface-muted p-3">
         {(
           [
-            ["当前可释放", preview.releasable_bytes],
-            ["副本文件大小", preview.candidate_bytes],
             ["视频总占用", allocated],
+            ["副本文件大小", preview.candidate_bytes],
+            ["当前可释放", preview.releasable_bytes],
           ] as const
         ).map(([label, bytes]) => (
           <div key={label}>
@@ -48,22 +49,28 @@ function Summary({ preview }: { preview: ApiSchemas["LiveCleanupPreview"] }) {
           </div>
         ))}
       </dl>
+      <p className="text-xs leading-5 text-secondary">
+        {complete
+          ? "总占用含正式录像，按磁盘分配统计。副本大小只计算播放分片和原始输入的文件长度。"
+          : "文件尚未全部核实，暂不估算整场占用。"}
+        本次只读检查清单和文件信息，不解码或删除文件。
+      </p>
       {!!preview.blocks.length && (
-        <ul className="list-disc space-y-1 pl-5 text-xs leading-5 text-warning">
-          {preview.blocks.map((reason) => (
-            <li key={reason}>{reason}</li>
-          ))}
-        </ul>
+        <div className="rounded-control border border-border p-3">
+          <p className="mb-1 text-sm font-medium">保留副本的原因</p>
+          <ul className="list-disc space-y-1 pl-5 text-xs leading-5 text-secondary">
+            {preview.blocks.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </div>
       )}
       {!!preview.groups.length && (
         <>
-          <p className="text-xs leading-5 text-secondary">
-            副本大小按 TS
-            和原始输入的文件长度合计。占用按文件系统分配的块统计，含正式录像。只核对清单和文件大小，不解码或删除文件。
-          </p>
+          <p className="text-sm font-medium">{complete ? "文件明细" : "已核实的部分文件"}</p>
           <ul
             aria-label="按运行核对文件"
-            className="max-h-64 divide-y divide-border overflow-auto"
+            className="max-h-64 divide-y divide-border overflow-auto focus-visible:outline-accent"
             tabIndex={0}
           >
             {preview.groups.map((g) => (
@@ -85,6 +92,11 @@ function Summary({ preview }: { preview: ApiSchemas["LiveCleanupPreview"] }) {
                   {g.kind === "MKV"
                     ? "保留正式录像"
                     : content[g.equivalence] + " · " + rebuild[g.reconstruction]}
+                  {g.kind !== "MKV" && (
+                    <span className="block text-xs font-medium text-secondary">
+                      {g.kind === "TS" ? "保留分片，供转写与恢复使用" : "保留原件，供录像恢复使用"}
+                    </span>
+                  )}
                 </span>
               </li>
             ))}

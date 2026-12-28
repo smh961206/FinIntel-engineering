@@ -25,9 +25,8 @@ from .diagnostics import _folder
 from .dispatch import _sealed_bytes
 from .input_journal import InputEvidence, input_name
 from .reclaim_status import PLAN_PREFIX, RECOVERY_BLOCK, protections, recording_protected
-from .replicas import read_archive_manifest
+from .replicas import Boundaries, CoverageError, read_archive_manifest
 from .retirement import LIVE_DELETE_PREFIX
-from .rolling import spool_gaps
 
 type Format = Literal["MKV", "TS", "FLV", "MP4", "MPEGTS"]
 _MAX_FILES = 8192
@@ -53,16 +52,11 @@ class LiveCleanupPreview(BaseModel):
     releasable_bytes: int = Field(ge=0)
 
 
-def _files(folder: Path, run: RecordingRun) -> dict[Format, list[tuple[str, int]]]:
-    manifest, videos = read_archive_manifest(folder, run)
+def _files(
+    folder: Path, run: RecordingRun
+) -> tuple[dict[Format, list[tuple[str, int]]], Boundaries]:
+    manifest, videos, boundaries = read_archive_manifest(folder, run)
     pieces = manifest["segments"][len(videos) :]
-    if (
-        not pieces
-        or len(pieces) != len(manifest["spool_sha256"])
-        or spool_gaps(pieces, videos[0].start_ms)
-        or pieces[-1][2] != videos[-1].end_ms
-    ):
-        raise ValueError("分片覆盖不完整")
     files: dict[Format, list[tuple[str, int]]] = {
         "MKV": [(v.name, v.size) for v in videos],
         "TS": [],
@@ -96,16 +90,16 @@ def _files(folder: Path, run: RecordingRun) -> dict[Format, list[tuple[str, int]
         ]
     elif run.process_info.get("input_checkpoint"):
         raise ValueError("缺少输入关闭标记")
-    return files
+    return files, boundaries
 
 
 def inspect_run(
     folder: Path, run: RecordingRun, *, deadline: float, remaining: int
-) -> list[ReplicaGroup]:
+) -> tuple[list[ReplicaGroup], Boundaries]:
     groups = []
     if time.monotonic() > deadline:
         raise TimeoutError
-    files = _files(folder, run)
+    files, boundaries = _files(folder, run)
     if sum(map(len, files.values())) > remaining:
         raise TimeoutError
     with _folder(folder) as directory:
@@ -140,7 +134,7 @@ def inspect_run(
                     reconstruction="ARCHIVE" if kind == "MKV" else "UNCHECKED",
                 )
             )
-    return groups
+    return groups, boundaries
 
 
 async def _snapshot(database: Database, sid: UUID) -> tuple[list[str], list[RecordingRun]]:
@@ -214,17 +208,43 @@ def _stamp(runs: list[RecordingRun]) -> list[tuple[UUID, int, int, str, object]]
 
 
 async def cleanup_preview(database: Database, root: Path, sid: UUID) -> LiveCleanupPreview:
+    preview, notes = await inventory(database, root, sid)
+    preview.blocks.extend(notes)
+    return preview
+
+
+async def inventory(
+    database: Database, root: Path, sid: UUID
+) -> tuple[LiveCleanupPreview, list[str]]:
+    """片界提示不阻止隔离样本的深入比对，其他保护一律优先。"""
+    notes: list[str] = []
     blocks, runs = await _snapshot(database, sid)
     groups: list[ReplicaGroup] = []
     deadline = time.monotonic() + 2
     remaining = _MAX_FILES
-    for run in runs:
+    for index, run in enumerate(runs):
+        if index:
+            async with database.session() as db:
+                await page_snapshot(db)
+                if await recording_protected(db):
+                    blocks = ["核对期间出现录制保护，已停止文件检查"]
+                    notes.clear()
+                    groups.clear()
+                    break
         try:
-            rows = await asyncio.to_thread(
+            rows, boundaries = await asyncio.to_thread(
                 inspect_run, root / run.id.hex, run, deadline=deadline, remaining=remaining
             )
             remaining -= sum(g.count for g in rows)
             groups.extend(rows)
+            if boundaries.maximum_ms:
+                notes.append(
+                    f"第 {run.run_no} 次运行存在片界间隔（MKV {boundaries.video} 处、"
+                    f"TS {boundaries.spool} 处，最大 {boundaries.maximum_ms} 毫秒）。"
+                    "已统计大小，仍需保留副本"
+                )
+        except CoverageError as exc:
+            blocks.append(f"第 {run.run_no} 次运行{exc}，保留副本")
         except TimeoutError:
             blocks.append("超出只读预览上限，未汇总副本大小")
             break
@@ -242,11 +262,12 @@ async def cleanup_preview(database: Database, root: Path, sid: UUID) -> LiveClea
         current, latest = await _snapshot(database, sid)
         if _stamp(runs) != _stamp(latest):
             groups = []
+            notes = []
             blocks = current or ["核对期间录制状态变化，请刷新"]
         else:
             blocks = list(dict.fromkeys([*blocks, *current]))
     complete = bool(groups) and len({g.run_no for g in groups}) == len(runs)
-    return LiveCleanupPreview(
+    preview = LiveCleanupPreview(
         session_id=sid,
         checked_at=datetime.now(UTC),
         blocks=blocks,
@@ -254,3 +275,4 @@ async def cleanup_preview(database: Database, root: Path, sid: UUID) -> LiveClea
         candidate_bytes=sum(g.size_bytes for g in groups if g.kind != "MKV") if complete else None,
         releasable_bytes=0,
     )
+    return preview, notes

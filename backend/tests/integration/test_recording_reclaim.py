@@ -527,6 +527,8 @@ async def _history() -> None:
         async with database.session() as db:
             one = await poll_page(db, sid, None)
         sample = await evidence(database, since)
+        assert await evidence(database, since, platform_filter="douyin") == {"样本": None}
+        assert await evidence(database, since, platform_filter="bilibili") == sample
         assert sample["轮询次数"] == 37
         assert sample["结果计数"] == {"UNKNOWN": 37}
         assert str(account) not in str(sample)
