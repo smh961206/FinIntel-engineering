@@ -56,3 +56,14 @@ def export_video(root: Path, run_id: UUID, sequence: int, digest: str) -> Iterat
                 raise ValueError("导出录像摘要不符")
             stream.seek(0)
             yield stream
+
+
+def sealed_bytes(folder: Path, name: str, limit: int) -> bytes:
+    with media_directory(folder) as directory:
+        fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory)
+        with os.fdopen(fd, "rb") as stream:
+            lock_fd(fd)
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
+                raise ValueError("封存文件类型或大小不符")
+            return stream.read(limit + 1)

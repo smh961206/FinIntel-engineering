@@ -16,9 +16,8 @@ from typing import Any
 
 from finintel.db.models import RecordingRun
 
-from .access import media_directory
+from .access import media_directory, sealed_bytes
 from .cleanup_preview import _verification_blocks
-from .dispatch import _sealed_bytes
 from .equivalence import _parts
 from .input_journal import INPUT_NAME, InputEvidence, verify_closed_marker
 from .lease import Video
@@ -170,7 +169,7 @@ def prepare(folder: Path, run: RecordingRun, bundle: Path) -> Seal:
 
 
 def _unpack(bundle: Path, seal: Seal) -> tuple[dict[str, Any], BytesIO]:
-    blob = _sealed_bytes(bundle, NAME, _MAX_DATA)
+    blob = sealed_bytes(bundle, NAME, _MAX_DATA)
     if not blob.startswith(_MAGIC) or hashlib.sha256(blob).hexdigest() != seal.digest:
         raise ValueError("封装版本或摘要不符")
     decoder = zlib.decompressobj()

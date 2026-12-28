@@ -12,8 +12,8 @@ from typing import Any, Literal
 
 from finintel.db.models import RecordingRun
 
+from .access import sealed_bytes
 from .diagnostics import _folder
-from .dispatch import _sealed_bytes
 from .input_journal import InputEvidence, input_name, verify_input
 from .lease import Video
 from .media_discontinuity import scan_media_gaps
@@ -115,7 +115,7 @@ def read_archive_manifest(
     folder: Path, run: RecordingRun
 ) -> tuple[dict[str, Any], tuple[Video, ...], Boundaries]:
     info = run.process_info
-    data = _sealed_bytes(folder, "manifest.json", 4 * 1024**2)
+    data = sealed_bytes(folder, "manifest.json", 4 * 1024**2)
     if hashlib.sha256(data).hexdigest() != info.get("manifest_sha256"):
         raise ValueError("封存清单摘要不符")
     manifest = json.loads(data)

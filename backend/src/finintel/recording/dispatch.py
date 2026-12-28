@@ -4,8 +4,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import os
-import stat
 import subprocess
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -25,7 +23,7 @@ from finintel.db.models import (
 )
 from finintel.live_media import seal_audio
 from finintel.pipeline_observation import observe_audio_read
-from finintel.recording.access import lock_fd
+from finintel.recording.access import sealed_bytes
 from finintel.runtime.service import TaskRuntime, TaskView
 from finintel.transcription import AudioSegment
 from finintel.transcription.persistence import enqueue_asr
@@ -41,17 +39,6 @@ from .retirement import lock_retained_run, recording_files_retired
 from .speech import VERSION, divide, pauses, speech_edges, split_points
 
 
-def _sealed_bytes(folder: Path, name: str, limit: int) -> bytes:
-    with _folder(folder) as directory:
-        fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory)
-        with os.fdopen(fd, "rb") as stream:
-            lock_fd(fd)
-            info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
-                raise ValueError("封存文件类型或大小不符")
-            return stream.read(limit + 1)
-
-
 def _manifest(
     folder: Path, run: RecordingRun, *, real: bool = False
 ) -> list[tuple[int, int, int, str]]:
@@ -64,7 +51,7 @@ def _manifest(
     expected = "manifest.json" if final else f"rolling-{count:06d}.json"
     if run.process_info.get("manifest") != expected:
         raise ValueError("清单路径不匹配")
-    raw = _sealed_bytes(folder, expected, 4 * 1024**2)
+    raw = sealed_bytes(folder, expected, 4 * 1024**2)
     if hashlib.sha256(raw).hexdigest() != run.process_info.get("manifest_sha256"):
         raise ValueError("录制清单摘要不符")
     data = json.loads(raw)
@@ -103,7 +90,7 @@ def _read(folder: Path, offset: int, records: list[tuple[int, int, int, str]]) -
     parts = []
     with _folder(folder):
         for index, (_, _, size, digest) in enumerate(records, offset):
-            raw = _sealed_bytes(folder, f"spool-{index:06d}.ts", size)
+            raw = sealed_bytes(folder, f"spool-{index:06d}.ts", size)
             if len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
                 raise ValueError("封存片摘要不符")
             parts.append(raw)

@@ -140,3 +140,26 @@ def test_interrupt_when_another_recording_starts(
         asyncio.run(store._generate(MagicMock(), tmp_path, RecordingRun(), {}))
     assert stopped.is_set()
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "entrypoints.scheduler",
+        "recording.independent",
+        "recording.replicas",
+        "recording.cleanup_preview",
+    ],
+)
+def test_archive_readers_do_not_load_asr(module: str) -> None:
+    # 在独立进程中模拟没有 ASR 客户端依赖的调度器镜像。
+    subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            f"import sys; sys.modules['httpx'] = None; import finintel.{module}",
+        ],
+        cwd=Path(__file__).resolve().parents[1] / "src",
+        check=True,
+    )

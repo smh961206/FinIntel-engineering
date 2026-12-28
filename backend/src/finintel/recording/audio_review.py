@@ -32,9 +32,10 @@ from finintel.task_stages import task_stage_clause
 from finintel.transcription import AudioSegment
 from finintel.transcription.persistence import enqueue_asr
 
+from .access import sealed_bytes
 from .archive_audio import Supplement, extract_tail
 from .audio_status import spool_confirmed
-from .dispatch import _manifest, _read, _sealed_bytes
+from .dispatch import _manifest, _read
 from .flv_retry import RecordingBusy, require_idle
 from .reclaim_status import recording_protected
 from .retirement import lock_retained_run
@@ -152,7 +153,7 @@ def _verified(root: Path, blob: MediaBlob) -> bytes:
     name = Path(blob.relative_path)
     if name.is_absolute() or ".." in name.parts or not 0 < blob.size_bytes <= 64 * 1024**2:
         raise ValueError("媒体范围不符")
-    raw = _sealed_bytes(root / name.parent, name.name, blob.size_bytes)
+    raw = sealed_bytes(root / name.parent, name.name, blob.size_bytes)
     if len(raw) != blob.size_bytes or hashlib.sha256(raw).hexdigest() != blob.sha256:
         raise ValueError("媒体摘要不符")
     return raw

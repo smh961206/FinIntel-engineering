@@ -21,8 +21,8 @@ from finintel.db.session import Database
 from finintel.history import visible
 from finintel.live_media_cleanup import recording_media_delete_blocker
 
+from .access import sealed_bytes
 from .diagnostics import _folder
-from .dispatch import _sealed_bytes
 from .input_journal import InputEvidence, input_name
 from .reclaim_status import (
     ENVELOPE_PREFIX,
@@ -79,7 +79,7 @@ def _files(
             or manifest["input_capture"] != proof.metadata()
         ):
             raise ValueError("原始输入封存不完整")
-        marker = _sealed_bytes(folder, "capture-input.json", 1024**2)
+        marker = sealed_bytes(folder, "capture-input.json", 1024**2)
         expected = proof.metadata()
         digest = expected.pop("manifest_sha256")
         if hashlib.sha256(marker).hexdigest() != digest or json.loads(marker) != {
