@@ -68,6 +68,24 @@ it("原稿只用本版声学锚点，原句键跨校对版本稳定，两轨按�
   expect(next(source.id, 3999).sourceKey).not.toBe(next(source.id, 4000).sourceKey);
 });
 
+it("校对首句前只采用原稿自己的句首，缺少校对稿仍可按片兜底", () => {
+  const input = {
+    ...revised,
+    raw_text: "原稿。",
+    word_times: [{ offset: 0, until: 1, start_ms: 1360, end_ms: 1800 }],
+  };
+  const untimed = buildSubtitleTracks([input], []);
+  expect(untimed(source.id, 1359)).toMatchObject({ raw: undefined, corrected: undefined });
+  expect(untimed(source.id, 1360).corrected).toBe("校对。");
+  expect(untimed(source.id, 600, undefined, true).raw).toBe("原稿。");
+  const timed = buildSubtitleTracks(
+    [{ ...input, raw_word_times: [{ offset: 0, until: 1, start_ms: 600, end_ms: 800 }] }],
+    [],
+  );
+  expect(timed(source.id, 600)).toMatchObject({ raw: "原稿。", corrected: undefined });
+  expect(buildSubtitleTracks([source], [])(source.id, 0).raw).toBe("原稿。");
+});
+
 it("不能将校对稿的词时或模型断点移给原稿，未对齐的句子不按字数推算", () => {
   const segment = {
     ...revised,

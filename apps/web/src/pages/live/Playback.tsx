@@ -1074,19 +1074,18 @@ export function Playback({
       setPosition(Math.min(stop, ms));
     }
   }
-  // timeupdate 可能跨过短句。仅在临近句界时补读媒体时钟，卡顿时不靠墙钟推进文字。
-  const checkBoundary = useEffectEvent(() => {
+  // 原生 timeupdate 在三倍速时可能间隔近一秒的媒体时间。句界和倍速共用计时器，
+  // 只补读实际播放头，卡顿时不按墙钟推进文字。
+  const checkClock = useEffectEvent(() => {
     const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
     if (playing && video && !video.paused && video.readyState >= 2) updateClock(video);
   });
   useEffect(() => {
-    if (!playing || readingTime === null || !nextBoundary || buffering || pendingSeek !== null)
-      return;
-    const next = nextBoundary(readingTime);
-    if (next === undefined) return;
-    const delay = (next - readingTime) / rate;
+    if (!playing || readingTime === null || buffering || pendingSeek !== null) return;
+    const untilBoundary = (nextBoundary?.(readingTime) ?? Infinity) - readingTime;
+    const delay = Math.min(untilBoundary, rate > 1 ? 350 : Infinity) / rate;
     if (delay > 350) return;
-    const timer = window.setTimeout(checkBoundary, Math.max(16, Math.ceil(delay)));
+    const timer = window.setTimeout(checkClock, Math.max(16, Math.ceil(delay)));
     return () => window.clearTimeout(timer);
   }, [playing, readingTime, nextBoundary, buffering, pendingSeek, rate]);
   const notice = indexFailure && <div className="surface-panel px-4 py-3">{indexFailure}</div>;

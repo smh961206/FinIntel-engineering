@@ -99,6 +99,39 @@ it("高倍速时按句界补读一次媒体时钟，卡顿不提前高亮，恢�
   }
 });
 
+it("三倍速长句中也按实测时钟补齐进度，等待和暂停期间不推进", () => {
+  vi.useFakeTimers();
+  try {
+    const { video, rail, one } = openPlayer();
+    Object.defineProperty(video, "paused", { value: false });
+    fireEvent.change(screen.getByRole("combobox", { name: "播放速度" }), {
+      target: { value: "3" },
+    });
+    fireEvent.playing(video);
+    fireEvent.timeUpdate(video, { target: { currentTime: 2 } });
+    const tick = (time: number) => {
+      video.currentTime = time;
+      act(() => {
+        vi.advanceTimersByTime(125);
+      });
+    };
+    tick(2.337);
+    expect(rail).toHaveValue("2337");
+    expect(one).toHaveAttribute("data-playing-transcript", "true");
+    fireEvent.waiting(video);
+    tick(2.5);
+    expect(rail).toHaveValue("2337");
+    fireEvent.playing(video);
+    tick(2.601);
+    expect(rail).toHaveValue("2601");
+    fireEvent.pause(video);
+    tick(3);
+    expect(rail).toHaveValue("2601");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("长稿索引保留重叠片首个命中、指定片优先和空白边界", () => {
   const lines = Array.from({ length: 10000 }, (_, i) => ({
     ...first,

@@ -82,8 +82,9 @@ export function buildSubtitleTracks(lines: readonly Segment[], gaps: Gaps) {
       preferOriginal || !source.corrected_version_id,
       rawText,
     );
+    const correctedTrack = corrected.get(sourceId) ?? [];
     const { sentence: revised, text: correctedCaption } = inTrack(
-      corrected.get(sourceId) ?? [],
+      correctedTrack,
       !preferOriginal && !!source.corrected_version_id,
       source.text,
     );
@@ -94,8 +95,16 @@ export function buildSubtitleTracks(lines: readonly Segment[], gaps: Gaps) {
       original.sourceOffset > 0
         ? sourceId + ":" + String(original.start_ms)
         : sourceId;
+    // 校对首句尚未开始时，不用只有分片时间的原稿填补片头。原稿自己的句首仍独立有效。
+    const first = correctedTrack[0];
+    const beforeSpeech =
+      !preferOriginal &&
+      !original?.timing &&
+      first?.timing === "sentence" &&
+      first.firstSource.id === sourceId &&
+      ms < first.start_ms;
     return {
-      raw: rawCaption,
+      raw: beforeSpeech ? undefined : rawCaption,
       corrected: correctedCaption,
       sourceKey,
       rawVersion: source.raw_version_id,

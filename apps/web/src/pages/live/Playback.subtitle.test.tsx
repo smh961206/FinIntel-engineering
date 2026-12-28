@@ -134,6 +134,42 @@ function workbench(line: ApiSchemas["TranscriptSegment"]) {
   );
 }
 
+it("已知校对首句晚于分片起点，未校时原稿不能抢在句首前闪现", () => {
+  const input = {
+    ...revised,
+    start_ms: 13644,
+    end_ms: 19000,
+    text: "校对甲。",
+    raw_text: "原稿甲。",
+    word_times: [{ offset: 0, until: 1, start_ms: 15004, end_ms: 15500 }],
+    raw_word_times: [],
+  };
+  render(
+    <MemoryRouter>
+      <LiveWorkbench
+        session={session}
+        segments={[input]}
+        timeline={null}
+        playback={{
+          session_id: session.id,
+          items: [{ kind: "VIDEO", segment_id: "video", start_ms: 0, end_ms: 20000 }],
+        }}
+      />
+    </MemoryRouter>,
+  );
+  const video = screen.getByLabelText("录像播放器");
+  const row = screen.getByRole("button", { name: "校对甲。" });
+  fireEvent.playing(video);
+  for (const currentTime of [13.644, 15.003]) {
+    fireEvent.timeUpdate(video, { target: { currentTime } });
+    expect(row).not.toHaveAttribute("data-playing-transcript");
+    expect(screen.queryByRole("note", { name: "视频字幕" })).toBeNull();
+  }
+  fireEvent.timeUpdate(video, { target: { currentTime: 15.004 } });
+  expect(row).toHaveAttribute("data-playing-transcript", "true");
+  expect(screen.getByRole("note", { name: "视频字幕" })).toHaveTextContent("校对甲。");
+});
+
 it("播放中首次校对在原稿句界接入，暂停、回看和重新切换不固化旧字幕", () => {
   const view = render(workbench(segment));
   const video = screen.getByLabelText<HTMLVideoElement>("录像播放器");
