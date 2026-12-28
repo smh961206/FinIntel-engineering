@@ -1104,6 +1104,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-11
+  playback_controls: D07-12、D08-12，画面内切换断流处理、回看原始缺口，长场常显刻度最多 12 个。见 docs/design/ui-ux/live.md。
   ai_progress_320: ADR-320，承接 M1-04 单场进度弹窗、阶段状态、三类产出、窄屏和跨页返回。专项未开始，见 docs/development/M1-04/ai-progress.md。
   priority: P1
   title: 总览、直播及统一阅读

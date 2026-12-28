@@ -50,7 +50,8 @@ export function PlaybackRail({
           item.start_ms >= gap.start_ms && (gap.end_ms === null || item.start_ms < gap.end_ms),
       ),
   );
-  const railNodeGap = Math.min(180_000, Math.max(0, (end - origin) / 12));
+  // 常显刻度最多 12 个。悬停和拖动仍按全部主题定位，断流单独绘制。
+  const railNodeGap = (end - origin) / 12;
   const railNodes: KnownTopic[] = [];
   let lastNode = Number.NEGATIVE_INFINITY;
   for (const item of topicNodes) {
@@ -181,7 +182,7 @@ export function PlaybackRail({
             aria-hidden="true"
             data-topic-node={item.entry_key}
             className={cn(
-              "pointer-events-none absolute top-1/2 h-2 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/60 shadow-[0_0_0_1px_rgba(9,9,11,0.3)] transition-[height,width,background-color,box-shadow] duration-150",
+              "pointer-events-none absolute top-1/2 h-1.5 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/50 transition-[height,width,background-color,box-shadow] duration-150",
               !hit &&
                 topic?.entry_key === item.entry_key &&
                 "h-3 w-1 bg-sky-200 shadow-[0_0_0_2px_rgba(56,189,248,0.24),0_2px_5px_rgba(0,0,0,0.55)]",

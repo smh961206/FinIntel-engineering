@@ -532,14 +532,50 @@ def verify(
             context.close()
             print(width, "暂停时一键开关字幕、校对优先和控件避让通过")
             return
-        if not empty_documents and not check_background:
+        settings = media.get_by_role("button", name="回放设置", exact=True)
+        if empty_documents or check_background:
+            expect(settings).to_have_count(0)
+        else:
+            panel = media.get_by_role("dialog", name="回放设置")
+            expect(panel).to_have_count(0)
+
+            # 仅画面占据面板高度，模式选择和回看提示均不在画面下方占位。
+            def check_frame() -> None:
+                assert media.evaluate("""node => {
+                    const frame = node.querySelector('video:not([hidden])').parentElement;
+                    return node.lastElementChild === frame &&
+                        Math.abs(node.getBoundingClientRect().bottom -
+                            frame.getBoundingClientRect().bottom) <= 2;
+                }""")
+
+            check_frame()
+            activate(settings)
+            expect(panel).to_be_visible()
+            check_width()
             continuous = media.get_by_role("button", name="连续观看", exact=True)
             original_time = media.get_by_role("button", name="核对原始时间", exact=True)
             expect(continuous).to_have_attribute("aria-pressed", "true")
             expect(original_time).to_have_attribute("aria-pressed", "false")
             if check_continuous:
+                activate(settings)
+                expect(panel).to_have_count(0)
+                if not mobile:
+                    activate(media.get_by_role("button", name="全屏", exact=True))
+                    page.wait_for_function("() => !!document.fullscreenElement")
+                    settings.press("Enter")
+                    expect(panel).to_be_visible()
+                    assert panel.evaluate(
+                        "node => document.fullscreenElement.contains(node)"
+                    )
+                    continuous.press("ArrowRight")
+                    expect(original_time).to_have_attribute("aria-pressed", "true")
+                    original_time.press("ArrowLeft")
+                    expect(continuous).to_have_attribute("aria-pressed", "true")
+                    activate(settings)
+                    activate(media.get_by_role("button", name="退出全屏"))
+                    page.wait_for_function("() => !document.fullscreenElement")
                 rail = media.get_by_role("slider", name="会话回放位置")
-                skipped = media.get_by_text("已略过 3 秒", exact=False)
+                skipped = media.get_by_text("已略过 3 秒", exact=True)
                 review = media.get_by_role("button", name="回看缺口")
                 expect(rail).to_have_value("0")
                 expect(skipped).to_have_count(0)
@@ -561,6 +597,7 @@ def verify(
                         expect(skipped).to_have_count(0)
                 expect(skipped).to_be_visible()
                 expect(review).to_be_visible()
+                check_frame()
                 assert 7000 <= int(rail.input_value()) < 9000
                 check_width()
                 activate(review)
@@ -582,6 +619,8 @@ def verify(
             activate(original_time)
             expect(original_time).to_have_attribute("aria-pressed", "true")
             expect(continuous).to_have_attribute("aria-pressed", "false")
+            activate(settings)
+            expect(panel).to_have_count(0)
         if check_background:
 
             def leave_player() -> None:
@@ -673,7 +712,9 @@ def verify(
             assert subtitle_box["y"] + subtitle_box["height"] <= rail_box["y"]
         for name in ("时间轴", "逐字稿"):
             tab = tabs.get_by_role("button", name=name, exact=True)
-            expect(tab.locator('svg[aria-hidden="true"]')).to_be_visible()
+            # 名称图标和处理状态图标分开，后者不能替代前者。
+            label = tab.get_by_text(name, exact=True)
+            expect(label.locator('svg[aria-hidden="true"]')).to_be_visible()
         for name in ("阅读设置", "导出逐字稿", "专注阅读"):
             expect(page.get_by_role("button", name=name, exact=True)).to_have_count(0)
         left, player = (node.bounding_box() for node in (tabs, media))
@@ -726,10 +767,14 @@ def verify(
             assert media.evaluate(
                 "node => node.clientHeight === node.firstElementChild.offsetHeight"
             ), "播放器下方不应保留统计区"
-            expect(page.get_by_text("暂无逐字稿")).to_be_visible()
+            expect(
+                page.get_by_role("heading", name="暂无逐字稿", exact=True)
+            ).to_be_visible()
             tabs.get_by_role("button", name="逐字稿").press("ArrowRight")
             expect(tabs.get_by_role("button", name="时间轴")).to_be_focused()
-            expect(page.get_by_text("时间轴尚未生成")).to_be_visible()
+            expect(
+                page.get_by_role("heading", name="时间轴尚未生成", exact=True)
+            ).to_be_visible()
             if not mobile:
                 assert reading.bounding_box() == bounds
                 timeline_body = page.get_by_role("region", name="主题时间轴").locator(

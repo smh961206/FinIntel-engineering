@@ -218,6 +218,7 @@ it.each([
   );
   if (gap_cause === "DISCONNECT") {
     expect(gap_precision).toBe("PTS");
+    fireEvent.click(screen.getByRole("button", { name: "回放设置" }));
     fireEvent.click(screen.getByRole("button", { name: "核对原始时间" }));
   }
   const video = screen.getByLabelText("录像播放器");
