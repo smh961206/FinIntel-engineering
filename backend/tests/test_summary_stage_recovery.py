@@ -655,6 +655,7 @@ def test_detail_after_local_merge_keeps_diagnostics(monkeypatch: pytest.MonkeyPa
     current = _task(plan, "RUNNING")
     current.result_manifest = {"workflows": {WORKFLOW: {}}}
     stage, run, ctx = _execution(plan, current, None, monkeypatch)
+    monkeypatch.setattr(summary_tasks, "current", AsyncMock(return_value=(None, None)))
     publish = AsyncMock(return_value={"result_version_ids": [str(uuid4())]})
     monkeypatch.setattr(summary_tasks, "publish_report", publish)
     ctx.runtime.save_workflow_checkpoint = AsyncMock()
@@ -1017,3 +1018,70 @@ def test_detail_groups_only_own_their_request_and_reuse_prior_groups(
     publish.assert_awaited_once()
     assert publish.await_args
     assert str(publish.await_args.args[-1]) == prior[-1]
+
+
+def test_automatic_template_regression_never_dispatches_old_timeline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frozen = _fixture(3)
+    monkeypatch.setattr(frozen.summary.task, "body", "旧模板")
+    sid = frozen.coverage.session_id
+    stack = MagicMock()
+    handler = AnalysisHandler(stack, pilot(sid).model_copy(update={"session_id": "account"}))
+    monkeypatch.setattr(handler, "allowed", AsyncMock(return_value=frozen.coverage.content_id))
+    monkeypatch.setattr(
+        handler, "report_snapshots", AsyncMock(return_value=(frozen.rebuild, frozen.summary))
+    )
+    monkeypatch.setattr(analysis, "freeze_report", AsyncMock(return_value=frozen))
+    monkeypatch.setattr(analysis, "current", AsyncMock(return_value=(None, None)))
+    db = AsyncMock()
+    db.scalar.side_effect = ["CLOSED", None]
+    db.scalars.return_value = []
+    stack.runtime.database.session.return_value.__aenter__.return_value = db
+    with pytest.raises(ValueError, match="已阻止旧时间轴"):
+        asyncio.run(handler.plan(live=False, selected=sid))
+    stack.runtime.run.assert_not_called()
+
+
+def test_unit_seals_validated_output_before_return(monkeypatch: pytest.MonkeyPatch) -> None:
+    from finintel.runtime.errors import TaskSuperseded
+
+    frozen = _fixture(2)
+    coverage = frozen.coverage
+    plan = next_stage(_jobs(coverage)[0], frozen, None, [], settled=set())
+    assert plan
+    stage, run, ctx = _execution(plan, _task(plan, "RUNNING"), None, monkeypatch)
+    ctx.task_kind = "live.summary"
+    ctx.runtime.save_workflow_checkpoint = AsyncMock()
+    key = "chapter_page:0"
+    node = chapter_page(coverage, coverage.lines)
+    run_id = uuid4()
+    ids = (uuid4(),)
+
+    async def answer(*args: Any, **kwargs: Any) -> Any:
+        seal = kwargs["seal_summary"]
+        assert not await seal(run_id, ids, _chapter(["s1"]))
+        ctx.runtime.save_workflow_checkpoint.assert_not_awaited()
+        value = _chapter(["s1", "s2"])
+        assert await seal(run_id, ids, value)
+        ctx.runtime.save_workflow_checkpoint.assert_awaited_once()
+        return SimpleNamespace(
+            kind=AgentOutcomeKind.VALIDATED,
+            output=value,
+            trace=SimpleNamespace(cost_unknown=False, simulated_cost=False),
+        )
+
+    run.side_effect = answer
+    first = asyncio.run(stage.call(key, node))
+    assert asyncio.run(stage.call(key, node)) == first
+    run.assert_awaited_once()
+    ctx.runtime.save_workflow_checkpoint.assert_awaited_once_with(
+        ctx.claim, WORKFLOW, key, stage.saved[key], validated_run=(run_id, ids)
+    )
+    stage.saved.clear()
+    monkeypatch.setattr(
+        summary_tasks, "current", AsyncMock(return_value=(None, SimpleNamespace(id=uuid4())))
+    )
+    with pytest.raises(TaskSuperseded):
+        asyncio.run(stage.call(key, node))
+    run.assert_awaited_once()

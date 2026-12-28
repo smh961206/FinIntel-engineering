@@ -23,6 +23,7 @@ from finintel.ai.models import (
 from finintel.ai.resources import canonical_sha256
 from finintel.ai.runtime import AgentRuntime
 from finintel.ai.validation import SemanticContext
+from finintel.call_diagnostics import diagnostic
 from finintel.config.models import ASRNextLive, CorrectionPilot
 from finintel.db.models import (
     AgentRun,
@@ -724,7 +725,7 @@ class RealCorrectionHandler:
                 code = "CORRECTION_OUTPUT_INCOMPLETE"
             raise WorkerExecutionError(
                 code,
-                "真实校对候选未通过验证",
+                diagnostic(result.reason, "真实校对候选未通过验证"),
                 retryable=False,
                 side_effect_state="unknown" if result.trace.cost_unknown else "confirmed",
             )

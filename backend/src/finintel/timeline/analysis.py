@@ -14,7 +14,9 @@ from finintel.ai.prompt_governance import without_legacy_requirements
 from finintel.ai.prompts import PromptSnapshot
 from finintel.ai.resources import canonical_sha256
 from finintel.ai.summary_stages import compact_summary_refs
+from finintel.call_diagnostics import diagnostic
 from finintel.config.models import AnalysisPilot
+from finintel.db.local_retry import local_transaction
 from finintel.db.models import (
     AgentRun,
     AuditLog,
@@ -139,7 +141,28 @@ async def eligible(
             Content.creator_id == Creator.id,
         )
     )
-    return await db.scalar(q.with_for_update() if lock else q)
+    if lock:
+        # 授权修改先锁博主再锁账号。禁止由 JOIN 的执行计划决定行锁顺序。
+        # 授权只读，与录制器争用时立即退让。最后重查实际绑定及全部权限。
+        binding = (
+            await db.execute(
+                select(LiveSession.creator_id, LiveSession.account_id).where(
+                    LiveSession.id == session
+                )
+            )
+        ).one_or_none()
+        if not binding:
+            return None
+        creator, account = binding
+        for model, key in ((Creator, creator), (PlatformAccount, account)):
+            if not await db.scalar(
+                select(model.id).where(model.id == key).with_for_update(read=True, nowait=True)
+            ):
+                return None
+        q = q.where(Creator.id == creator, PlatformAccount.id == account).with_for_update(
+            of=(LiveSession, Content), nowait=True
+        )
+    return await db.scalar(q)
 
 
 @dataclass(frozen=True)
@@ -549,6 +572,9 @@ class AnalysisHandler:
                 for task in records
             )
             summary_only = structured and self.pilot.session_id == "account" and not legacy_timeline
+            if self.pilot.session_id == "account" and not legacy_timeline and not structured:
+                # 新自动场次不得因模板回退意外重启旧付费 PT-004。旧链和明确试点仍按原协议。
+                raise ValueError("自动总结模板缺少逐字稿分章能力，已阻止旧时间轴调用")
             if (
                 not legacy_timeline
                 and "专题版 v1.3." in frozen.summary.task.body
@@ -992,6 +1018,7 @@ class AnalysisHandler:
 
             return await WholeSessionRunner(self, context, spec).execute()
 
+        @local_transaction
         async def resolve() -> Plan:
             context.lease.check()
             if not isinstance(spec, dict):
@@ -1157,7 +1184,7 @@ class AnalysisHandler:
                         )
                     raise WorkerExecutionError(
                         "ANALYSIS_FAILED",
-                        (result.reason or "").strip()[:200] or "分析未通过校验或费用待核对",
+                        diagnostic(result.reason, "分析未通过校验或费用待核对"),
                         retryable=result.kind == AgentOutcomeKind.RETRYABLE_FAILURE
                         and not result.trace.cost_unknown,
                         retry_after_seconds=result.retry_after_seconds,

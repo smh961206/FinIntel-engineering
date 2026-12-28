@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked
 from finintel.db.invariants import barrier_can_release, task_and_outbox
+from finintel.db.local_retry import local_transaction
 from finintel.db.models import (
     AgentRun,
     AuditLog,
@@ -1015,6 +1016,7 @@ class TaskRuntime:
             task.updated_at = datetime.now(UTC)
             await uow.commit()
 
+    @local_transaction
     async def save_workflow_checkpoint(
         self,
         claim: ClaimedAttempt,
@@ -1023,6 +1025,7 @@ class TaskRuntime:
         value: dict[str, object],
         *,
         progress: Decimal | float | None = None,
+        validated_run: tuple[uuid.UUID, tuple[uuid.UUID, ...]] | None = None,
     ) -> None:
         """原子保存已验证步骤结果并确认副作用；未知步骤不因其他步骤成功而被清除。"""
 
@@ -1040,6 +1043,74 @@ class TaskRuntime:
             workflows = dict(manifest.get("workflows") or {})
             state = dict(workflows.get(workflow) or {})
             steps = dict(state.get("steps") or {})
+            if validated_run is not None:
+                run_id, ids = validated_run
+                spec = task.input_manifest.get("semantic_inputs") or {}
+                if (
+                    workflow != "summary-v1"
+                    or task.kind != "live.summary"
+                    or task.input_manifest != claim.input_manifest
+                    or spec.get("code") != "PT-010"
+                    or spec.get("request_key") != step
+                    or spec.get("digest") != value.get("digest")
+                    or not value.get("digest")
+                    or value.get("run_id") != str(run_id)
+                    or not value.get("output")
+                    or state.get("inflight") != [step]
+                    or steps
+                    or not ids
+                ):
+                    raise InvalidTaskInput("总结响应与在途请求不一致")
+                run = await uow.session.scalar(
+                    select(AgentRun)
+                    .where(
+                        AgentRun.id == run_id,
+                        AgentRun.task_attempt_id == claim.attempt_id,
+                        AgentRun.agent_kind == "PT-010",
+                        AgentRun.state == "RUNNING",
+                        AgentRun.finished_at.is_(None),
+                    )
+                    .with_for_update()
+                )
+                if (
+                    not run
+                    or run.model_snapshot.get("provider") != "deepseek"
+                    or run.model_snapshot.get("role") not in ("live_analysis", "live_analysis.pro")
+                    or run.model_snapshot.get("request_profile") != step.partition(":")[0]
+                ):
+                    raise InvalidTaskInput("总结运行归属不符")
+                payments = (
+                    await uow.session.execute(
+                        select(
+                            UsageReservation.id,
+                            UsageReservation.state,
+                            UsageLedger.quality,
+                            UsageLedger.usage,
+                            UsageLedger.provider,
+                        )
+                        .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+                        .where(UsageReservation.agent_run_id == run_id)
+                    )
+                ).all()
+                if (
+                    len(payments) != len(ids)
+                    or len(set(ids)) != len(ids)
+                    or {r[0] for r in payments} != set(ids)
+                    or any(
+                        state_name != "settled"
+                        or quality not in ("reported", "estimated")
+                        or provider != "deepseek"
+                        or not usage
+                        or usage.get("simulated") is not False
+                        or usage.get("real_supplier_spend") is not True
+                        or (rid == ids[-1] and usage.get("finish_reason") != "stop")
+                        for rid, state_name, quality, usage, provider in payments
+                    )
+                ):
+                    raise InvalidTaskInput("总结运行缺少完整结算凭据")
+                await self._require_attempt_authority(uow.session, task, attempt, claim)
+                run.state = "VALIDATED"
+                run.finished_at = datetime.now(UTC)
             steps[step] = value
             inflight = [item for item in (state.get("inflight") or []) if item != step]
             workflows[workflow] = {**state, "steps": steps, "inflight": inflight}

@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import AwareDatetime, BeforeValidator
 from sqlalchemy import select
 
+from finintel.call_diagnostics import code_for
 from finintel.db.models import DocumentVersion, TaskAttempt
 from finintel.db.session import Database
 from finintel.history import delete_record
@@ -590,7 +591,7 @@ def _attempt_dto(attempt: TaskAttempt) -> AttemptDTO:
     if attempt.error is not None:
         raw_code = attempt.error.get("code")
         if isinstance(raw_code, str):
-            error_code = raw_code
+            error_code = code_for(attempt.error.get("reason")) or raw_code
     duration_ms = None
     if attempt.started_at and attempt.ended_at and attempt.ended_at >= attempt.started_at:
         duration_ms = (attempt.ended_at - attempt.started_at) // timedelta(milliseconds=1)

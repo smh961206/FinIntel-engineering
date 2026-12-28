@@ -15,6 +15,7 @@ from finintel.ai.prompt_governance import without_legacy_requirements
 from finintel.ai.prompts import PromptSnapshot
 from finintel.ai.resources import canonical_sha256
 from finintel.ai.validation import SemanticContext
+from finintel.db.local_retry import TextInFlight
 from finintel.recording.retirement import processing_blocked
 
 from .closeout import pending_archive, pending_audio, pending_text
@@ -59,7 +60,7 @@ async def ready_coverage(
     if await db.scalar(pending_audio(session_id)):
         raise ValueError("尾片仍在登记")
     if await db.scalar(pending_text(coverage.content_id, frozen=frozen)):
-        raise ValueError("仍有在途文字任务")
+        raise TextInFlight("仍有在途文字任务")
     return coverage
 
 

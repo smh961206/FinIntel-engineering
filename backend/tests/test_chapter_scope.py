@@ -130,9 +130,15 @@ def test_mixed_sources_show_sorted_local_page_numbers_and_preserve_preview(seven
     task = deepcopy(seven)
     for i in (1, 3, 5):
         _model(task, i)
-    assert task_scope(task) == "分章整理 · 已处理 7/7 页 · 第 2、4、6 页等 4 页使用本地摘录"
+    assert (
+        task_scope(task) == "分章整理 · 已处理 7/7 页 · 模型 3/7 页、本地摘录 4/7 页 · "
+        "第 2、4、6 页等 4 页使用本地摘录"
+    )
     _model(task, 7)
-    assert task_scope(task) == "分章整理 · 已处理 7/7 页 · 第 2、4、6 页使用本地摘录"
+    assert (
+        task_scope(task)
+        == "分章整理 · 已处理 7/7 页 · 模型 4/7 页、本地摘录 3/7 页 · 第 2、4、6 页使用本地摘录"
+    )
     _check_preview(task, "本页观点")
 
 
@@ -164,7 +170,10 @@ def test_local_anchor_supplement_does_not_make_the_whole_page_local(seven: Task)
         {"heading": "逐字稿原文", "text": "原文", "anchor_refs": [ref]}
     )
     step.update(local=True, local_anchor_refs=[ref], model_failure="uncited_chapter_anchors")
-    assert task_scope(task) == "分章整理 · 已处理 7/7 页 · 第 1 页使用本地补引"
+    assert (
+        task_scope(task)
+        == "分章整理 · 已处理 7/7 页 · 模型 6/7 页、本地补引 1/7 页 · 第 1 页使用本地补引"
+    )
     _check_preview(task, "本页观点")
     task.input_manifest["external_side_effects"] = True
     task.result_manifest.pop("chapters")

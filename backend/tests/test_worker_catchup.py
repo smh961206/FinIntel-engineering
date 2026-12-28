@@ -201,13 +201,14 @@ def test_tick_rechecks_budget_dependencies_and_unknown_charges(db: Connection) -
     for table in (
         "task_attempts(id, task_id, attempt_no)",
         "agent_runs(id, task_attempt_id)",
-        "usage_reservations(id, agent_run_id, state)",
+        "tool_calls(id,agent_run_id)",
+        "usage_reservations(id, agent_run_id, state,tool_call_id)",
         "task_dependencies(task_id, depends_on_id, join_policy)",
     ):
         db.exec_driver_sql(f"CREATE TABLE finintel.{table}")
     db.exec_driver_sql("INSERT INTO finintel.task_attempts VALUES (1,?,1)", (UUID(int=4).hex,))
     db.exec_driver_sql("INSERT INTO finintel.agent_runs VALUES (1,1)")
-    db.exec_driver_sql("INSERT INTO finintel.usage_reservations VALUES (1,1,'unknown')")
+    db.exec_driver_sql("INSERT INTO finintel.usage_reservations VALUES (1,1,'unknown',NULL)")
     db.exec_driver_sql(
         "INSERT INTO finintel.task_dependencies VALUES (?,?,'success')",
         (UUID(int=5).hex, UUID(int=4).hex),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import math
 import uuid
 from collections.abc import Awaitable, Callable
@@ -58,6 +59,7 @@ from finintel.ai.strict_json import strict_dumps
 from finintel.ai.summary_stages import compact_summary_refs, summary_profile
 from finintel.ai.tools import ToolRegistry, ToolRunContext
 from finintel.ai.validation import ChapterOmission, OutputValidator, SemanticContext
+from finintel.db.local_retry import local_transaction
 from finintel.db.models import AgentPromptVersion, AgentRun, ToolCall
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
@@ -113,6 +115,8 @@ class AgentRuntime:
         authority_check: AuthorityCheck | None = None,
         before_send: AuthorityCheck | None = None,
         frozen_snapshot: PromptSnapshot | None = None,
+        seal_summary: Callable[[uuid.UUID, tuple[uuid.UUID, ...], dict[str, Any]], Awaitable[bool]]
+        | None = None,
     ) -> AgentRunOutcome:
         check = authority_check or _noop_authority
         await check()
@@ -255,7 +259,7 @@ class AgentRuntime:
         last_error = ""
 
         try:
-            async with asyncio.timeout(request.limits.deadline_seconds):
+            async with asyncio.timeout(request.limits.deadline_seconds) as deadline:
                 while rounds < request.limits.max_rounds:
                     rounds += 1
                     await check()
@@ -413,8 +417,20 @@ class AgentRuntime:
                             )
                             continue
                         raise
+                    # 模型循环至此已结束，仅剩本地持久化，仍受数据库和租约约束。
+                    deadline.reschedule(None)
                     final_state = AgentRunState.PARTIAL if cost_unknown else AgentRunState.VALIDATED
-                    await self._finish_run(run_id, final_state)
+                    # 仅真实单请求总结在同一事务提交运行终态与经过业务复核的检查点。
+                    sealed = (
+                        seal_summary is not None
+                        and request.task_code == "PT-010"
+                        and not simulated_cost
+                        and not cost_unknown
+                        and bool(reservation_ids)
+                        and await seal_summary(run_id, tuple(reservation_ids), validated_output)
+                    )
+                    if not sealed:
+                        await self._finish_run(run_id, final_state)
                     return _outcome(
                         AgentOutcomeKind.PARTIAL if cost_unknown else AgentOutcomeKind.VALIDATED,
                         run_id,
@@ -538,7 +554,9 @@ class AgentRuntime:
                 repairs,
                 simulated_cost,
                 cost_unknown,
-                reason=str(error),
+                reason=_validation_reason(error)
+                if registration.provider_name == "deepseek"
+                else str(error),
             )
             if (
                 isinstance(error, ChapterOmission)
@@ -686,6 +704,7 @@ class AgentRuntime:
             await uow.commit()
             return run.id
 
+    @local_transaction
     async def _finish_run(self, run_id: uuid.UUID, state: AgentRunState) -> None:
         async with UnitOfWork(self.database.session_factory) as uow:
             run = await uow.session.scalar(
@@ -813,26 +832,38 @@ class AgentRuntime:
             "input_tokens": response.usage.input_tokens,
             "output_tokens": response.usage.output_tokens,
             "model_version": response.model_version,
+            "response_sha256": hashlib.sha256(
+                response.content.encode("utf-8", errors="surrogatepass")
+            ).hexdigest(),
+            "response_bytes": len(response.content.encode("utf-8", errors="surrogatepass")),
             "finish_reason": response.finish_reason,
         }
         if response.usage.cache_hit_input_tokens is not None:
             usage_payload["cache_hit_input_tokens"] = response.usage.cache_hit_input_tokens
         if response.usage.cache_miss_input_tokens is not None:
             usage_payload["cache_miss_input_tokens"] = response.usage.cache_miss_input_tokens
-        await self.budgets.settle(
-            reservation.id,
-            actual_amount=response.actual_cost,
-            provider=registration.provider_name,
-            provider_request_id=response.provider_request_id,
-            pricing_snapshot={
-                **response.pricing_snapshot,
-                "request_hash": canonical_sha256(chat_request.model_dump(mode="json")),
-                "prompt_version_ids": [str(item) for item in compiled.prompt_version_ids],
-            },
-            usage=usage_payload,
-            simulated=response.simulated,
-            quality="estimated" if response.simulated else response.cost_quality,
+        # 已取得响应后，外层超时也必须等本地结算退出，不能留下脱管的后台写入。
+        settlement = asyncio.ensure_future(
+            self.budgets.settle(
+                reservation.id,
+                actual_amount=response.actual_cost,
+                provider=registration.provider_name,
+                provider_request_id=response.provider_request_id,
+                pricing_snapshot={
+                    **response.pricing_snapshot,
+                    "request_hash": canonical_sha256(chat_request.model_dump(mode="json")),
+                    "prompt_version_ids": [str(item) for item in compiled.prompt_version_ids],
+                },
+                usage=usage_payload,
+                simulated=response.simulated,
+                quality="estimated" if response.simulated else response.cost_quality,
+            )
         )
+        try:
+            await asyncio.shield(settlement)
+        except asyncio.CancelledError:
+            await settlement
+            raise
         return _ChatCall(
             response=response,
             reservation_id=reservation.id,
@@ -1036,6 +1067,23 @@ def _repair_messages(
             content=f"{REPAIR_PROTOCOL}\n校验错误：{error[:4000]}",
         ),
     ]
+
+
+def _validation_reason(error: Exception) -> str:
+    # 保持既有截断和校对引用分支可辨识，不透传供应商返回的正文或输入。
+    if isinstance(error, AgentLimitExceeded):
+        return "模型执行达到限制"
+    if isinstance(error, ChapterOmission):
+        return "SUMMARY_CITATIONS_MISSING"
+    if isinstance(error, SemanticValidationError):
+        return "MODEL_SEMANTIC: unknown_ref" if "unknown_ref" in str(error) else "MODEL_SEMANTIC"
+    if str(error).startswith("provider finish_reason="):
+        return str(error).partition(";")[0]
+    if str(error).startswith("agent decision is invalid"):
+        if isinstance(error.__cause__, StrictJSONError):
+            return "agent decision is invalid: invalid_json"
+        return "agent decision is invalid: invalid_schema"
+    return "MODEL_SCHEMA"
 
 
 def _parse_decision(raw: str) -> AgentDecision:
