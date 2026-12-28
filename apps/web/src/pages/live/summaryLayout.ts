@@ -1,5 +1,5 @@
 import type { ApiSchemas } from "../../api/client";
-import { chapterHeading, summarySection } from "./summaryTitle";
+import { chapterHeading, combineTopics, summarySection } from "./summaryTitle";
 
 type Block = ApiSchemas["LiveSummaryBlock"];
 type Item = { heading: string; text: string };
@@ -146,7 +146,7 @@ export function organizeSummary(title: string, brief: Block, sections: Block[], 
     const cost = sub.length + row.text.length + (existing ? 0 : heading.length);
     if (items.length === 2 || cost > remaining) continue;
     if (!existing) chapters.set(row.heading, { heading, items });
-    items.push({ heading: sub, text: row.text });
+    items.push({ heading: row.sub, text: row.text });
     seen.add(row.text);
     remaining -= cost;
     if (fallback && !existing) point(row.heading, row.sub);
@@ -157,8 +157,48 @@ export function organizeSummary(title: string, brief: Block, sections: Block[], 
       point(row.heading, row.text);
     }
   }
+  // 有摘要时也可能整栏被去重。只前移已入选分节的小标题，依据和条件留在原章。
+  // 每章至多用一次，先补一条结论，余下不同主题补专题。原有栏目保持不变。
+  const needTopics = topics.length === 0;
+  const overviewMissing = !points.length || needTopics;
+  const restore = leadText && overviewMissing && chapters.size > 1;
+  for (const [name, chapter] of chapters) {
+    const first = chapter.items[0];
+    if (!first) continue;
+    const sub = first.heading;
+    if (
+      restore &&
+      sub !== name &&
+      sub !== title &&
+      !seen.has(sub) &&
+      !lead.includes(sub) &&
+      !coveredByLead(sub, phrases) &&
+      !/[…。？！?]$/u.test(sub) &&
+      name.length + 1 <= remaining
+    ) {
+      // 小标题已计入分节预算，移到概览后只需补上栏目名的开销。
+      const line = label(name, sub, title);
+      if (!points.length && line.length <= overview) {
+        points.push(line);
+        overview -= line.length;
+        remaining -= line.length - sub.length;
+        first.heading = "";
+      } else if (needTopics && topics.length < 2 && name.length + sub.length <= 240) {
+        topics.push({ heading: name, text: sub });
+        remaining -= name.length;
+        first.heading = "";
+      }
+      if (!first.heading) seen.add(sub);
+    }
+    if (first.heading) {
+      chapter.items.forEach((item, index) => {
+        item.heading = String(index + 1) + ". " + item.heading;
+      });
+    }
+  }
+  const generic = title === "整场总结" || (anchors.size === 1 && coveredByLead(title, phrases));
   return {
-    title: anchors.size === 1 && coveredByLead(title, phrases) ? "整场总结" : title,
+    title: generic ? (restore ? combineTopics([...chapters.keys()]) : "整场总结") : title,
     lead,
     points,
     topics,

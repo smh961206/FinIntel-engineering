@@ -57,9 +57,10 @@ function plainText(view: SummaryLayout, liveTitle?: string) {
         ...responses.map((row) => row.heading + "\t" + row.text),
       ].join("\n"),
     ...chapters.map((group) =>
-      [group.heading, ...group.items.map((row) => row.heading + "\n" + bullets(row.text))].join(
-        "\n",
-      ),
+      [
+        group.heading,
+        ...group.items.map((row) => [row.heading, bullets(row.text)].filter(Boolean).join("\n")),
+      ].join("\n"),
     ),
     notice,
   ]
@@ -196,9 +197,11 @@ function SummaryArticle({ view, action }: { view: SummaryLayout; action?: React.
               </h3>
               {group.items.map((row) => (
                 <div key={row.text} className="space-y-2 text-secondary">
-                  <h4 className="font-medium text-ink">
-                    <ReadingText text={row.heading} />
-                  </h4>
+                  {row.heading && (
+                    <h4 className="font-medium text-ink">
+                      <ReadingText text={row.heading} />
+                    </h4>
+                  )}
                   <Bullets text={row.text} />
                 </div>
               ))}

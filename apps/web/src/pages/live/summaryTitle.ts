@@ -90,7 +90,7 @@ export function summaryTitle({ title, sections, brief }: Summary) {
     ),
   ];
   // 专题已有明确主次，沿用原顺序与完整措辞，不从相似短语推断先后关系。
-  if (featured.length) return combine(featured);
+  if (featured.length) return combineTopics(featured);
   const headings = [...new Set(subjects.map((item) => item.name).filter(Boolean))];
   if (!headings.length) {
     const source =
@@ -141,9 +141,9 @@ export function summaryTitle({ title, sections, brief }: Summary) {
   function weight(heading: string) {
     return subjects.find((item) => item.name === heading)?.weight ?? 0;
   }
-  return combine(headings.sort((a, b) => weight(b) - weight(a)));
+  return combineTopics(headings.sort((a, b) => weight(b) - weight(a)));
 }
 
-function combine([main = "", next = ""]: string[]) {
+export function combineTopics([main = "", next = ""]: string[]) {
   return next && main.length + next.length <= 26 ? main + "、" + next : main;
 }

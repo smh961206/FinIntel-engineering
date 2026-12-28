@@ -815,3 +815,83 @@ it("同一引用下不同否定、金额、条件和来自别处的重述都不�
   expect(view.points).toHaveLength(2);
   expect(view.topics).toHaveLength(2);
 });
+
+it.each([true, false])(
+  "有摘要但结论和专题都被去重时，提升独立详述，保留原段，部分汇编 %s",
+  async (partial) => {
+    const lead = "本次是提问，并非劝别人买入。";
+    const source = {
+      ...report,
+      partial,
+      title: "本次是提问",
+      brief: block("主题摘要", lead),
+      sections: [
+        block("结论｜重复说明", "本次是提问，并非劝别人买入。"),
+        block("专题｜重复专题", "本次是提问，并非劝别人买入。"),
+        block("要点｜补充", "另有一份会议记录。"),
+        block("详述｜公司质量｜先检查经营情况", "需要留意负债，不能仅凭规模判断。"),
+        block("详述｜公司质量｜补充材料", "还需检查报表附注。"),
+        block("详述｜行业变化｜需求回升仍需确认", "若后续订单不足，仍有波动风险。"),
+        block("详述｜资金动向｜新增资金尚未入场", "以月末实际披露为准。"),
+      ],
+    };
+    const original = structuredClone(source);
+    const user = userEvent.setup();
+    render(<LiveSummary summary={source} />);
+    const article = screen.getByRole("article");
+    expect(within(article).getByRole("heading", { name: "核心结论" })).toBeVisible();
+    expect(within(article).getByRole("heading", { name: "重点专题" })).toBeVisible();
+    expect(article).toHaveTextContent("公司质量：先检查经营情况");
+    expect(article).toHaveTextContent("01行业变化");
+    expect(article).toHaveTextContent("02资金动向");
+    expect(article).not.toHaveTextContent(/重复说明|重复专题|2\. 补充材料/);
+    expect(article).toHaveTextContent("补充材料");
+    expect(within(article).getByRole("heading", { level: 2 })).toHaveTextContent(
+      "公司质量、行业变化",
+    );
+    await user.type(screen.getByRole("searchbox"), "需求回升");
+    expect(article.querySelectorAll("mark")).toHaveLength(1);
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+    const copy = await navigator.clipboard.readText();
+    for (const text of [
+      lead,
+      "先检查经营情况",
+      "需求回升仍需确认",
+      "新增资金尚未入场",
+      ...source.sections.slice(2).map((b) => b.text),
+    ]) {
+      expect(copy.split(text)).toHaveLength(2);
+    }
+    expect(source).toEqual(original);
+  },
+);
+
+it("已有独立概览只补缺栏，数字占位、摘录、重复导语与超额分节不用于补卡片", () => {
+  const lead = "原材料供应仍需核对。";
+  const sections = [
+    block("详述｜未核实｜据称增加到 88%", unmatched),
+    block("详述｜逐字稿摘录｜单独看似结论的标题", "逐字稿原文：没有这项说法。"),
+    block("详述｜已有｜原材料供应仍需核对", lead),
+    block("详述｜供需｜需求情况仍需确认", "产量回暖，但需核实订单。"),
+    block("详述｜排产｜产线排期暂不调整", "计划仍按原来的进度执行。"),
+    block(
+      "详述｜其他｜不应恢复过长段落",
+      Array.from({ length: 40 }, (_, i) => `第${i + 1}项仍待核实。`).join(""),
+    ),
+  ];
+  const source = { ...report, brief: block("摘要", lead) };
+  const withPoint = summaryHighlights({
+    ...source,
+    sections: [block("结论｜现状", "目前生产正常。"), ...sections],
+  });
+  expect(withPoint.points).toEqual(["现状：目前生产正常。"]);
+  expect(withPoint.topics.map((t) => t.text)).toEqual(["需求情况仍需确认", "产线排期暂不调整"]);
+  const withTopic = summaryHighlights({
+    ...source,
+    sections: [block("专题｜既有", "已发布的专题。"), ...sections],
+  });
+  expect(withTopic.points[0]).toBe("供需：需求情况仍需确认");
+  expect(withTopic.topics).toEqual([{ heading: "既有", text: "已发布的专题。" }]);
+  expect(JSON.stringify([withTopic, withPoint])).not.toMatch(/88%|看似结论|不应恢复/);
+});
