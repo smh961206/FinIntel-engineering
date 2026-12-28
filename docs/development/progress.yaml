@@ -1168,6 +1168,7 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
+    tail_p0_20261228: 5c92bb12 已发布 FLV 派生版本 4、核验前缀兜底。历史 5 卷复测识别 506 个重复包，干净 PG 库复验末片损坏和完整登记。新实播待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     release_2150_20261228: 巡检和录制器独立发布，四个账号均已轮询，窗口内无在录样本。见 docs/development/M1-14.md。
     replay_recovery_20261228: 抖音真实场次已独立登记 76 段，Chrome 三处解码通过。空闲补偿已上线，修复后新自然故障待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     poll_history_20261228: 本机 e0a5a509 已部署。实播关场样本 803 轮，789 次 LIVE、14 次 OFFLINE，耗时均有记录。双平台连续场次待验。见 docs/development/M1-02/ldx-replay-20261228.md。
@@ -1321,7 +1322,7 @@ tasks:
     history: docs/history/progress/M1-04.yaml
     requirement_documents: [docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md, docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-299.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-308.md, docs/adr/ADR-319.md]
     remaining: ADR-320 已发布并核对三场历史数据。自然实播待验同场任务统计、连续位置、覆盖、异常定位及三类产出。11:08 场已用候选版本只读核对时间轴摘录提示，待实际页面复验。时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
-    reading_states: 7444f105 已独立部署本机 Web 11de33949d7a。三页签单句进展和文字操作通过隔离 Chrome 已部署资源回归，录制器未切换。后续三页签修订已用 4 场真实回放复核候选，移动真机及自然实播待验。
+    reading_states: 7444f105 已独立部署本机 Web 11de33949d7a。三页签单句进展和文字操作通过隔离 Chrome 已部署资源回归，录制器未切换。72a63dae 后续三页签修订已独立发布 Web 570b2d8b18af。4 场真实回放在候选和部署后均通过，移动真机及自然实播待验。
     evidence:
       - docs/development/M1-04/reading-states.md
       - docs/development/R2.md
@@ -1436,6 +1437,7 @@ tasks:
       - backend/tests/integration/test_task_delivery_pg.py
       - backend/src/finintel/runtime/task_timeline.py
   M1-09:
+    tail_p0_20261228: 5c92bb12 已发布同场探测时序及收尾过滤，停滞与应录未录均有双平台回归。真实新场次误告警待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     replay_recovery_20261228: 下播前停滞首次提醒增加同场探测复核，本机调度器已发布。修复后自然下播告警待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     release_f0c9fa27: 94c892bc 先冻结再确认已上线。e9664980 合成 1440、390、320 像素通过，双标签保留两条新提醒，取消、过期与防重通过。通知页 CsBcgRZD 更新为 Cb0_XBVn，与验收文件逐字节一致。未改真实通知。
     status: in_progress
@@ -1634,7 +1636,8 @@ tasks:
     remaining: ADR-326 P0-05 登录后隔离模拟快照 503、403 及真实恢复通过。后续核对导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
     reclaim_diagnostics_20261228: 临时 PG 核实中断期间不显示已释放字节，完成后诊断仅累计一次。见 docs/development/M1-05.md。
-    reading_review: UI-042，三页签重复信息与窄屏遮挡修订已用真实回放复核候选。待发布后复查和移动真机验证。见 docs/development/M1-04/reading-states.md。
+    diagnostics_spinner_20261228: UI-042，3689ec34 已单独发布 Web。关场待复核不再触发加载，保留异常提示与原始证据。188 项测试及 Chrome 两宽合成通过，新实播待验。见 docs/development/M1-02/ldx-replay-20261228.md。
+    reading_review: UI-042，72a63dae 独立发布 Web，三页签去重、搜索与窄屏遮挡修订通过 4 场真实回放、触屏视口和合成回归。移动真机、自然实播和其他平台待验。见 docs/development/M1-04/reading-states.md。
     offline_status_20261228: UI-042，1bbcf89b 已独立发布 Web。实际关场页头已结束，诊断按同场索引展示已下播及回放可用性。新自然下播、移动真机待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     replay_recovery_20261228: UI-042 已区分下播、封存异常和录像恢复。桌面 Chrome 实场抽测及 390 像素合成通过。见 docs/development/M1-02/ldx-replay-20261228.md。
     playback_long_verified: 2026-12-28 18:50 UI-042，已封存 160 段长场分段实测，d79d1844 修复片头未校时原稿提前显示和加速回看进度滞后，仅更新 Web。700/700 通过。线上同段 2、3 倍速复查未再提前显示，3 倍速仍有掉帧。录制器不变，未连续验完整场，见 docs/development/R2.md。

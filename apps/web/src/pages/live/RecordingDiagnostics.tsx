@@ -59,14 +59,6 @@ const errorStopReasons = [
   "FAILURE",
 ];
 
-function recordingDiagnosticsActive(session: Session, gapPending: boolean) {
-  return (
-    activeRecordingStates.includes(session.recording_state) ||
-    session.recording_validation_state === "PENDING" ||
-    gapPending
-  );
-}
-
 function recordingDiagnosticsError(session: Session) {
   const stopped = !["RECORDING", "STARTING", "STOPPING"].includes(session.recording_state);
   const reason = session.recording_stop_reason;
@@ -170,7 +162,8 @@ export function RecordingDiagnostics({
 }) {
   const [manual, setManual] = useState<string | null>(null);
   const [open, setOpen] = useState(defaultOpen);
-  const active = recordingDiagnosticsActive(s, gapPending);
+  // 核验标记在关场、恢复登记后仍可能长期保留，不能据此判断录制正在运行。
+  const active = activeRecordingStates.includes(s.recording_state);
   const error = recordingDiagnosticsError(s);
   const errorKey = recordingDiagnosticsErrorKey(s);
   const [seenError, setSeenError] = useState(() => seenRecordingError(s.id, errorKey));
