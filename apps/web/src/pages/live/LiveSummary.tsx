@@ -221,12 +221,14 @@ function SummaryArticle({ view, action }: { view: SummaryLayout; action?: React.
 export function LiveSummary({
   action,
   summary,
+  progress,
   liveTitle,
   panel,
   active = true,
 }: {
   action?: React.ReactNode;
   summary: ApiSchemas["LiveTranscriptSummary"];
+  progress?: ApiSchemas["LiveAnalysisProgress"] | null | undefined;
   liveTitle?: string;
   panel?: RefObject<HTMLDivElement | null>;
   active?: boolean;
@@ -249,12 +251,25 @@ export function LiveSummary({
       active={active}
       revision={view}
       copy={
-        <CopyValue
-          compact
-          label="整场总结"
-          value={() => plainText(view, liveTitle)}
-          onBlocked={setManual}
-        />
+        <div className="flex items-center gap-1 text-xs text-muted">
+          {!summary.simulated && summary.version && (
+            <span title={summary.version}>
+              {progress?.task_id &&
+              summary.task_id &&
+              progress.task_id !== summary.task_id &&
+              ["WAITING", "PROCESSING", "FAILED", "CANCELLED"].includes(progress.summary_state)
+                ? "仍在阅读旧稿"
+                : "当前稿"}{" "}
+              · {summary.version.slice(0, 8)}
+            </span>
+          )}
+          <CopyValue
+            compact
+            label="整场总结"
+            value={() => plainText(view, liveTitle)}
+            onBlocked={setManual}
+          />
+        </div>
       }
     >
       <div

@@ -323,7 +323,7 @@ export function processData(s: Session, playback: PlaybackEvidence) {
         poll +
         (s.poll_next_at ? " · 下次计划 " + formatBeijingTime(s.poll_next_at) : ""),
     ],
-    ["取流与录制", health.label],
+
     ["录像封存", archive],
     ...(s.recording_stop_reason &&
     !["STARTING", "RECORDING", "STOPPING"].includes(s.recording_state)
@@ -334,12 +334,14 @@ export function processData(s: Session, playback: PlaybackEvidence) {
           ],
         ]
       : []),
-    ["本地回放", replay.label],
+
     ["外部上传", "未接入上传服务"],
     ["多格式清理", files.released ? "已回收副本 " + files.released : "受保护 · 未启用自动回收"],
   ];
   const text = [
     status,
+    "取流与录制 " + health.label,
+    "本地回放 " + replay.label,
     ...stages.map((row) => row.join(" ")),
     ...timeline.map((e) =>
       [formatBeijingTime(e.at), e.title, e.detail, e.extra].filter(Boolean).join(" "),
@@ -361,6 +363,8 @@ export function processData(s: Session, playback: PlaybackEvidence) {
     health,
     files,
     status,
+    replay: replay.label,
+    receiving: s.recording_state === "RECORDING" && !s.ended_at,
     stages,
     text: [...text, noRun, recent],
     runs,

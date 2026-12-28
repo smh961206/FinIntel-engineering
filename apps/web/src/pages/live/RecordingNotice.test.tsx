@@ -1084,6 +1084,8 @@ it("录制过程分开重试、候选失败、恢复和停录，文件页只展�
   render(<RecordingDiagnostics session={s} gapPending={false} playback={{ failed: true }} />);
   await user.click(screen.getByRole("button", { name: "录制诊断" }));
   expect(screen.getByRole("tab", { name: "录制过程" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByText("回放索引读取失败")).toBeVisible();
+  await user.click(screen.getByText("运行与重连详情"));
   expect(screen.getAllByText(/第 2 次运行已收到媒体/)[0]).toBeVisible();
   expect(screen.getByText("回放索引读取失败")).toBeVisible();
   expect(screen.getByText("停录时检测到平台未开播")).toBeVisible();
@@ -1279,6 +1281,8 @@ it("下播封存失败与独立恢复分阶段提示，保留原错误和清理�
   );
   expect(screen.getByRole("heading", { name: "已下播 · 有回放" })).toBeVisible();
   expect(screen.queryByText("已结束 · 录像已恢复")).toBeNull();
+  expect(screen.getByText("已索引 1 段录像")).toBeVisible();
+  await user.click(screen.getByText("运行与重连详情"));
   expect(screen.getByText("恢复录像登记")).toBeVisible();
   expect(screen.getByText("已索引 1 段录像")).toBeVisible();
   expect(screen.queryByTestId("diagnostics-active")).toBeNull();

@@ -509,6 +509,9 @@ it("停止本场录制只针对确认的会话，保留监控设置", async () =
   );
   window.history.replaceState({}, "", "/live/" + session.id);
   render(<App />);
+  await screen.findByRole("button", { name: "更多操作" });
+  expect(screen.queryByRole("button", { name: "停止本场录制" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "更多操作" }));
   await user.click(await screen.findByRole("button", { name: "停止本场录制" }));
   expect(calls).toBe(0);
   await user.click(screen.getByRole("button", { name: "确认停录" }));
@@ -539,6 +542,7 @@ it.each([
   render(<App />);
   expect(await screen.findByText(`直播中 · ${label}`)).toBeVisible();
   expect(screen.queryByText("等待重连")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "更多操作" }));
   expect(screen.queryByRole("button", { name: "停止本场录制" })).toBeNull();
 });
 
@@ -932,6 +936,7 @@ it("录像与文稿都为空时按页签展示空状态，保留录制操作", a
   expect(screen.queryByRole("button", { name: "查看逐字稿" })).toBeNull();
   expect(screen.queryByRole("searchbox")).toBeNull();
   expect(screen.queryByRole("button", { name: /媒体回放/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "更多操作" }));
   expect(screen.getByRole("button", { name: "停止本场录制" })).toBeVisible();
 });
 
@@ -1368,6 +1373,7 @@ it.each([null, "录制租约仍有效"])(
     expect(await screen.findByText("已停止跟踪")).toBeVisible();
     expect(screen.getByText("停止跟踪")).toBeVisible();
     expect(screen.getByTitle("停止跟踪 2026/12/17 08:00:00")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "更多操作" }));
     const button = screen.getByRole("button", { name: "删除直播记录" });
     if (blocker) {
       expect(button).toHaveAttribute("aria-disabled", "true");
@@ -1375,7 +1381,9 @@ it.each([null, "录制租约仍有效"])(
       expect(screen.getByRole("tooltip")).toHaveTextContent(blocker);
     } else {
       await userEvent.click(button);
-      expect(await screen.findByRole("dialog")).toHaveTextContent("确认删除");
+      expect(await screen.findByRole("dialog", { name: "删除直播记录？" })).toHaveTextContent(
+        "确认删除",
+      );
     }
   },
 );
@@ -1450,6 +1458,7 @@ it("录像占用释放后自动复核直播详情并恢复删除", async () => {
   try {
     window.history.replaceState({}, "", "/live/" + session.id);
     render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "更多操作" }));
     const blocked = await screen.findByRole("button", { name: "删除直播记录" });
     expect(blocked).toHaveAttribute("aria-disabled", "true");
     blocker = null;
@@ -1989,6 +1998,7 @@ it("录制诊断在核验进行中显示加载，异常红点打开后消失", a
           ...quality,
           verified_gap_count: 2,
           verified_gap_ms: 3000,
+          video_without_gaps_ms: 60000,
           incomplete: false,
         },
       }),
@@ -2001,6 +2011,8 @@ it("录制诊断在核验进行中显示加载，异常红点打开后消失", a
   await user.click(trigger);
   expect(trigger.querySelector("[data-testid=diagnostics-error]")).toBeNull();
   expect(screen.getByRole("dialog", { name: "录制诊断" })).toHaveTextContent("已确认 2 处缺失");
+  expect(screen.getByText(/扣除片内缺口后/)).toBeVisible();
+  expect(screen.getByText(/缺失部分无法回看/)).toBeVisible();
 });
 
 it("按服务端全量筛选结果刷新直播总页数，筛选后不沿用上一页游标", async () => {

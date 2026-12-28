@@ -5,9 +5,9 @@ version: '2.64'
 cross_module_history: docs/history/progress/cross-module.yaml
 simplification_326:
   status: in_progress
-  scope: P0-01～06 已开发，1df8a81c、756bf471 本机 API、Web 独立上线。登录后只读核对 5 页，合成异常与真实读取分列。首批保留旧录制器。21:35 单独发布配套录制器，四个账号均成功轮询。P1-01～12 已于 22:32 完成本机 API、Web 和录制器独立发布，余下 22 项 P1 待推进，10 项 P2 随相关改动优化。
+  scope: P0-01～06 已开发，1df8a81c、756bf471 本机 API、Web 独立上线。登录后只读核对 5 页，合成异常与真实读取分列。首批保留旧录制器。21:35 单独发布配套录制器，四个账号均成功轮询。P1-01～12 已于 22:32 完成本机 API、Web 和录制器独立发布，第三批 P1-13～18 已进入 M1-11 复验，余下 16 项 P1 待推进，10 项 P2 随相关改动优化。
   remaining: 真实新增平台账号、换绑、双平台停用和新录制器下次开播后的媒体写入待验。保留真实写入、供应商与费用门槛。任务列表仍需关注耗时波动和 NFR-04。
-  evidence: [docs/development/ADR-326.md, docs/development/M1-08/list-performance.md, docs/development/ADR-326-P1.md]
+  evidence: [docs/development/ADR-326.md, docs/development/M1-08/list-performance.md, docs/development/ADR-326-P1.md, docs/development/ADR-326-P1-reading.md]
   baseline: a87dfb53
   requirement_documents: [docs/adr/ADR-326.md, docs/product/simplification.md, docs/design/experience.md, docs/development/delivery-plan.md]
 project_principles_20261228:
@@ -1643,6 +1643,7 @@ tasks:
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
     remaining: ADR-326 P0-05 登录后隔离模拟快照 503、403 及真实恢复通过。后续核对导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
+    reading_326_20261229: P1-13～18 简化本场操作、诊断与阅读范围，见 docs/development/ADR-326-P1-reading.md。
     cleanup_20261228: 文件与清理分列总占用、副本大小、可释放量和保留原因。见 docs/development/M1-05.md。
     simplification_p1_20261228: P1-01～02、10、12 总览和直播监控按已有证据分层显示。b509d62a 已部署，实测与待验见 docs/development/ADR-326-P1.md。
     reclaim_diagnostics_20261228: 临时 PG 核实中断期间不显示已释放字节，完成后诊断仅累计一次。见 docs/development/M1-05.md。

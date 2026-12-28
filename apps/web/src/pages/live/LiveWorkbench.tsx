@@ -1105,6 +1105,7 @@ export function LiveWorkbench({
                   </p>
                 ) : (
                   <LiveSummary
+                    progress={session.analysis_progress}
                     action={summaryAction}
                     panel={summaryPanel}
                     active={panelName === "总结"}
@@ -1162,10 +1163,15 @@ export function LiveWorkbench({
                   >
                     {sentences.length > 0 && (
                       <TranscriptCopy
+                        showLabel
+                        className="h-8 text-xs"
                         label={
                           incomplete
                             ? "已加载的校对稿"
-                            : hasMore || pagination?.failed
+                            : hasMore ||
+                                pagination?.failed ||
+                                failures?.transcript ||
+                                loading?.transcript
                               ? "已加载逐字稿"
                               : "整场逐字稿"
                         }
@@ -1173,6 +1179,15 @@ export function LiveWorkbench({
                       />
                     )}
                   </ReadingSearch>
+                )}
+                {keyword && !composing && !searchIncomplete && (
+                  <p role="status" className="mt-1 text-xs text-muted">
+                    {incomplete
+                      ? "校对稿搜索完成，仅含已加载内容"
+                      : ended
+                        ? "整场逐字稿搜索完成"
+                        : "已搜完当前逐字稿"}
+                  </p>
                 )}
                 {resume.notice && (
                   <p role="status" className="px-1 text-xs text-muted">
