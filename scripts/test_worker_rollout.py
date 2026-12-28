@@ -776,3 +776,66 @@ def test_never_follow_injected_switch_receipt(
     else:
         assert sim.actions == ["snapshot", "drain", "up"]
         assert sim.pending.exists()
+
+
+@pytest.mark.parametrize("name", roll.WORKERS)
+@pytest.mark.parametrize("when", ["before", "during"])
+def test_rollback_must_survive_backlog_verification(
+    sim: Simulation,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    when: str,
+) -> None:
+    sim.service = name
+    args = sim.preflight(capsys)
+    sim.verify_code = 2
+    assert roll.main(args) == 2
+    sim.verify_code = 0
+    entry = sim.old / "finintel/entrypoints/worker.py"
+    content = entry.read_bytes()
+    original = roll.backlog
+
+    def change_after_sample(path: Path, *, verify: bool) -> tuple[int, roll.Json]:
+        result = original(path, verify=verify)
+        entry.write_text("# 回退包发生变化")
+        return result
+
+    if when == "before":
+        entry.unlink()
+    else:
+        monkeypatch.setattr(roll, "backlog", change_after_sample)
+    verify_args = ["--service", name, "--verify"]
+    assert roll.main(verify_args) == 3
+    assert sim.pending.exists()
+    assert roll.main(args) == 3
+    monkeypatch.setattr(roll, "backlog", original)
+    entry.write_bytes(content)
+    assert roll.main(verify_args) == 0
+    assert not sim.pending.exists()
+    assert sim.actions.count("drain") == sim.actions.count("up") == 1
+
+
+@pytest.mark.parametrize("name", roll.WORKERS)
+def test_rollback_is_another_single_instance_handoff(
+    sim: Simulation, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    sim.service = name
+    initial = roll.source_digest(sim.old)
+    assert roll.main(sim.preflight(capsys)) == 0
+    capsys.readouterr()
+    # 第二轮从刚部署的实例出发，旧包成为候选，回退也要重新排空和验收。
+    sim.before = sim.ids.copy()
+    sim.changed = False
+    sim.old, sim.new = sim.new, sim.old
+    sim.old_config, sim.new_config = sim.new_config, sim.old_config
+    sim.old_worker, sim.new_worker = sim.worker, "worker-" + "3" * 32
+    sim.new_id = "8" * 64
+    sim.checked = 0
+    first = sim.actions
+    sim.commands.clear()
+    assert roll.main(sim.preflight(capsys)) == 0
+    assert sim.ids == {**sim.before, name: sim.new_id}
+    assert first == sim.actions == ["snapshot", "drain", "up", "verify"]
+    assert roll.source_digest(sim.new) == initial
+    assert len(list(sim.pending.parent.glob("passed-*"))) == 2

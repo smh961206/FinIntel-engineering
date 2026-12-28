@@ -695,6 +695,11 @@ def switched_evidence(pending: Path) -> Json:
         and all(evidence[key] == plan[key] for key in ("service", "peers", "baseline")),
         "切换记录未绑定本轮排空、旧进程和候选版本，保留现场待核对",
     )
+    # 积压追赶可能跨多次复验，首次切换成功不能证明回退包仍可用。
+    require(
+        source_digest(Path(plan["rollback_path"])) == plan["rollback_sha256"],
+        "回退源码已变化，保留现场待核对",
+    )
     return evidence
 
 
@@ -717,6 +722,8 @@ def verify_pending(service: str, pending: Path, lock_fd: int, *, aborted: bool =
     require(baseline_digest(baseline) == evidence["baseline"], "复验时积压基线变化")
     gate(service)
     check_worker(service, evidence)
+    if not aborted:
+        require(switched_evidence(pending) == evidence, "复核期间切换证据变化")
     require(pending_identity(pending) == identity, "复核期间发布证据变化")
     check_lock(lock_fd)
     state = "catching_up"
@@ -792,6 +799,7 @@ def execute(args: argparse.Namespace, plan: Plan, pending: Path, lock_fd: int) -
         service=service,
         worker=plan.worker,
         owner_hash=fingerprint(owner),
+        rollback_path=str(source(plan.old)),
         instance=fingerprint(asdict(plan.old)),
         peers=fingerprint({k: asdict(v) for k, v in plan.peers.items()}),
         **plan.summary(),
