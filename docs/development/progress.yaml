@@ -1168,7 +1168,7 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
-    closeout_audit_20261229: 下播逐场只读核对音视频登记差、补片、转写、校对、本轮可读总结与本地费用。已验五场历史样本，部署和自然实播待验见 docs/development/M1-02/closeout-audit-20261229.md。
+    closeout_audit_20261229: 下播逐场只读核对音视频登记差、补片、转写、校对、本轮可读总结与本地费用。已验五场历史样本，Scheduler 已独立上线，新增补片自然实播待验。见 docs/development/M1-02/closeout-audit-20261229.md。
     handoff_20261229: 两平台自 12 月 28 日 22:36:15 至 00:09 未查到可见新场次，等待自然样本。见 docs/development/M1-14.md。
     natural_832_20261228: 申明辉 B 站正常下播无同场误告警，首次封存 15 段，回放三点双轨抽检通过。下一场抖音及浏览器跨片待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     integrity_20261228: 录制完整性 P0 已完成离线回归和李大霄晚场原件验证，本机六服务已发布，同类自然实播与费用待验，见 docs/development/M1-03/integrity-20261228.md。
