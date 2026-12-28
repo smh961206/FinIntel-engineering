@@ -1,6 +1,8 @@
 """逐字稿只使用有音频影响的缺口。原始录制与视频回放仍保留全部缺口。"""
 
+from bisect import bisect_left, bisect_right
 from fractions import Fraction
+from itertools import accumulate
 from uuid import UUID
 
 from sqlalchemy import select
@@ -220,10 +222,6 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
     ]
     if not projectable:
         return gaps
-    covered = [g for g in projectable if g.reason == "MEDIA_GAP"]
-    small = [
-        g for g in covered if g.end_ms is not None and g.end_ms - g.start_ms <= MAX_AUDIO_JOIN_MS
-    ]
     parts = await db.scalars(
         select(MediaSegment)
         .join(RecordingRun, RecordingRun.id == MediaSegment.run_id)
@@ -247,33 +245,41 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
         if (right := video.get((run, seq + 1))) is not None
     }
     by_seq = {(p.run_id, p.sequence_no): p for p in audio}
-    continuous = [
-        (p, q)
-        for (run, seq), p in by_seq.items()
-        if (q := by_seq.get((run, seq + 1))) is not None and q.start_ms == p.end_ms
-    ]
-    ignored = {
-        g.id
-        for g in small
-        if (
-            g.start_ms in boundaries
-            and any(video_boundary(g, *boundaries[g.start_ms], piece) for piece in audio)
+    # 同场可能有多次录制或重叠片。按起点和截至每片的最远终点二分，
+    # 把同一次运行的下一片也纳入范围，避免遗漏跨接头或落在空洞内的缺口。
+    audio.sort(key=lambda p: p.start_ms)
+    starts = [p.start_ms for p in audio]
+    neighbors = [by_seq.get((p.run_id, p.sequence_no + 1)) for p in audio]
+    ends = list(
+        accumulate(
+            (
+                max(p.end_ms, q.end_ms) if q else p.end_ms
+                for p, q in zip(audio, neighbors, strict=True)
+            ),
+            max,
         )
-        or any(audio_join_boundary(g, joins, piece) for piece in audio)
-        or any(adjacent_pcm_join(g, left, right) for left, right in continuous)
-    } | {g.id for g in covered if any(pcm_covered_gap(g, piece) for piece in audio)}
-    adjacent = [
-        (p, q)
-        for (run, seq), p in by_seq.items()
-        if (q := by_seq.get((run, seq + 1))) and q.start_ms > p.end_ms
-    ]
+    )
+    ignored = set()
     projected = {}
     for gap in projectable:
+        assert gap.end_ms is not None
+        small = gap.end_ms - gap.start_ms <= MAX_AUDIO_JOIN_MS
+        boundary = boundaries.get(gap.start_ms)
+        matches = []
+        for i in range(bisect_right(ends, gap.start_ms), bisect_left(starts, gap.end_ms)):
+            a, b = audio[i], neighbors[i]
+            if gap.reason == "MEDIA_GAP" and (
+                pcm_covered_gap(gap, a)
+                or (small and boundary and video_boundary(gap, *boundary, a))
+                or (small and audio_join_boundary(gap, joins, a))
+                or (small and b and adjacent_pcm_join(gap, a, b))
+            ):
+                ignored.add(gap.id)
+                break
+            if b and (packet_hole(gap, a, b) or audio_hole_boundary(gap, a, b)):
+                matches.append((a, b))
         if gap.id in ignored:
             continue
-        matches = [
-            (a, b) for a, b in adjacent if packet_hole(gap, a, b) or audio_hole_boundary(gap, a, b)
-        ]
         if len(matches) == 1:
             a, b = matches[0]
             # 不修改 ORM 原行。录像、封存和回放仍使用原始记录。

@@ -15,7 +15,7 @@ case "${1:-}" in
   --idle-cost|--idle-history|--idle-runtime|--summary-requests|--glossary|\
   --prompt-workspace|--auxiliary-display|--system-budget|--next-live-text|\
   --container-restart|--auto-restart|--container-recreate|--capacity-check|\
-  --volume-check|--concurrent-check|--soak-check|--storage-check|--recording-reclaim|--ai-progress)
+  --volume-check|--concurrent-check|--soak-check|--storage-check|--recording-reclaim|--ai-progress|--progress-perf)
     [[ $# == 1 ]] || invalid_pipeline_args ;;
   *) invalid_pipeline_args ;;
 esac
@@ -29,7 +29,7 @@ if [[ "${1:-}" == --worker-stream ]]; then
   db_storage=(-v /var/lib/postgresql/data)
 fi
 if [[ "${1:-}" == --worker-resume || "${1:-}" == --worker-stream ||
-    "${1:-}" == --recording-reclaim || "${1:-}" == --ai-progress ]]; then
+    "${1:-}" == --recording-reclaim || "${1:-}" == --ai-progress || "${1:-}" == --progress-perf ]]; then
   # 本专项只用本机临时库。禁止继承真实服务、测试选择器、凭据文件或外部 PG 选项。
   unset "${!FININTEL_@}" "${!PG@}" "${!M004_@}" "${!PYTEST_@}" LOCAL_TRANSCRIPT_SAMPLE
   export PGPASSFILE=/dev/null PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
@@ -110,9 +110,15 @@ unset POSTGRES_PASSWORD FININTEL_MAINTENANCE_DSN
 export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/finintel"
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
+if [[ "${1:-}" == --progress-perf ]]; then
+  M004_PROGRESS_PERF=1 python -m pytest -s -q --tb=short -m integration \
+    tests/integration/test_progress_performance.py
+  exit 0
+fi
 if [[ "${1:-}" == --ai-progress ]]; then
   python -m pytest -q --tb=short -m integration \
     tests/integration/test_task_slice.py \
+    tests/integration/test_live_progress_reuse_pg.py \
     tests/integration/test_processing_snapshot.py \
     tests/integration/test_live_delivery_progress.py \
     tests/integration/test_coverage_db.py

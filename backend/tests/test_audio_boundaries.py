@@ -338,3 +338,56 @@ def test_short_discontinuity_requires_a_unique_nearby_audio_hole() -> None:
     assert not audio_hole_boundary(gap, left, middle)
     left.end_ms, middle.start_ms = 1450, 1800
     assert not audio_hole_boundary(gap, left, middle)
+
+
+def test_overlapping_runs_keep_earlier_long_pcm_and_skip_distant_pieces(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from finintel.timeline import audio_gaps as module
+
+    session = uuid4()
+    covered = RecordingGap(
+        id=uuid4(),
+        session_id=session,
+        start_ms=8100,
+        end_ms=8400,
+        reason="MEDIA_GAP",
+        precision="PTS",
+    )
+    missing = RecordingGap(
+        id=uuid4(),
+        session_id=session,
+        start_ms=15000,
+        end_ms=15100,
+        reason="MEDIA_GAP",
+        precision="PTS",
+    )
+    long = MediaSegment(
+        track="audio",
+        run_id=uuid4(),
+        sequence_no=0,
+        start_ms=0,
+        end_ms=10000,
+        source_pts={"sample_rate": 16000, "sample_count": 160000, "audio_packet_end": "10"},
+    )
+    short = [
+        MediaSegment(
+            track="audio", run_id=uuid4(), sequence_no=0, start_ms=i, end_ms=i + 1, source_pts={}
+        )
+        for i in range(1, 5000, 5)
+    ]
+    original = module.pcm_covered_gap
+    examined = []
+
+    def check(gap: RecordingGap, sound: MediaSegment) -> bool:
+        examined.append(sound)
+        return original(gap, sound)
+
+    monkeypatch.setattr(module, "pcm_covered_gap", check)
+    db = AsyncMock()
+    db.scalars.side_effect = [[missing, covered], [], [*short, long]]
+    assert asyncio.run(module.audio_gaps(db, session)) == [missing]
+    assert examined == [long]

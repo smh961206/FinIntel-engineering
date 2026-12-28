@@ -31,7 +31,12 @@ def test_unverified_citations_do_not_recover_failed_chapter() -> None:
     asyncio.run(_exercise(missing_lines=True))
 
 
-async def _exercise(*, missing_lines: bool = False) -> None:
+@pytest.mark.parametrize("fault", ["text", "anchor", "duplicate"])
+def test_citation_key_alone_cannot_prove_delivery(fault: str) -> None:
+    asyncio.run(_exercise(fault=fault))
+
+
+async def _exercise(*, missing_lines: bool = False, fault: str = "") -> None:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     try:
         _, content, session = await create_live(database)
@@ -111,6 +116,15 @@ async def _exercise(*, missing_lines: bool = False) -> None:
                     "lines": [] if missing_lines else view["citations"],
                 }
             )
+            if fault:
+                first = coverage.lines[0]
+                if fault == "duplicate":
+                    coverage = coverage.model_copy(update={"lines": (first, first)})
+                else:
+                    changed = first.model_copy(
+                        update={"text": "另一份稿"} if fault == "text" else {"anchor_id": uuid4()}
+                    )
+                    coverage = coverage.model_copy(update={"lines": (changed,)})
             version = DocumentVersion(
                 id=uuid4(),
                 document_id=doc.id,
@@ -141,7 +155,7 @@ async def _exercise(*, missing_lines: bool = False) -> None:
             await db.flush()
             page = await sessions(db, session_query().where(LiveSession.id == session))
             await _page_task_states(db, page)
-            if missing_lines:
+            if missing_lines or fault:
                 with pytest.raises(ValueError, match="总结引用与冻结逐字稿不匹配"):
                     published_summary(version.payload)
                 assert page[0].ai_state == "FAILED"

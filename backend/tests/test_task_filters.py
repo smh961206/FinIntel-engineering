@@ -227,7 +227,11 @@ def test_task_list_aggregates_before_cursor_and_uses_one_read_only_snapshot(
             assert "tasks.created_at >= '2026-01-01 00:00:00+00:00'" in sql
             assert "tasks.created_at < '2026-01-02 00:00:00+00:00'" in sql
         assert count.count("FILTER (WHERE") == (15 if include_summary else 0)
-        assert "LIMIT" not in count
+        # PG 方言把单行报告快照的 OFFSET 0 渲染为 LIMIT ALL OFFSET 0。
+        # 只允许这处无截断的投影，计数仍不得带分页。
+        unpaged = count.replace("AS coverage LIMIT ALL OFFSET 0) AS", "AS coverage) AS")
+        assert "LIMIT" not in unpaged
+        assert "OFFSET" not in unpaged
         assert "02:00:00" not in count
         assert "LIMIT 2" in page
         assert "02:00:00" in page

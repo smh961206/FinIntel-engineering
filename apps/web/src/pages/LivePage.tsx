@@ -256,11 +256,21 @@ function Documents({
     }
   }, [client, ended, id, publishedTask, loadedTask]);
   const reportVersion = summary.data?.version;
+  const seenReport = useRef<string | undefined>(undefined);
+  const matchesPublication =
+    !!publishedTask &&
+    session.session_state === "CLOSED" &&
+    !summaryReadIssue(session, summary.data, summary.isError);
   useEffect(() => {
-    if (!reportVersion) return;
+    if (!reportVersion || seenReport.current === reportVersion) return;
+    const first = !seenReport.current;
+    seenReport.current = reportVersion;
     void client.invalidateQueries({ queryKey: ["documents", id, "timeline"] });
+    // 首次读到的正式报告与详情发布任务一致时，无需立即重复拉取整场。
+    // 版本变化、发布错位及未关场仍需重新核对。
+    if (first && matchesPublication) return;
     void client.invalidateQueries({ queryKey: ["live", "detail", session.id] });
-  }, [client, id, session.id, reportVersion]);
+  }, [client, id, session.id, reportVersion, matchesPublication]);
   const rows = useMemo(
     () => transcript.data?.pages.flatMap((p) => p.items) ?? [],
     [transcript.data],

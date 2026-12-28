@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import String, and_, case, cast, func, or_, select
+from sqlalchemy import BindParameter, Select, String, and_, bindparam, case, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -190,7 +190,9 @@ def reconciliation_clause() -> ColumnElement[bool]:
     )
 
 
-def live_task_state(contents: Sequence[UUID] | None = None) -> ColumnElement[str]:
+def live_task_state(
+    contents: Sequence[UUID | BindParameter[UUID]] | None = None,
+) -> ColumnElement[str]:
     """只读聚合与任务中心共用交付、补救和对账核验。内部标记不写回 Task。"""
     state, recovered = (
         content_delivery(contents)
@@ -294,14 +296,9 @@ async def stage_health(db: AsyncSession, content: UUID) -> list[StageHealth]:
     return health
 
 
-async def stage_overview(
-    db: AsyncSession,
-    content: UUID,
-    *,
-    summary_states: dict[UUID, tuple[int, str]] | None = None,
-    detailed: bool = False,
-) -> tuple[list[StageHealth], list[tuple[str, str, UUID]]]:
-    """详情的阶段健康与任务分组复用同批已核实状态，避免两次扫描和状态漂移。"""
+def _stage_query() -> Select[*tuple[Any, ...]]:
+    # 仅复用语句结构。场次内容每次绑定，任务、费用和历史交付仍从当前事务逐次核验。
+    content: BindParameter[UUID] = bindparam("stage_content", type_=Task.content_id.type)
     attempts = (
         select(TaskAttempt.task_id, func.count().label("n"))
         .join(Task, Task.id == TaskAttempt.task_id)
@@ -309,7 +306,7 @@ async def stage_overview(
         .group_by(TaskAttempt.task_id)
         .subquery()
     )
-    q = (
+    return (
         select(
             task_stage_expr(),
             live_task_state([content]),
@@ -332,7 +329,20 @@ async def stage_overview(
         )
         .order_by(Task.updated_at.desc(), Task.id.desc())
     )
-    rows = list(await db.execute(q))
+
+
+_STAGE_QUERY = _stage_query()
+
+
+async def stage_overview(
+    db: AsyncSession,
+    content: UUID,
+    *,
+    summary_states: dict[UUID, tuple[int, str]] | None = None,
+    detailed: bool = False,
+) -> tuple[list[StageHealth], list[tuple[str, str, UUID]]]:
+    """详情的阶段健康与任务分组复用同批已核实状态，避免两次扫描和状态漂移。"""
+    rows = list(await db.execute(_STAGE_QUERY, {"stage_content": content}))
     if summary_states is not None:
         # 恢复过的失败也要保留，供进度按原创建顺序判断，不能使用已过滤的任务分组。
         summary_states.clear()

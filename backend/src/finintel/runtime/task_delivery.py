@@ -6,6 +6,7 @@ from typing import Any
 from uuid import UUID as PyUUID
 
 from sqlalchemy import (
+    BindParameter,
     ColumnElement,
     Integer,
     Numeric,
@@ -163,23 +164,23 @@ def _chapter_pages() -> CTE:
 _pages = _chapter_pages()
 
 
-def _matching_pages(task: Any) -> ColumnElement[bool]:
+def _matching_pages(task: Any, lines: Any) -> ColumnElement[bool]:
     # 互包含核对合集，逐页去重后的总数还须等于冻结行数，防止跨页重复。
     expected = func.jsonb_path_query_array(
-        DocumentVersion.payload,
-        cast(literal("$.coverage.lines[*].anchor_id"), JSONPATH),
+        lines,
+        cast(literal("$[*].anchor_id"), JSONPATH),
         type_=JSONB,
     )
     return (
         select(_pages.c.task_id)
         .where(
             _pages.c.task_id == task.id,
-            DocumentVersion.payload["coverage"]["lines"][0]["anchor_id"].astext.is_not(None),
+            lines[0]["anchor_id"].astext.is_not(None),
             _pages.c.total == func.jsonb_array_length(expected),
             _pages.c.refs.contains(expected),
             _pages.c.refs.contained_by(expected),
         )
-        .correlate(task, DocumentVersion)
+        .correlate_except(_pages)
         .exists()
     )
 
@@ -208,7 +209,7 @@ def _unique_lines(lines: Any) -> ColumnElement[bool]:
             & func.bool_and(line.has_all(fields))
         )
         .select_from(items)
-        .correlate(DocumentVersion)
+        .correlate_except(items)
         .scalar_subquery()
     )
 
@@ -312,15 +313,43 @@ def _readable(view: Any) -> ColumnElement[bool]:
     )
 
 
+def _safe_array(value: Any) -> Any:
+    return case((func.jsonb_typeof(value) == "array", value), else_=func.jsonb_build_array())
+
+
+def _covers_citations(lines: Any, citations: Any) -> ColumnElement[bool]:
+    """两侧已分别要求锚点唯一。按锚点匹配后再逐项包含核验，避免整数组两两比较。"""
+    frozen = func.jsonb_array_elements(_safe_array(lines)).table_valued(column("value", JSONB))
+    cited = func.jsonb_array_elements(_safe_array(citations)).table_valued(column("value", JSONB))
+    matched = (
+        select(func.count())
+        .select_from(frozen)
+        .join(cited, frozen.c.value["anchor_id"].astext == cited.c.value["anchor_id"].astext)
+        .where(frozen.c.value.contains(cited.c.value))
+        .correlate_except(frozen, cited)
+        .scalar_subquery()
+    )
+    return matched == func.jsonb_array_length(_safe_array(citations))
+
+
 def _summary(task: Any, *, chapters: bool) -> ColumnElement[bool]:
     spec = task.input_manifest["semantic_inputs"]
     version = DocumentVersion
     payload = version.payload
-    view = payload["view"]
-    coverage = payload["coverage"]
+    # 大场次的报告存储在 TOAST 中。按候选版本投影一次，避免 PostgreSQL
+    # 内联后为每个字段重复解压整份报告。只在本次查询中共享，仍逐项核验证据。
+    snapshot = (
+        select(payload["view"].label("view"), payload["coverage"].label("coverage"))
+        .correlate(version)
+        .offset(0)
+        .lateral()
+    )
+    view = snapshot.c.view
+    coverage = snapshot.c.coverage
     session = spec["session_id"].astext
     query = (
         select(version.id)
+        .join_from(version, snapshot, true())
         .join(Document, Document.id == version.document_id)
         .join(Report, Report.document_id == Document.id)
         .join(Content, Content.id == Document.content_id)
@@ -347,7 +376,7 @@ def _summary(task: Any, *, chapters: bool) -> ColumnElement[bool]:
             payload.contains(_json({"simulated": False})),
             view["content_id"].astext == cast(task.content_id, Text),
             view["session_id"].astext == session,
-            coverage["lines"].contains(view["citations"]),
+            _covers_citations(coverage["lines"], view["citations"]),
             _readable(view),
         )
         .correlate(task)
@@ -366,7 +395,7 @@ def _summary(task: Any, *, chapters: bool) -> ColumnElement[bool]:
             ),
             publisher.result_manifest["result_version_ids"]
             == func.jsonb_build_array(cast(version.id, Text)),
-            _matching_pages(task),
+            _matching_pages(task, coverage["lines"]),
         )
     else:
         ids = task.result_manifest["result_version_ids"]
@@ -595,10 +624,6 @@ def delivery_state(task: Any = Task) -> ColumnElement[str]:
 
 
 center_state = delivery_state
-
-
-def _safe_array(value: Any) -> Any:
-    return case((func.jsonb_typeof(value) == "array", value), else_=func.jsonb_build_array())
 
 
 def _expanded_topics(pairs: CTE) -> CTE:
@@ -905,7 +930,7 @@ def recovered_failure_clause(
 
 
 def content_delivery(
-    contents: Sequence[PyUUID],
+    contents: Sequence[PyUUID | BindParameter[PyUUID]],
 ) -> tuple[ColumnElement[str], ColumnElement[bool]]:
     """为已选场次创建一组共享证据。后继须同内容，不能限于同页任务。"""
     confirmed = _confirmed_tasks(_owner.content_id.in_(contents))
