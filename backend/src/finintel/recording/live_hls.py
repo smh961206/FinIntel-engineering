@@ -6,6 +6,7 @@ import json
 import os
 import re
 import stat
+import subprocess
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -230,7 +231,46 @@ def playable_window(root: Path, snap: Snapshot) -> LiveWindow | None:
     )
 
 
-def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
+def _audio_part(part: bytes) -> bytes:
+    # 仅从已校验的封存片复制音轨，保留跨分片时间戳，禁止 FFmpeg 访问外部资源。
+    result = subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-xerror",
+            "-copyts",
+            "-protocol_whitelist",
+            "pipe",
+            "-f",
+            "mpegts",
+            "-i",
+            "pipe:0",
+            "-map",
+            "0:a:0",
+            "-map_metadata",
+            "-1",
+            "-c:a",
+            "copy",
+            "-mpegts_copyts",
+            "1",
+            "-f",
+            "mpegts",
+            "pipe:1",
+        ],
+        input=part,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        timeout=8,
+        check=True,
+    )
+    if not result.stdout:
+        raise ValueError("分片没有可播放的音轨")
+    return result.stdout
+
+
+def render(root: Path, snap: Snapshot, sequence: int | None, audio_only: bool = False) -> bytes:
     with _folder(root / snap.window.run_id.hex) as directory:
         playlist = _playlist(directory, snap)
         rows, digests = playlist.rows, playlist.digests
@@ -243,7 +283,8 @@ def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
             part = _read(directory, name, size, digests[sequence])
             if len(part) != size:
                 raise ValueError("分片长度异常")
-            return part
+            return _audio_part(part) if audio_only else part
+    suffix = "?audio_only=true" if audio_only else ""
     first, stop = playlist.first, playlist.stop
     target_duration = _LIVE_PART_MS // 1000
     lines = []
@@ -253,7 +294,7 @@ def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
             lines.append("#EXT-X-DISCONTINUITY\n")
         until = rows[index + 1][1] if index + 1 < stop else right
         target_duration = max(target_duration, (until - left + 999) // 1000)
-        lines.append(f"#EXTINF:{(until - left) / 1000:.3f},\n{index}.ts\n")
+        lines.append(f"#EXTINF:{(until - left) / 1000:.3f},\n{index}.ts{suffix}\n")
     prior_breaks = playlist.prior_breaks
     return (
         f"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{target_duration}\n"
@@ -266,7 +307,9 @@ def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
 def mount_hls(router: APIRouter, database: Database, root: Path) -> None:
     slots = asyncio.Semaphore(4)
 
-    async def serve(session_id: UUID, run_id: UUID, sequence: int | None) -> Response:
+    async def serve(
+        session_id: UUID, run_id: UUID, sequence: int | None, audio_only: bool
+    ) -> Response:
         async with database.session() as db:
             snap = await snapshot(db, session_id)
         if not snap or snap.window.run_id != run_id:
@@ -275,8 +318,8 @@ def mount_hls(router: APIRouter, database: Database, root: Path) -> None:
             raise HTTPException(429, "直播播放繁忙")
         try:
             async with slots:
-                body = await asyncio.to_thread(render, root, snap, sequence)
-        except (OSError, ValueError, KeyError, TypeError, IndexError):
+                body = await asyncio.to_thread(render, root, snap, sequence, audio_only)
+        except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError):
             raise HTTPException(503, "直播分片尚不可用或校验失败") from None
         return Response(
             body,
@@ -289,13 +332,15 @@ def mount_hls(router: APIRouter, database: Database, root: Path) -> None:
         operation_id="readLivePlaylist",
         response_class=Response,
     )
-    async def playlist(session_id: UUID, run_id: UUID) -> Response:
-        return await serve(session_id, run_id, None)
+    async def playlist(session_id: UUID, run_id: UUID, audio_only: bool = False) -> Response:
+        return await serve(session_id, run_id, None, audio_only)
 
     @router.get(
         "/live-sessions/{session_id}/hls/{run_id}/{sequence}.ts",
         operation_id="readLivePart",
         response_class=Response,
     )
-    async def part(session_id: UUID, run_id: UUID, sequence: int) -> Response:
-        return await serve(session_id, run_id, sequence)
+    async def part(
+        session_id: UUID, run_id: UUID, sequence: int, audio_only: bool = False
+    ) -> Response:
+        return await serve(session_id, run_id, sequence, audio_only)

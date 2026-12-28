@@ -101,3 +101,5 @@
 - Web 在 apps/web 执行 `pnpm api:generate`、`pnpm api:check`、`pnpm build` 和改动文件 `pnpm exec eslint --max-warnings 0` 均退出 0。构建保留大文件提示。
 - `pnpm exec vitest run --maxWorkers=1 src/pages/{[pP]rompt*,[tT]ask*}.test.ts* src/stores/ src/test/webCurrent.test.ts src/test/experience.test.ts` 最终 20 个文件、323 项通过，退出 0。含[版本联查](../../../apps/web/src/pages/promptUsage.test.tsx)、旧接口、手选场次与版本独立清除、恢复预览、无效来源、评测历史与通知返回。首轮 319 项通过、4 项失败。定位到预览输入按版本隔离后，保存草稿换号误清空样本。复查保存、切换、丢弃与返回，只有同模板当前编辑保存成功时才将样本传给新草稿。其余 3 项为通知与评测页面等待超时或元素未出现，另一次单测也遇到 5 秒超时。维持原断言和时限，串行复测未复现，并发负载下仍有时序风险。
 - `python -B scripts/test_prompts_browser.py` 在保留自身沙箱的 Chrome 通过 1440、1280、820、390、320 五档屏宽，退出 0。合成接口核对从目录进入正式使用、键盘切换评测、两类空态、返回原版本、无横向溢出及原有草稿和评测操作。首轮及保存样本修复后的最终构建均通过。
+- 同步已提交主线 `bf2f3c0e` 后，仅在独立分支按段保留 ADR-320 上线记录与 ADR-321 任务范围。重新执行 `pnpm api:check`、`pnpm build`、上述后端 13 项、文档脚本 23 项与静态设计校验通过。Web 用 `pnpm exec vitest run --maxWorkers=1` 复测 promptUsage、taskListScope、PromptReviewTasks、PromptsPage 和 closedTabPath 五个测试文件，105 项通过，退出 0。此处只复测所列范围。
+- 同步后的 `pnpm docs:check` 为 7 项通过，1 项失败，退出 1。用 `git archive bf2f3c0e` 单独复现相同失败，直播收藏组件 BookmarkActions.tsx 的媒体固定色缺少例外登记。已确认该组件、体验测试和一致性规范与该基线一致。相关修订由直播分支处理，本批不纳入其在途文件。

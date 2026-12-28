@@ -212,3 +212,23 @@ it("首帧越过第二个片内缺口时拒绝确认第一处续播", () => {
   expect(screen.queryByText(/已略过/)).toBeNull();
   expect(screen.getByText(/后续录像未能播放/)).toBeVisible();
 });
+
+it("断流中的旧收藏只能移除，切换为纯音频后单片和预载请求都限定音轨", () => {
+  const key = "finintel.live.bookmarks." + session.id;
+  localStorage.setItem(key, "[4500]");
+  render(view());
+  fireEvent.click(action("重点收藏"));
+  expect(screen.getByText("录像暂不可用").closest("button")).toBeDisabled();
+  fireEvent.click(action("移除重点 00:00:04"));
+  expect(localStorage.getItem(key)).toBeNull();
+  fireEvent.keyDown(action("重点收藏"), { key: "Escape" });
+  fireEvent.click(action("纯音频"));
+  expect(video()).toHaveAttribute("src", expect.stringMatching(/before\?audio_only=true$/));
+  for (const node of document.querySelectorAll("video"))
+    expect(node.src).toMatch(/\?audio_only=true$/);
+  fireEvent.click(action("播放"));
+  fireEvent.playing(video());
+  fireEvent.ended(video());
+  expect(action("收藏当前重点")).toBeDisabled();
+  expect(video()).toHaveAttribute("src", expect.stringMatching(/after\?audio_only=true$/));
+});
