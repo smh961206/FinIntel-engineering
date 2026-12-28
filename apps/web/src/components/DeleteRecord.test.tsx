@@ -38,6 +38,7 @@ it("直播记录进行中禁用删除并说明原因", async () => {
   );
   window.history.replaceState({}, "", detailPath);
   render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "更多操作" }));
   await screen.findByText("本场未录制", {}, { timeout: 5000 });
   const trigger = screen.getByRole("button", { name: "删除直播记录" });
   expect(trigger).toHaveAttribute("aria-disabled", "true");
@@ -45,7 +46,7 @@ it("直播记录进行中禁用删除并说明原因", async () => {
   await user.hover(trigger);
   expect(screen.getByRole("tooltip")).toHaveTextContent("尚未结束");
   await user.click(trigger);
-  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "删除直播记录？" })).toBeNull();
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
@@ -75,6 +76,7 @@ it("直播记录 可取消删除，失败保留当前标签，确认成功后自
   });
   window.history.replaceState({}, "", detailPath + "?source=test");
   render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "更多操作" }));
 
   const trigger = await screen.findByRole("button", { name: "删除直播记录" }, { timeout: 5000 });
   expect(hasDetailTab()).toBe(true);
@@ -117,6 +119,7 @@ it("删除请求成功时若已切换页面，只关闭被删除对象的标签"
   );
   window.history.replaceState({}, "", path);
   render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "更多操作" }));
   await user.click(await screen.findByRole("button", { name: "删除直播记录" }));
   await user.click(screen.getByRole("button", { name: "确认删除" }));
   try {
@@ -157,6 +160,7 @@ it("下游任务结束后可重新检查，确认期间新增阻碍则停止删�
   );
   window.history.replaceState({}, "", detailPath);
   render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "更多操作" }));
   const button = () => screen.getByRole("button", { name: "删除直播记录" });
   await screen.findByRole("button", { name: "删除直播记录" });
   await user.click(button());
@@ -195,6 +199,7 @@ it("仅被未外发失败转写阻止时可明确放弃未转写内容并删除"
   );
   window.history.replaceState({}, "", detailPath);
   render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "更多操作" }));
   const trigger = await screen.findByRole("button", { name: "删除直播记录" }, { timeout: 5000 });
   expect(trigger).not.toHaveAttribute("aria-disabled");
   await user.click(trigger);

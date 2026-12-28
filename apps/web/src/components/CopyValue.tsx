@@ -50,7 +50,9 @@ export function CopyValue({
       type="button"
       className={cn(
         "inline-flex shrink-0 items-center gap-1 rounded p-1 text-secondary hover:bg-accent-soft hover:text-accent",
-        compact && "relative size-8 justify-center rounded-lg text-muted [&_svg]:size-4",
+        compact &&
+          !showLabel &&
+          "relative size-8 justify-center rounded-lg text-muted [&_svg]:size-4",
         className,
       )}
       onClick={() => void copy()}
@@ -63,7 +65,12 @@ export function CopyValue({
       ) : (
         <Icon className="size-3.5" aria-hidden />
       )}
-      {showLabel && <span>{"复制" + label}</span>}
+      {showLabel && (
+        <span>
+          {compact && result === "已复制" ? result : "复制"}
+          {label}
+        </span>
+      )}
       <span
         role="status"
         className={cn(
@@ -74,7 +81,7 @@ export function CopyValue({
               : "absolute right-full z-10 whitespace-nowrap rounded bg-surface px-2 py-1 text-secondary shadow-sm ring-1 ring-border"),
         )}
       >
-        {result}
+        {compact && showLabel && result === "已复制" ? result + label : result}
       </span>
     </button>
   );

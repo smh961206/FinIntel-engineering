@@ -213,8 +213,13 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
     expect(progress).to_be_visible()
     expect(page.get_by_role("button", name="重新处理", exact=True)).to_have_count(0)
     header = page.locator("header.detail-header")
-    for name in ("录制诊断", "AI 处理进度", "删除直播记录"):
+    for name in ("录制诊断", "AI 处理进度", "更多操作"):
         expect(header.get_by_role("button", name=name, exact=True)).to_be_visible()
+    more = header.get_by_role("button", name="更多操作")
+    more.click()
+    expect(page.get_by_role("button", name="删除直播记录")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(more).to_be_focused()
     # 页面恢复滚动位置时，分次读取可能跨帧。一次测量同一行的所有操作。
     metrics = progress.evaluate("""trigger => Array.from(
         trigger.parentElement.querySelectorAll("button"), el => {
