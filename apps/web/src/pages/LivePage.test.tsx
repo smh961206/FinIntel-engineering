@@ -2869,7 +2869,7 @@ async function openReprocess(extra: Partial<ApiSchemas["LiveSession"]> = {}) {
   await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
   const dialog = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
   await user.click(await dialog.findByRole("button", { name: "重新处理" }));
-  expect(screen.queryByRole("option", { name: "整场总结" })).toBeNull();
+  expect(screen.queryByRole("radio", { name: "整场总结" })).toBeNull();
   return user;
 }
 
@@ -2889,12 +2889,12 @@ it("从直播业务页按时间选择原分片，先看影响与费用，明确�
     }),
   );
   const user = await openReprocess();
-  await user.selectOptions(screen.getByLabelText("处理阶段"), "asr");
+  expect(screen.getByRole("radio", { name: "音频转写" })).toBeChecked();
   const preview = screen.getByRole("button", { name: "预览影响和费用" });
   expect(preview).toBeDisabled();
   expect(calls).toHaveLength(0);
-  expect(await screen.findAllByRole("option", { name: /#0/ })).toHaveLength(1);
-  await user.selectOptions(screen.getByLabelText("起始分片"), first.id);
+  expect(await screen.findAllByRole("radio", { name: /#0/ })).toHaveLength(1);
+  await user.click(screen.getByRole("radio", { name: /第一段已加载/ }));
   await user.click(preview);
   expect(await screen.findByText(previewReceipt.impact)).toBeVisible();
   expect(screen.getByText(previewReceipt.cost)).toBeVisible();
@@ -2913,6 +2913,97 @@ it("从直播业务页按时间选择原分片，先看影响与费用，明确�
     csrf: "test-csrf-token",
     key: previewReceipt.digest,
   });
+});
+
+it("按关键词查找后页校对稿，切换处理阶段和修改范围仍保留所选分片", async () => {
+  const user = await renderReprocess({});
+  const body = vi.fn();
+  server.use(
+    http.get(content + "/transcript", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      if (params.get("part_no") !== "1")
+        return HttpResponse.json({ items: [first], next_cursor: null });
+      return HttpResponse.json(
+        params.get("cursor")
+          ? {
+              items: [
+                {
+                  ...first,
+                  id: "later",
+                  sequence_no: 101,
+                  start_ms: 3600000,
+                  end_ms: 3630000,
+                  text: "这里有关键语句。",
+                },
+              ],
+              next_cursor: null,
+            }
+          : { items: [first], next_cursor: first.id },
+      );
+    }),
+    http.post(reprocessPath, async ({ request }) => {
+      body(await request.json());
+      return HttpResponse.json({ ...previewReceipt, scope: "分片 100～109" });
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  await user.click(await screen.findByRole("button", { name: "重新处理" }));
+  const input = await screen.findByRole("searchbox", { name: "搜索分片" });
+  await user.type(input, "关键");
+  await user.click(await screen.findByRole("radio", { name: /#101/ }));
+  await user.click(screen.getByRole("radio", { name: "智能校对" }));
+  expect(screen.getByRole("radio", { name: /#101/ })).toBeChecked();
+  await user.click(screen.getByRole("radio", { name: "分句分段" }));
+  await user.click(screen.getByRole("button", { name: "预览影响和费用" }));
+  expect(await screen.findByText("分片 100～109")).toBeVisible();
+  expect(screen.getByText(/所选分片 #101/)).toHaveTextContent("01:00:00");
+  expect(body).toHaveBeenCalledExactlyOnceWith({ stage: "reading", sequence: 101 });
+  await user.click(screen.getByRole("button", { name: "修改范围" }));
+  expect(screen.getByRole("searchbox", { name: "搜索分片" })).toHaveValue("关键");
+  expect(screen.getByRole("radio", { name: /#101/ })).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "清空搜索" }));
+  expect(screen.getByRole("button", { name: "预览影响和费用" })).toBeDisabled();
+});
+
+it("用原始时间直接查到跨小时片段，排除相邻边界、原稿和不可校对分片", async () => {
+  const user = await renderReprocess({});
+  const ranges = vi.fn();
+  server.use(
+    http.get(content + "/transcript", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      if (params.has("from_ms"))
+        ranges(params.get("from_ms"), params.get("to_ms"), params.get("part_no"));
+      return HttpResponse.json({
+        items: [
+          { ...first, end_ms: 3600000 },
+          {
+            ...first,
+            id: "no-proof",
+            text: "不可显示的原稿",
+            corrected_version_id: null,
+            sequence_no: 88,
+            start_ms: 3600000,
+            end_ms: 3630000,
+          },
+        ],
+        next_cursor: null,
+      });
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  await user.click(await screen.findByRole("button", { name: "重新处理" }));
+  await user.type(await screen.findByRole("searchbox", { name: "搜索分片" }), "01:00:00");
+  await waitFor(() => expect(ranges).toHaveBeenCalledWith("3600000", "3600001", "1"));
+  await user.click(await screen.findByRole("radio", { name: /#88/ }));
+  expect(screen.queryByRole("radio", { name: /#0/ })).toBeNull();
+  expect(screen.queryByText("不可显示的原稿")).toBeNull();
+  await user.click(screen.getByRole("radio", { name: "智能校对" }));
+  expect(screen.getByRole("radio", { name: /#88/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "预览影响和费用" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "清空搜索" }));
+  await user.type(screen.getByRole("searchbox", { name: "搜索分片" }), "#0");
+  await user.click(await screen.findByRole("radio", { name: /#0/ }));
+  expect(screen.getByRole("button", { name: "预览影响和费用" })).toBeEnabled();
 });
 
 it("待核验媒体不开放预览或确认", async () => {
@@ -2954,7 +3045,7 @@ it.each([409, 503, 200])(
       }),
     );
     const user = await openReprocess();
-    await user.selectOptions(screen.getByLabelText("处理阶段"), "timeline");
+    await user.click(screen.getByRole("radio", { name: "重建时间轴" }));
     await user.click(screen.getByRole("button", { name: "预览影响和费用" }));
     await user.click(await screen.findByRole("button", { name: "确认重建" }));
     if (status === 409) {

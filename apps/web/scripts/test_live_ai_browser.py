@@ -160,7 +160,7 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
     # 第二部分有同号分片，向导只能选择第一部分。重载以隔离上一项的逐字稿缓存。
     routes[f"/contents/{key(2)}/transcript"] = {
         "items": [
-            line(0),
+            *[line(i) for i in range(20)],
             {**line(1), "part_no": 2, "sequence_no": 0, "text": "第二部分同号分片。"},
         ],
         "next_cursor": None,
@@ -247,15 +247,34 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
                 && el.scrollWidth <= el.clientWidth + 1;
         })""")
 
-    stage = dialog.get_by_label("处理阶段")
-    expect(stage).to_have_value("timeline")
-    expect(stage.locator('option[value="summary"]')).to_have_count(0)
-    stage.select_option("asr")
-    segment = dialog.get_by_label("起始分片")
-    expect(segment.locator("option")).to_have_count(2)
+    stage = dialog.get_by_role("radiogroup", name="处理阶段")
+    expect(stage.get_by_role("radio")).to_have_count(4)
+    expect(stage.get_by_role("radio", name="整场总结")).to_have_count(0)
+    expect(stage.get_by_role("radio", name="音频转写")).to_be_checked()
+    options = dialog.get_by_role("radiogroup", name="选择分片")
+    expect(options.get_by_role("radio")).to_have_count(20)
+    expect(options).not_to_contain_text("第二部分同号分片")
+    search = dialog.get_by_role("searchbox", name="搜索分片")
     preview = dialog.get_by_role("button", name="预览影响和费用")
     expect(preview).to_be_disabled()
-    segment.select_option(key(100))
+    check_layout()
+    search.fill("离线分片 17")
+    expect(options.get_by_role("radio")).to_have_count(1)
+    expect(options.locator("mark")).to_have_text("离线分片 17")
+    search.press("Escape")
+    expect(search).to_have_value("")
+    search.fill("00:19")
+    expect(options.get_by_role("radio")).to_have_count(1)
+    expect(options).to_contain_text("#19")
+    search.press("Escape")
+    expect(options.get_by_role("radio")).to_have_count(20)
+    options.get_by_text("#0", exact=True).click()
+    segment = options.get_by_role("radio", name="#0", exact=False)
+    expect(segment).to_be_checked()
+    for label in ("校对", "分段", "转写"):
+        stage.get_by_text(label, exact=True).click()
+        expect(segment).to_be_checked()
+    check_layout()
     expect(preview).to_be_enabled()
     check_layout()
     assert not previews
@@ -267,7 +286,8 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
     dialog.get_by_role("button", name="确认并提交").click(trial=True)
     check_layout()
     dialog.get_by_role("button", name="修改范围").click()
-    expect(segment).to_have_value(key(100))
+    expect(segment).to_be_checked()
+    expect(segment).to_be_focused()
     dialog.get_by_role("button", name="取消").click()
     expect(parent).to_be_visible()
     expect(trigger).to_be_focused()

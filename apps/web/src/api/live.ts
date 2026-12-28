@@ -51,13 +51,17 @@ export async function getTranscript(
   cursor: string | null,
   signal: AbortSignal,
   view: "reading" | "text" = "text",
+  range?: Pick<
+    NonNullable<operations["getTranscriptSegments"]["parameters"]["query"]>,
+    "part_no" | "from_ms" | "to_ms"
+  >,
 ) {
   return required(
     (
       await api.GET("/contents/{content_id}/transcript", {
         params: {
           path: { content_id },
-          query: view === "reading" ? { ...page(cursor), include_raw: true } : page(cursor),
+          query: { ...page(cursor), ...range, ...(view === "reading" && { include_raw: true }) },
         },
         signal,
       })
