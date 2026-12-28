@@ -549,6 +549,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/live-sessions/{session_id}/bookmarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取本场重点与备注 */
+        get: operations["listLiveBookmarks"];
+        /** 按版本更新重点、备注或合并本机旧收藏 */
+        put: operations["updateLiveBookmarks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/live-sessions/{session_id}/playback": {
         parameters: {
             query?: never;
@@ -3165,6 +3183,21 @@ export interface components {
             run_id: string;
             start_ms: number;
             end_ms: number;
+        };
+        LiveBookmark: {
+            ms: number;
+            note: string;
+        };
+        LiveBookmarks: {
+            revision: number;
+            items: components["schemas"]["LiveBookmark"][];
+        };
+        /** @description merge 合并旧时间点且不恢复已删除项，其他操作只接收一个时间点。note 为空字符串可清除备注。 */
+        LiveBookmarkChange: {
+            /** @enum {string} */
+            action: "add" | "remove" | "note" | "merge";
+            times: number[];
+            note: string;
         };
         LivePlayback: {
             live?: components["schemas"]["LiveWindow"] | null;
@@ -6769,6 +6802,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LivePollPage"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    listLiveBookmarks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前版本和按场次绝对时间排序的重点 */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveBookmarks"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    updateLiveBookmarks: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+                /** @description "bookmarks-{revision}" */
+                "If-Match": string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveBookmarkChange"];
+            };
+        };
+        responses: {
+            /** @description 当前版本和按场次绝对时间排序的重点 */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveBookmarks"];
                 };
             };
             400: components["responses"]["HTTP400"];

@@ -37,6 +37,8 @@ import { usePlayerWorkspace } from "./workspacePlayback";
 import { confirmedGap, isDiscontinuity } from "./confirmedGap";
 import { GapMode, type GapTransition } from "./GapMode";
 import { BookmarkActions } from "./BookmarkActions";
+import { canLoop, type PlaybackLoop } from "./playbackLoop";
+import type { SyncedBookmarks } from "./useSyncedBookmarks";
 import { useBookmarks } from "./useBookmarks";
 import { MediaVideo } from "./MediaVideo";
 import { markIntentionalPictureInPictureExit } from "./pictureInPicture";
@@ -153,6 +155,7 @@ function mediaSessionOwner(frame: HTMLDivElement | null): HTMLVideoElement | nul
 export type PlayerMode = "normal" | "audio" | "theater";
 
 export function Playback({
+  syncedBookmarks,
   mode = "normal",
   changeModeView,
   bookmarkLabel,
@@ -173,6 +176,7 @@ export function Playback({
   liveConfirmed,
   retrying,
 }: {
+  syncedBookmarks?: SyncedBookmarks | undefined;
   mode?: PlayerMode;
   changeModeView?: (mode: PlayerMode) => void;
   bookmarkLabel?: (ms: number) => string | undefined;
@@ -196,7 +200,10 @@ export function Playback({
   const { live, session_id, resolve } = playback;
   const audio = mode === "audio";
   const theater = mode === "theater";
-  const bookmarks = useBookmarks(session_id);
+  const localBookmarks = useBookmarks(session_id);
+  const bookmarks = syncedBookmarks ?? localBookmarks;
+  const [loop, setLoop] = useState<PlaybackLoop | null>(null);
+  const [loopMessage, setLoopMessage] = useState("");
   const origin = playback.origin_ms;
   const shown = (ms: number, precise = false) => clock(Math.max(0, ms - origin), precise);
   const items: Span[] = live
@@ -517,6 +524,8 @@ export function Playback({
     return () => window.clearTimeout(timeout);
   }, [reloading]);
   function jump(ms: number, play = wantsPlay, advance: boolean | "gap" = false, retry = false) {
+    if (loop?.end != null && (ms < loop.start || ms >= loop.end)) setLoop(null);
+    setLoopMessage("");
     // 连续归档跨到下一片时保留最近一次提示，显式跳转或再次遇到缺口时撤下。
     if (advance !== true || !play) setTransition(null);
     if (source.failedEnd !== null) setSource((old) => ({ ...old, failedEnd: null }));
@@ -871,6 +880,70 @@ export function Playback({
       if (isCurrent()) setHint("暂时无法打开画中画，请先播放视频或检查浏览器权限。");
     }
   }
+  const loopEnd = loop?.end;
+  const invalidLoop =
+    loop &&
+    (!canLoadAt(loop.start) ||
+      !!indexFailure ||
+      !!error ||
+      (loopEnd != null && !canLoop(items, mediaGaps, resolve, loop.start, loopEnd)));
+  if (invalidLoop) {
+    setLoop(null);
+    setLoopMessage("所选片段已不可用，已退出循环");
+  }
+  function selectLoop(ms: number | null) {
+    setLoopMessage("");
+    if (ms === null) {
+      setLoop(null);
+      return;
+    }
+    if (!loop || loop.end !== null) {
+      setLoop({ start: ms, end: null });
+      return;
+    }
+    if (ms - loop.start < 500) {
+      setLoopMessage("B 点需比 A 点晚至少 0.5 秒");
+      return;
+    }
+    if (!canLoop(items, mediaGaps, resolve, loop.start, ms)) {
+      setLoopMessage("区间含断流或不可用录像，请重选 B 点");
+      return;
+    }
+    setLoop({ start: loop.start, end: ms });
+    jump(loop.start, true);
+  }
+  // timeupdate 在后台或高倍速时可能稀疏。只在循环播放时补查解码时钟。
+  const checkLoop = useEffectEvent(() => {
+    if (loop?.end == null || pendingSeek !== null || !playing || gap || error) return;
+    const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
+    if (!video || video.paused || video.seeking || !current) return;
+    const elapsed = Math.round(video.currentTime * 1000);
+    const ms = archiveActive
+      ? archiveSessionMs(archiveProgram ?? [], elapsed)
+      : current.start_ms + elapsed;
+    if (ms >= loop.end) rewind(video);
+  });
+  useEffect(() => {
+    if (loopEnd == null || !playing) return;
+    const timer = window.setInterval(checkLoop, 40);
+    return () => window.clearInterval(timer);
+  }, [loopEnd, playing]);
+  function rewind(video: HTMLVideoElement) {
+    if (!loop || !current) return;
+    const start = loop.start;
+    // 同源原地回绕，避免每次循环重发媒体请求。跨源才重建播放位置。
+    if (
+      !video.ended &&
+      !followSource &&
+      ((archiveProgram &&
+        archiveProgram.some((s) => s.start_ms <= start && start < (s.end_ms ?? 0))) ||
+        (!archiveProgram && start >= current.start_ms && start < (current.end_ms ?? 0)))
+    ) {
+      video.currentTime =
+        (archiveProgram ? archiveMediaMs(archiveProgram, start) : start - current.start_ms) / 1000;
+      setPosition(start);
+    } else jump(start, true);
+  }
   const notice = indexFailure && <div className="surface-panel px-4 py-3">{indexFailure}</div>;
   if (!last)
     return (
@@ -1167,6 +1240,16 @@ export function Playback({
                   const ms = renderArchive
                     ? archiveSessionMs(archiveProgram ?? [], mediaMs)
                     : span.start_ms + mediaMs;
+                  if (
+                    loopEnd != null &&
+                    ms >= loopEnd &&
+                    !event.currentTarget.seeking &&
+                    playing &&
+                    pendingSeek === null
+                  ) {
+                    rewind(event.currentTarget);
+                    return;
+                  }
                   // 一次解码更新可能越过整个 PTS 空洞。只处理第一处缺失，主动定位不进续播流程。
                   const crossed =
                     !stream &&
@@ -1203,6 +1286,10 @@ export function Playback({
                 onEnded={(event) => {
                   if (!active || gap || error) return;
                   if (checking) return stopAtGap(true);
+                  if (loopEnd != null && stop >= loopEnd) {
+                    rewind(event.currentTarget);
+                    return;
+                  }
                   // 片尾不保证收到最后一次 timeupdate，不能漏掉此前未处理的片内缺口。
                   const missed =
                     !stream && mediaGaps.find((g) => g.start_ms >= position && g.start_ms < stop);
@@ -1441,6 +1528,10 @@ export function Playback({
           <div className="ml-auto flex shrink-0 items-center gap-1 @max-[20rem]:gap-0.5">
             <BookmarkActions
               bookmarks={bookmarks}
+              sync={syncedBookmarks}
+              loop={loop}
+              loopMessage={loopMessage}
+              selectLoop={selectLoop}
               position={pendingSeek === null && !finished ? readingTime : null}
               current={currentTime}
               available={canReplay}
@@ -1529,6 +1620,7 @@ export function Playback({
         >
           <PlaybackRail
             bookmarks={bookmarks.marks.filter(canReplay)}
+            loop={loop}
             previewBase={
               audio ||
               compact ||

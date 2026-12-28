@@ -34,6 +34,9 @@ export const handlers = [
     HttpResponse.json(financialCredentialsFixture),
   ),
   http.get("*/api/v1/prompts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  http.get("*/api/v1/live-sessions/:session/bookmarks", () =>
+    HttpResponse.json({ revision: 0, items: [] }),
+  ),
   http.get("*/api/v1/live-sessions/:session/playback", ({ params }) =>
     HttpResponse.json({ session_id: params.session, items: [] }),
   ),

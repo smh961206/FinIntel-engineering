@@ -40,6 +40,7 @@ from finintel.config.models import Role
 from finintel.heartbeat import count_activity, publish_activity
 from finintel.live_read import build_live_router
 from finintel.notice_api import build_notice_router
+from finintel.recording.bookmarks import build_bookmark_router
 from finintel.recording.playback import build_playback_router
 from finintel.runtime.api import install_runtime_exception_handlers, mount_runtime_routes
 from finintel.runtime.bootstrap import (
@@ -241,6 +242,12 @@ def create_app(
             )
             application.include_router(
                 build_live_router(active.database, _require_session_dependency),
+                prefix="/api/v1",
+            )
+            application.include_router(
+                build_bookmark_router(
+                    active.database, _require_session_dependency, _require_csrf_dependency
+                ),
                 prefix="/api/v1",
             )
             application.include_router(

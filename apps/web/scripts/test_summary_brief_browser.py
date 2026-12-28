@@ -180,6 +180,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "/api/v1/live-monitors": {"items": []},
         "/api/v1/live-sessions": {"items": [], "next_cursor": None},
         "/api/v1/live-sessions/" + session_id: session,
+        "/api/v1/live-sessions/" + session_id + "/bookmarks": {"revision": 0, "items": []},
         "/api/v1/live-sessions/" + session_id + "/playback": {
             "session_id": session_id,
             "media_gaps": [

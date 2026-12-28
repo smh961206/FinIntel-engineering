@@ -76,6 +76,7 @@ import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
 import { ReadFailure } from "../components/ReadFailure";
 import { CopyValue, ManualCopy } from "../components/CopyValue";
+import { useSyncedBookmarks } from "./live/useSyncedBookmarks";
 import { LiveWorkbench } from "./live/LiveWorkbench";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { useTabState } from "../stores/tabState";
@@ -271,6 +272,10 @@ function Documents({
   const canPlay =
     !playbackDenied &&
     (verified || (playbackAllowed && playback.isFetchedAfterMount && playback.isSuccess));
+  const bookmarks = useSyncedBookmarks(
+    session.id,
+    canPlay && !!(playback.data?.live || playback.data?.items.length),
+  );
   if (canPlay !== verified) setVerified(canPlay);
   const transcriptFailed = transcript.isError || !!repeated;
   // 已经读到末页时，新增文字可能刚好滚入下一页。首次打开长场仍按需翻页。
@@ -285,6 +290,7 @@ function Documents({
   }, [cursor, id, transcript, transcriptFailed]);
   return (
     <LiveWorkbench
+      bookmarks={bookmarks}
       progressSeek={progressSeek}
       diagnosticPlayer={diagnosticPlayer}
       taskStart={taskStart}
