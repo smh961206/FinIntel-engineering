@@ -767,3 +767,51 @@ it("显式专题同名小节合并，每章最多两段，表述边界不重复�
   expect(view.notice).toBe("");
   expect(view.responses).toEqual([{ heading: "读者提问", text: "博主作出回应。" }]);
 });
+
+it("标题、摘要、结论与专题重复时只读和复制一遍，同来源的补充事实仍保留", async () => {
+  const user = userEvent.setup();
+  const lead = "讨论围绕一个提问展开，博主说明这是在提出一个问题，并非劝别人买入。";
+  const source = {
+    ...report,
+    title: "说明提问立场，不是劝买",
+    brief: { heading: "主题摘要", text: lead, anchor_ids: ["a"] },
+    sections: [
+      {
+        heading: "结论｜非劝买说明",
+        text: "博主说明所讲内容是在提出一个问题，并非劝别人买入。",
+        anchor_ids: ["a"],
+      },
+      {
+        heading: "专题｜问题性质",
+        text: "开场问候后，博主以一项提问为例，明确其性质是问题而非劝买。",
+        anchor_ids: ["a", "b"],
+      },
+      { heading: "要点｜补充", text: "另有两项独立观察。", anchor_ids: ["a"] },
+    ],
+  };
+  render(<LiveSummary summary={source} />);
+  expect(screen.getByText(lead)).toBeVisible();
+  expect(screen.queryByText(/非劝买说明|问题性质|说明提问立场/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  const text = await navigator.clipboard.readText();
+  expect(text).toContain("另有两项独立观察。");
+  expect(text.match(/劝/gu)).toHaveLength(1);
+  expect(source.sections).toHaveLength(3);
+});
+
+it("同一引用下不同否定、金额、条件和来自别处的重述都不误删", () => {
+  const lead = "不看好短期走势，若成交增加，仍需观察，价格为30元。";
+  const source = {
+    ...report,
+    brief: { heading: "主题摘要", text: lead, anchor_ids: ["a"] },
+    sections: [
+      { heading: "结论｜判断", text: "看好短期走势。", anchor_ids: ["a"] },
+      { heading: "结论｜条件", text: "如果成交增加，仍需观察。", anchor_ids: ["a"] },
+      { heading: "专题｜报价", text: "价格为30元。", anchor_ids: ["a"] },
+      { heading: "专题｜其他", text: "不看好短期走势。", anchor_ids: ["b"] },
+    ],
+  };
+  const view = summaryHighlights(source);
+  expect(view.points).toHaveLength(2);
+  expect(view.topics).toHaveLength(2);
+});

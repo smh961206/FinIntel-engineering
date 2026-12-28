@@ -27,6 +27,7 @@ export function ReadingSearch({
   moveResult,
   current,
   count,
+  partial = false,
   composing,
   setComposing,
   children,
@@ -39,84 +40,108 @@ export function ReadingSearch({
   moveResult: (delta: number) => void;
   current: number;
   count: number;
+  partial?: boolean;
   composing: boolean;
   setComposing: (value: boolean) => void;
   children: ReactNode;
 }) {
   const keyword = search.trim();
   return (
-    <div className="flex items-center justify-between gap-2">
-      <div className="flex min-w-0 flex-1 items-center rounded-lg border border-border bg-surface focus-within:border-accent/60">
-        <Search aria-hidden className="ml-2.5 size-4 shrink-0 text-muted" />
-        <Input
-          ref={searchInput}
-          type="search"
-          aria-label={`搜索整场${label}`}
-          placeholder="请输入关键词"
-          className="h-8 min-w-0 flex-1 rounded-none border-0 bg-transparent px-2 text-[13px] focus:ring-0 [&::-webkit-search-cancel-button]:hidden"
-          value={search}
-          onCompositionStart={() => setComposing(true)}
-          onCompositionEnd={() => setComposing(false)}
-          onBlur={() => setComposing(false)}
-          onChange={(event) => changeSearch(event.target.value)}
-          onKeyDown={(event) => {
-            if (composing || isComposingKey(event.nativeEvent)) return;
-            if (event.key === "Escape" && search) {
-              event.preventDefault();
-              event.stopPropagation();
-              clearSearch();
-            }
-            if (event.key === "Enter" && keyword) {
-              event.preventDefault();
-              moveResult(event.shiftKey ? -1 : 1);
-            }
-          }}
-        />
-        {keyword && (
-          <div className="flex shrink-0 items-center gap-0.5 pr-0.5">
-            <span role="status" className="whitespace-nowrap px-1 text-xs tabular-nums text-muted">
-              <span className="sr-only">匹配 </span>
-              {current} / {count}
-              <span className="sr-only"> 处</span>
-            </span>
-            <Button
-              size="iconCompact"
-              variant="ghost"
-              aria-label="上一处匹配"
-              title="上一处匹配（Shift + Enter）"
-              disabled={composing || count < 2}
-              onClick={() => moveResult(-1)}
-            >
-              <ChevronUp aria-hidden />
-            </Button>
-            <Button
-              size="iconCompact"
-              variant="ghost"
-              aria-label="下一处匹配"
-              title="下一处匹配（Enter）"
-              disabled={composing || count < 2}
-              onClick={() => moveResult(1)}
-            >
-              <ChevronDown aria-hidden />
-            </Button>
-          </div>
+    <>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center rounded-lg border border-border bg-surface focus-within:border-accent/60">
+          <Search aria-hidden className="ml-2.5 size-4 shrink-0 text-muted" />
+          <Input
+            ref={searchInput}
+            type="search"
+            aria-label={`搜索整场${label}`}
+            placeholder="请输入关键词"
+            className="h-8 min-w-0 flex-[1_1_7rem] rounded-none border-0 bg-transparent px-2 text-[13px] focus:ring-0 [&::-webkit-search-cancel-button]:hidden"
+            value={search}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
+            onBlur={() => setComposing(false)}
+            onChange={(event) => changeSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (composing || isComposingKey(event.nativeEvent)) return;
+              if (event.key === "Escape" && search) {
+                event.preventDefault();
+                event.stopPropagation();
+                clearSearch();
+              }
+              if (event.key === "Enter" && keyword) {
+                event.preventDefault();
+                moveResult(event.shiftKey ? -1 : 1);
+              }
+            }}
+          />
+          {keyword && !composing && count > 0 && (
+            <div className="ml-auto flex max-w-full items-center gap-0.5 pr-0.5">
+              <span
+                role="status"
+                className="whitespace-nowrap px-1 text-xs tabular-nums text-muted"
+              >
+                {partial ? (
+                  <>
+                    已找到 {count} 处<span className="sr-only">，当前第 {current} 处</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="sr-only">匹配 </span>
+                    {current} / {count}
+                    <span className="sr-only"> 处</span>
+                  </>
+                )}
+              </span>
+              {count > 1 && (
+                <>
+                  <Button
+                    size="iconCompact"
+                    variant="ghost"
+                    aria-label="上一处匹配"
+                    title="上一处匹配（Shift + Enter）"
+                    onClick={() => moveResult(-1)}
+                  >
+                    <ChevronUp aria-hidden />
+                  </Button>
+                  <Button
+                    size="iconCompact"
+                    variant="ghost"
+                    aria-label="下一处匹配"
+                    title="下一处匹配（Enter）"
+                    onClick={() => moveResult(1)}
+                  >
+                    <ChevronDown aria-hidden />
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+        {search ? (
+          <Button
+            variant="secondary"
+            size="compact"
+            aria-label={`清空${label}搜索`}
+            onClick={clearSearch}
+          >
+            取消
+          </Button>
+        ) : (
+          children
         )}
       </div>
-      {search ? (
-        <Button
-          variant="secondary"
-          size="compact"
-          aria-label={`清空${label}搜索`}
-          onClick={clearSearch}
-        >
-          取消
-        </Button>
-      ) : (
-        children
-      )}{" "}
-    </div>
+      {keyword && !composing && !partial && count === 0 && (
+        <p role="status" className="mt-1 text-xs text-muted">
+          没有找到匹配的内容
+        </p>
+      )}
+    </>
   );
 }
+
+export const readingHitStyle =
+  "rounded-sm box-decoration-clone bg-orange-100 text-orange-950 aria-[current=true]:bg-orange-600 aria-[current=true]:text-white dark:bg-orange-900/60 dark:text-orange-100 dark:aria-[current=true]:bg-orange-600";
 
 const Query = createContext("");
 export function ReadingText({ text }: { text: string }) {
@@ -127,11 +152,7 @@ export function ReadingText({ text }: { text: string }) {
   for (const match of text.matchAll(keywordPattern(query))) {
     parts.push(
       text.slice(from, match.index),
-      <mark
-        key={match.index}
-        data-reading-hit
-        className="rounded-sm bg-amber-200 text-zinc-900 data-[current]:bg-orange-400"
-      >
+      <mark key={match.index} data-reading-hit className={readingHitStyle}>
         {match[0]}
       </mark>,
     );
@@ -203,6 +224,7 @@ export function SearchableReading({
     if (!hit) selected.current = null;
     if (hit && !composing) {
       hit.setAttribute("data-current", "true");
+      hit.setAttribute("aria-current", "true");
       if (hit !== selected.current) {
         selected.current = hit;
         scrollReading(
@@ -217,6 +239,7 @@ export function SearchableReading({
     return () => {
       box.removeAttribute("data-searching");
       hit?.removeAttribute("data-current");
+      hit?.removeAttribute("aria-current");
     };
   }, [panel, query, index, active, revision, enabled, composing]);
   if (!enabled) return children;
@@ -248,11 +271,6 @@ export function SearchableReading({
         >
           {copy}
         </ReadingSearch>
-        {query.trim() && !composing && !count && (
-          <p role="status" className="mt-1 text-xs text-muted">
-            没有找到匹配的内容
-          </p>
-        )}
       </div>
       {children}
     </Query.Provider>

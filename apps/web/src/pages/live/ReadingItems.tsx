@@ -1,5 +1,4 @@
-import { ReadingText } from "./ReadingNavigation";
-import { AudioLines } from "lucide-react";
+import { readingHitStyle, ReadingText } from "./ReadingNavigation";
 import { memo, useState } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
@@ -67,8 +66,7 @@ function ReadingTime({
       onClick={() => onSeek(start)}
       className={cn(
         style,
-        "rounded underline-offset-4 hover:text-accent hover:underline focus-visible:underline",
-        topic ? "text-blue-900 underline dark:text-blue-300" : "text-muted",
+        "rounded text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-current focus-visible:decoration-current",
       )}
     >
       {time}
@@ -91,12 +89,7 @@ function transcriptHighlight(text: string, keyword: string, activeHit: number | 
         key={match.index}
         data-active-search-hit={index === activeHit ? "true" : undefined}
         aria-current={index === activeHit ? "true" : undefined}
-        className={cn(
-          "rounded-sm box-decoration-clone",
-          index === activeHit
-            ? "bg-orange-500 text-white dark:bg-orange-500"
-            : "bg-orange-100 text-orange-950 dark:bg-orange-900/60 dark:text-orange-100",
-        )}
+        className={readingHitStyle}
       >
         {match[0]}
       </mark>,
@@ -138,18 +131,11 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
       data-transcript-paragraph={first.id}
       data-selected={active ? "true" : undefined}
       className={cn(
-        "group my-1 rounded-lg border border-transparent px-2.5 py-2.5",
+        "group rounded-lg border border-transparent px-2 py-2",
         active && "border-sky-100/80 bg-sky-50/50 dark:border-accent/20 dark:bg-accent/5",
       )}
     >
-      <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-6 text-muted select-none">
-        <span
-          aria-hidden
-          className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-accent-foreground"
-        >
-          <AudioLines className="size-3.5" />
-        </span>
-        说话人
+      <div className="flex items-center gap-2 select-none">
         <ReadingTime
           item={first}
           origin={origin}

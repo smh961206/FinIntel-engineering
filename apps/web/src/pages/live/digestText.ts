@@ -198,7 +198,17 @@ export function digestText(text: string) {
 export function readingTopic<T extends { heading: string; summary: string }>(topic: T) {
   if (isExcerpt(topic.heading, topic.summary)) return topic;
   const heading = digestText(topic.heading) || "话题回顾";
-  const summary = digestText(topic.summary);
+  // 短过渡本身也能区分相邻的同名主题。正文精简为空时保留来源明确的过渡说明。
+  const firstClause =
+    topic.summary
+      .split(/[，；。]/u, 1)[0]
+      ?.trim()
+      .replace(frame, "") ?? "";
+  const summary =
+    digestText(topic.summary) ||
+    (transition.test(firstClause) && firstClause.endsWith("过渡语")
+      ? firstClause.replace("主播", "博主") + "。"
+      : "");
   // 长标题在列表中可能被缩短，保留正文里的完整信息。
   const repeated = railTopicLabel(heading) === heading && summary.replace(/。$/u, "") === heading;
   return {
@@ -387,7 +397,7 @@ export function summaryHighlights(source: ApiSchemas["LiveTranscriptSummary"]) {
     !duplicated && reading.title.length <= 60 && !rawHeading.test(reading.title)
       ? reading.title
       : "整场总结";
-  return organizeSummary(title, reading.brief.text, reading.sections, notice);
+  return organizeSummary(title, reading.brief, reading.sections, notice);
 }
 
 // 页签、正文、来源任务和进度共用同一份短稿。按响应对象缓存，避免播放每一帧都重新整理长报告。

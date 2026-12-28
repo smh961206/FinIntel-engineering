@@ -218,3 +218,19 @@ it.each([
   "无具体数据口径或可核验引文，因此不能判断。",
   "未涉及证券或财经数据，不能用于判断收益。",
 ])("保留业务语境、第三方称谓和判断依据 %s", (text) => expect(digestText(text)).toBe(text));
+
+it("只有过渡语的延续主题保留过渡说明，不能替换或合并相邻的同名主题", () => {
+  const rows = [
+    "博主在读稿后强调消息很重要。",
+    "本窗仅新增博主一句口头过渡语，未展开实质内容。",
+  ].map((summary, i) => ({
+    heading: "直播读稿延续",
+    summary,
+    start_ms: i * 1000,
+    anchor_ids: [String(i)],
+  }));
+  expect(rows.map(readingTopic)).toEqual([
+    { ...rows[0], heading: "继续读稿" },
+    { ...rows[1], heading: "继续读稿", summary: "仅新增博主一句口头过渡语。" },
+  ]);
+});

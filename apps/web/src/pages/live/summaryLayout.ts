@@ -20,12 +20,66 @@ function label(heading: string, text: string, title: string) {
   return heading && !text.startsWith(heading) && heading !== title ? heading + "：" + text : text;
 }
 
+// 只在概览比较时消去引介语，保留实际展示的原句。不同来源、条件、数字和引语不合并。
+function overviewPhrases(text: string) {
+  return text
+    .replace(/^开场问候后，/u, "")
+    .replace(/^话题集中在([^，。；：]{1,12})上：/u, "$1，")
+    .replace(/^(?:说明|阐明)(.+?)立场，/u, "$1，")
+    .replace(/(?:博主|主播)(?:说明|表示|指出|强调)(?:所讲内容|这)?(?:是)?/gu, "")
+    .replace(/(?:博主|主播)以一项([^，。]+)为例，(?:明确|说明)其性质是/u, "$1，")
+    .replace(/而非/gu, "，非")
+    .replace(/(?:并非|不是)/gu, "非")
+    .replace(/劝(?:别人|他人)?(买|卖)(?:入|出)?/gu, "劝$1")
+    .replace(/时(?=，)/gu, "")
+    .split(/[，。；：、？！\n]/u)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function coveredByLead(text: string, lead: string[], heading = "") {
+  if (
+    /[0-9０-９%％“”「」]|如果|除非|前提|只有|否则|未必|风险|建议|可能|但|尚未/u.test(text + heading)
+  )
+    return false;
+  const parts = overviewPhrases(text);
+  // 不能把“看好”当成“不看好”的重复。分句依次匹配，不能跨越相反判断。
+  let start = 0;
+  for (const part of parts) {
+    const index = lead.findIndex(
+      (phrase, i) =>
+        i >= start &&
+        phrase.includes(part) &&
+        !/(?:不|非|未|没|否认|反对|无)/u.test(phrase.slice(0, phrase.indexOf(part))),
+    );
+    if (index < 0) return false;
+    start = index + 1;
+  }
+  return parts.join("").length >= 5;
+}
+
 // 概览和分节共用一份去重记录。只收完整段落，避免截掉条件、否定或数字单位。
-export function organizeSummary(title: string, brief: string, sections: Block[], notice = "") {
-  const rows = sections.map(describe).filter((row) => row.text);
+export function organizeSummary(title: string, brief: Block, sections: Block[], notice = "") {
+  const leadText = brief.text.trim().length <= 360 ? brief.text.trim() : "";
+  const phrases = /(?:如果|假如|一旦|除非|只有|前提|有条件|若|否则|未必|并不|风险|可能|尚未)/u.test(
+    leadText,
+  )
+    ? []
+    : overviewPhrases(leadText);
+  const anchors = new Set(brief.anchor_ids);
+  const rows = sections
+    .filter((row) => {
+      const kind = summarySection(row.heading)?.kind;
+      if (!leadText || (kind !== "结论" && kind !== "专题")) return true;
+      return (
+        !row.anchor_ids.some((id) => anchors.has(id)) ||
+        !coveredByLead(row.text, phrases, row.heading)
+      );
+    })
+    .map(describe)
+    .filter((row) => row.text);
   const ofKind = (kind: string) => rows.filter((row) => row.kind === kind);
   const details = ofKind("详述").filter((row) => row.text.length <= 220);
-  const leadText = brief.trim().length <= 360 ? brief.trim() : "";
   const conclusions = ofKind("结论");
   const fallback = !leadText && !conclusions.length;
   // 有足够的已发布专题时，用首个短段恢复摘要。核心结论采用原有小标题，
@@ -104,7 +158,7 @@ export function organizeSummary(title: string, brief: string, sections: Block[],
     }
   }
   return {
-    title,
+    title: anchors.size === 1 && coveredByLead(title, phrases) ? "整场总结" : title,
     lead,
     points,
     topics,
