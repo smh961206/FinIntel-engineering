@@ -193,7 +193,17 @@ def test_382_anchors_one_repair_rechecks_the_whole_page(over_limit: bool, repair
         assert isinstance(result, IncompleteChapter)
         assert result.candidate == final
         assert "candidate" not in result.model_dump()
-        assert "分章缺少 6 条原文引用：s2, s3, s4, s5, s6, s7。" in (result.reason or "")
+        # 具体缺项只在进程内校验和修复时使用，对外仅保留稳定原因码。
+        assert result.reason == "SUMMARY_CITATIONS_MISSING"
+        with pytest.raises(
+            SemanticValidationError, match="分章缺少 6 条原文引用：s2, s3, s4, s5, s6, s7。"
+        ):
+            agent.validator.semantic(
+                "PT-010",
+                result.candidate,
+                SemanticContext(request.envelope, None, NO_TOOLS),
+                schema_path="report",
+            )
 
 
 def test_local_chapter_keeps_source_note_even_with_all_1448_sources(
