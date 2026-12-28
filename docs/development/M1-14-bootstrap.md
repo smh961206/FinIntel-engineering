@@ -8,7 +8,7 @@
 - [常规发布](../../scripts/worker_rollout.py)的 `prepare` 先要求原进程能响应控制请求。仅支持同镜像、独立只读绑定的 `/app/src` 切换。`source_digest` 要求原源码和候选均含 `worker.py` 及 `worker_control.py`。无控制入口的旧包无法用作该脚本的回退候选。即使旧进程已退出，也不能由此脚本直接完成首次安装。回退需另备兼容且可排空的版本，按相同门禁重新预检。`--verify-aborted` 仅复核有本轮排空超时记录、原进程已恢复且未切换的情况。
 - [首次接入检查](../../scripts/worker_bootstrap_check.py)只读已有私有证据，诊断始终返回 `blocked`、退出 3。前后清单及控制回执分别按路径和已打开文件身份检查重复使用。不同文件也不能证明独立采集。现有证据无法核验回退包、持锁采集、完整退出、防重启、请求期限、逐项交接和录制保护，详见输出 `missing_sources`。缺失记录不能由 `plan.json`、复制文件或手工标记补足。
 
-下一步可在隔离环境按下文第 4 步验证旧版本的单次停止与重启控制，核对最后一次取单、维护扫描和未决费用，并验证兼容回退包。实机维持原实例，等待独立获批且具备完整交接证据的窗口。
+[B7](#b7-单次信号与长任务)已隔离核对旧版批消费者参数下的一次停止。下一步按第 4 步在隔离环境验证旧镜像的信号转发与重启控制，核对最后一次取单、维护扫描和未决费用，并验证兼容回退包。实机维持原实例，等待独立获批且具备完整交接证据的窗口。
 
 ## 先判定当前实例
 
@@ -100,7 +100,28 @@ backend/.venv/bin/python -B -m mypy --cache-dir=/dev/null --config-file backend/
 | B5 | 模拟首个停止信号，原处理器在停止回调之前恢复 |
 | B6 | 模拟旧注册消失，未完成的 `doing` 失去 owner，替代消费者无法直接捡起 |
 
-**首次切换的集成与真机待验。** 其他隔离测试的范围与版本见 [M1-14](M1-14.md)。以下需另行授权并沿用各自保护条件。先由集成方在隔离 PG 和 Fake 环境核对，再在获批目标逐服务取证。
+### B7 单次信号与长任务
+
+2026-12-28，M1-14，AT-012、NFR-06 部分证据。基线 `6305d93a`。此前 B5 仅模拟信号处理器恢复。本次在 macOS、Python 3.12.12 上用[独立子进程](../../scripts/test_worker_bootstrap_signal.py)复用 `517d6130` 批处理的关键参数和锁定的 Procrastinate 3.12.0。父进程仅向自己启动且已进入 Fake 回调的子进程发送一次真实 SIGTERM。无外部重启控制器，无 Compose 强杀倒计时。
+
+- 长时样本 1/1。测试内部观察到停止事件后再入队一单。等待 31.00 秒时原任务仍为 `doing`，注册心跳已前移，全程更新 3 次。解除回调等待后原任务成功，新单保持 `todo`，仅取单 1 次、执行回调 1 次、注销 1 次。子进程自然退出，退出码 0。**等待 30 秒仍不足以确认该样本已排空。**
+- 仅使用内存队列。未运行完整旧入口、维护扫描、镜像或数据库。进程内观察点无法作为现场回执，队列心跳不能证明业务续租，新单状态仅核至进程退出前。未验持久化接续、防重启、回退兼容或真实账单。未发布、未迁移、未接触录制服务，无运行时回退操作。开发 Token 不可见，供应商调用 0。
+
+以下长时用例及两项模拟拒绝切换回归共 3 项通过，0 跳过，用时 31.32 秒。静态检查均通过，命令均退出 0。省略 `M114_LONG_WAIT=1` 时仅做短时验证。
+
+```sh
+T=scripts/test_worker_bootstrap_signal.py
+backend/.venv/bin/python -B -m ruff check --no-cache --config backend/pyproject.toml "$T"
+backend/.venv/bin/python -B -m ruff format --check --no-cache --config backend/pyproject.toml "$T"
+backend/.venv/bin/python -B -m mypy --cache-dir=/dev/null --config-file backend/pyproject.toml "$T"
+M114_LONG_WAIT=1 backend/.venv/bin/python -B -m pytest -qs -p no:cacheprovider "$T" \
+  scripts/test_worker_bootstrap_check.py::test_legacy_revival_after_empty_observation_cannot_authorize_handoff \
+  scripts/test_worker_bootstrap_check.py::test_even_consistent_records_cannot_authorize_bootstrap
+```
+
+### 集成与真机待验
+
+其他隔离测试的范围与版本见 [M1-14](M1-14.md)。以下需另行授权并沿用各自保护条件。先由集成方在隔离 PG 和 Fake 环境核对，再在获批目标逐服务取证。
 
 - 无法归属的同名批实例、额外旧消费者、滚动中重启、控制端失锁或崩溃、过期确认、共享挂载漂移均能阻止误切。实际镜像、init、信号转发、重启行为和超过 30 秒仍有在途时的自然退出须单独实测。
 - 隔离环境覆盖取单前后、业务提交前后、外呼前后、结算后发布前的中断，验证代次、fence、无主 job、未知费用、回执复用和人工修订。持续注入合成新任务并保留积压，逐项核对两组都有进展，无遗漏、无重复发布、无重复请求。真实计费需独立证据。
