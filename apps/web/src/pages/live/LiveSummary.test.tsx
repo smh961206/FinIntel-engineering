@@ -895,3 +895,29 @@ it("已有独立概览只补缺栏，数字占位、摘录、重复导语与超�
   expect(withTopic.topics).toEqual([{ heading: "既有", text: "已发布的专题。" }]);
   expect(JSON.stringify([withTopic, withPoint])).not.toMatch(/88%|看似结论|不应恢复/);
 });
+
+it.each(["PROCESSING", "WAITING", "FAILED"] as const)(
+  "新任务 %s 时保留旧稿，按实际任务区分版本",
+  (state) => {
+    const progress: ApiSchemas["LiveAnalysisProgress"] = {
+      audio_bps: 10000,
+      transcript_bps: 10000,
+      correction_bps: 10000,
+      timeline_bps: 10000,
+      summary_state: state,
+      summary_message: "处理中",
+      task_id: "new",
+    };
+    const page = (task_id: string | null, simulated = false) => (
+      <LiveSummary summary={{ ...report, task_id, simulated }} progress={progress} />
+    );
+    const view = render(page("old"));
+    expect(screen.getByText("仍在阅读旧稿 · aaaaaaaa")).toBeVisible();
+    for (const id of ["new", null]) {
+      view.rerender(page(id));
+      expect(screen.getByText("当前稿 · aaaaaaaa")).toBeVisible();
+    }
+    view.rerender(page("old", true));
+    expect(screen.queryByText(/当前稿|仍在阅读旧稿/)).toBeNull();
+  },
+);

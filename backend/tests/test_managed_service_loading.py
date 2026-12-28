@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 
 from finintel.ai import service_runtime as runtime
+from finintel.ai.deepseek_pricing import calculate_chat_cost
 from finintel.ai.models import ProviderCapability
 from finintel.ai.providers import ProviderRegistry
 from finintel.ai.service_runtime import (
@@ -232,3 +233,59 @@ def test_worker_registers_selected_versions_with_one_shared_revision(
     assert providers.registration_for_role("live_reading_layout.pro") is registrations[PRO]
     writes.assert_any_await(db, SHARED + "loaded", {"revision": 8})
     assert settings[SHARED + "published"]["revision"] == 9
+
+
+@pytest.mark.parametrize("busy", [ASR, FLASH, PRO])
+def test_shared_rotation_preserves_each_chat_tariff_until_drain(
+    monkeypatch: pytest.MonkeyPatch,
+    settings: dict[str, dict[str, object]],
+    busy: RuntimeServiceKey,
+) -> None:
+    for key in (FLASH, PRO):
+        for rev in (LOADED[key], LOADED[key] + 1):
+            settings[runtime._key(key, f"tariff.{rev}")] = {
+                "effective_from": "2026-01-01T00:00:00+08:00",
+                "peak_windows": [{"start": "09:00", "end": "12:00"}],
+                "peak": {
+                    "cache_hit_input_per_million": "0.1",
+                    "cache_miss_input_per_million": str(rev),
+                    "output_per_million": str(2 * rev),
+                },
+                "off_peak": {
+                    "cache_hit_input_per_million": "0.05",
+                    "cache_miss_input_per_million": "1",
+                    "output_per_million": "2",
+                },
+            }
+    before = deepcopy(settings)
+    pending = {busy}
+
+    async def has_pending(_db: object, key: RuntimeServiceKey) -> bool:
+        return key in pending
+
+    monkeypatch.setattr(runtime, "pending_tasks", has_pending)
+    for drained in (False, True):
+        if drained:
+            pending.clear()
+        _, selected, credential = asyncio.run(
+            runtime.prepare_runtime(MagicMock(), MagicMock(), MagicMock(pro_authorized=True))
+        )
+        assert credential.revision == (9 if drained else 8)
+        assert selected[ASR].values.tariff is None
+        for key in (FLASH, PRO):
+            expected = LOADED[key] + int(key not in pending)
+            assert selected[key].revision == expected
+            tariff = selected[key].values.tariff
+            assert tariff is not None
+            cost = calculate_chat_cost(
+                tariff,
+                input_tokens=1000,
+                output_tokens=500,
+                cache_hit_input_tokens=0,
+                cache_miss_input_tokens=1000,
+                sent_at=NOW.replace(hour=1),
+                received_at=NOW.replace(hour=1, second=1),
+            )
+            assert cost.band == "peak"
+            assert cost.amount == Decimal(expected) / 500
+    assert settings == before

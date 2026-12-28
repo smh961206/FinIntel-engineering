@@ -15,6 +15,7 @@ from finintel.app_runtime import (
 from finintel.config.models import Role
 from finintel.heartbeat import write_heartbeat
 from finintel.notice_inspection import patrol
+from finintel.recording.closeout_patrol import patrol as audit_closed_sessions
 from finintel.recording.envelope_store import watch_envelopes
 from finintel.runtime.bootstrap import (
     require_recovery_marker,
@@ -67,6 +68,7 @@ async def run_scheduler_service() -> None:
         name="recording-envelopes",
     )
     patrol_task = asyncio.create_task(patrol(context.database), name="business-inspection")
+    audit_task = asyncio.create_task(audit_closed_sessions(context.database), name="closeout-audit")
     try:
         await run_scheduler_loop(
             runtime=runtime,
@@ -80,6 +82,9 @@ async def run_scheduler_service() -> None:
         envelopes.cancel()
         with suppress(asyncio.CancelledError):
             await envelopes
+        audit_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await audit_task
         patrol_task.cancel()
         with suppress(asyncio.CancelledError):
             await patrol_task

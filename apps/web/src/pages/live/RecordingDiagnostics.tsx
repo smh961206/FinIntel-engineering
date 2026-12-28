@@ -453,7 +453,20 @@ function DiagnosticReport({
           className="space-y-4 p-4 focus-visible:-outline-offset-2 sm:p-5"
         >
           <TabsContent value="process" className="space-y-4">
-            <ProcessTimeline data={process} run={run} result={result} warning={!!gap}>
+            <ProcessTimeline
+              data={process}
+              run={run}
+              result={result}
+              warning={!!gap}
+              duration={
+                gap && q.video_without_gaps_ms != null
+                  ? "扣除片内缺口后 " + offset(q.video_without_gaps_ms, true)
+                  : durationValue
+                    ? "已录时长 " + durationValue
+                    : ""
+              }
+              impact={gap ? "缺失部分无法回看，整场漏录总时长仍无法确定。" : note}
+            >
               <DiagnosticGaps sessionId={s.id} playback={playback} onSeek={onSeek} known={!!gap} />
               <PollHistory key={s.id} sessionId={s.id} ongoing={!s.ended_at} />
             </ProcessTimeline>

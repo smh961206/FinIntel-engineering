@@ -105,6 +105,13 @@ def test_compose_scheduler_uses_fair_selection(db: Connection) -> None:
     insert(db, range(1, 301), "a")
     insert(db, range(301, 302), "b", seconds=1)
     context = Mock(database=runtime_for(db).database, close=AsyncMock())
+    watchers: list[asyncio.Task[object]] = []
+
+    async def inspect_tasks(**kwargs: object) -> None:
+        names = {"recording-envelopes", "closeout-audit", "business-inspection"}
+        watchers.extend(task for task in asyncio.all_tasks() if task.get_name() in names)
+        assert {task.get_name() for task in watchers} == names
+
     config = load_runtime_config()
     with (
         patch.object(RuntimeContext, "build", return_value=context),
@@ -112,12 +119,18 @@ def test_compose_scheduler_uses_fair_selection(db: Connection) -> None:
         patch.object(service, "require_recovery_marker"),
         patch.object(service, "queue_database_url", return_value="fixture"),
         patch.object(service, "ProcrastinateGateway"),
-        patch.object(service, "run_scheduler_loop") as loop,
+        patch.object(service, "run_scheduler_loop", side_effect=inspect_tasks) as loop,
+        patch.object(service, "watch_envelopes") as envelopes,
+        patch.object(service, "audit_closed_sessions") as audit,
         patch.object(service, "patrol"),
         patch.object(service, "write_heartbeat"),
         patch.object(asyncio, "get_running_loop", return_value=Mock()),
     ):
         asyncio.run(service.run_scheduler_service())
+    envelopes.assert_called_once_with(context.database, context.settings.deployment.media_dir)
+    audit.assert_called_once_with(context.database)
+    assert all(task.done() for task in watchers)
+    context.close.assert_awaited_once()
     assert loop.await_args is not None
     runtime = loop.await_args.kwargs["runtime"]
     page = asyncio.run(runtime._waiting_task_ids(limit=100))
