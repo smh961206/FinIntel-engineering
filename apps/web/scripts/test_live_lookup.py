@@ -614,6 +614,16 @@ def verify(
                 actions = media.locator(".player-actions")
                 expect(controls).to_have_css("opacity", "0", timeout=1500)
                 expect(actions).to_have_css("opacity", "0", timeout=1500)
+                # 鼠标仍在播放器外。定位后再次起播不能唤醒两排控件。
+                video.evaluate("""v => {
+                    v.addEventListener('playing', () => requestAnimationFrame(() =>
+                        requestAnimationFrame(() => {v.dataset.resumed = '1'})
+                    ), {once: true});
+                    v.currentTime = 0.35;
+                }""")
+                expect(video).to_have_attribute("data-resumed", "1")
+                expect(controls).to_have_css("opacity", "0", timeout=1500)
+                expect(actions).to_have_css("opacity", "0", timeout=1500)
                 media.locator(".player-frame").hover()
                 expect(controls).to_have_css("opacity", "1")
                 expect(actions).to_have_css("opacity", "1")

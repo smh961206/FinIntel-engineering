@@ -96,9 +96,23 @@ it("控制条自动隐藏时字幕下移，指针唤醒后回到控制条上方"
     expect(wrapper).not.toHaveClass("bottom-24");
     expect(controls).toHaveClass("pointer-events-none", "opacity-0");
 
+    fireEvent.waiting(video);
+    fireEvent.playing(video);
+    expect(controls).toHaveClass("opacity-0");
+    expect(wrapper).toHaveClass("bottom-4");
+
     fireEvent.pointerMove(video, { pointerType: "mouse" });
     expect(wrapper).toHaveClass("bottom-24");
     expect(controls).not.toHaveClass("opacity-0");
+
+    // 点击后原图标被替换。只有外框收到原生离开事件也要清除控制栏悬停状态。
+    fireEvent.pointerOver(rail, { pointerType: "mouse" });
+    const frame = video.closest(".player-frame");
+    if (!frame) throw new Error("缺少播放器外框");
+    fireEvent(frame, new PointerEvent("pointerleave", { pointerType: "mouse" }));
+    expect(controls).toHaveClass("opacity-0");
+    fireEvent.playing(video);
+    expect(controls).toHaveClass("opacity-0");
   } finally {
     vi.useRealTimers();
   }

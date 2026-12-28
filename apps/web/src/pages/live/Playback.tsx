@@ -298,6 +298,21 @@ export function Playback({
   const [delayed, setDelayed] = useState(false);
   const [pipEpoch, setPipEpoch] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
+  // 播放键切换图标时，原指针目标可能已经卸载。直接监听外框的原生离开事件。
+  const attachFrame = useCallback((node: HTMLDivElement | null) => {
+    frame.current = node;
+    if (!node) return;
+    const leave = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      setOverControls(false);
+      setIdle(true);
+    };
+    node.addEventListener("pointerleave", leave);
+    return () => {
+      node.removeEventListener("pointerleave", leave);
+      frame.current = null;
+    };
+  }, []);
   const rail = useRef<HTMLInputElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const mediaDuration = useRef(0);
@@ -492,11 +507,14 @@ export function Playback({
   useEffect(() => {
     onPosition(readingTime, playing && !following, wantsPlay, muted);
   }, [readingTime, playing, following, wantsPlay, muted, onPosition, seek]);
-  const wake = useCallback(() => {
-    setIdle(false);
+  const scheduleHide = useCallback(() => {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setIdle(true), 2600);
   }, []);
+  const wake = useCallback(() => {
+    setIdle(false);
+    scheduleHide();
+  }, [scheduleHide]);
   useEffect(() => {
     const sync = () => setFullscreen(document.fullscreenElement === frame.current);
     document.addEventListener("fullscreenchange", sync);
@@ -1238,7 +1256,8 @@ export function Playback({
     }
     setPlaying(true);
     setHint("");
-    wake();
+    // 首帧、定位和缓冲恢复均会触发 playing。只有用户交互才重新唤起已隐藏的控件。
+    scheduleHide();
   }
   const action = finished ? "重新播放" : wantsPlay ? "暂停" : "播放";
   // 收起只改变布局。保留原画面节点、音量、播放意图、进度和缺口处置能力。
@@ -1273,11 +1292,8 @@ export function Playback({
       {workspace.background}
       {notice}
       <div
-        ref={frame}
+        ref={attachFrame}
         onPointerMove={wake}
-        onPointerLeave={(event) => {
-          if (event.pointerType === "mouse") setIdle(true);
-        }}
         onPointerDown={wake}
         onFocus={wake}
         className={
