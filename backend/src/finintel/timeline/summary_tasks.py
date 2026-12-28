@@ -20,6 +20,7 @@ from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import TaskDraft
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
+from finintel.summary_numbers import INDEX_NAME, NUMBER, numbers, unsupported_fields
 
 from . import edition
 from .analysis import AnalysisHandler, Plan
@@ -29,11 +30,8 @@ from .final_store import current, publish_report
 from .hierarchy import SummaryNode
 from .summary_plan import SUMMARY_WORKFLOW
 from .summary_view import (
-    _INDEX_NAME,
-    _NUMBER,
     LOCAL_ASSEMBLY_NOTE,
     LOCAL_CHAPTER_NOTE,
-    numbers,
 )
 from .transcript_final import (
     FrozenInput,
@@ -305,7 +303,7 @@ def _excerpt_end(text: str, start: int, limit: int) -> int:
     end = min(start + limit, len(text))
     if end == len(text):
         return end
-    for pattern in (_NUMBER, _INDEX_NAME):
+    for pattern in (NUMBER, INDEX_NAME):
         for token in pattern.finditer(text, start):
             if token.start() >= end:
                 break
@@ -364,17 +362,9 @@ def supplement_chapter(lines: tuple[Line, ...], model: Output) -> tuple[Output, 
     sources = {str(line.anchor_id): numbers(line.text) for line in lines}
     if len(sources) != len(lines):
         raise ValueError("本页原文引用重复")
-    cited: set[str] = set()
-    for section in model["sections"]:
-        refs = section["anchor_refs"]
-        values = numbers(section["text"]) | numbers(section["heading"])
-        if values - set().union(*(sources[ref] for ref in refs)):
-            raise ValueError("分章正文数字缺少引用依据")
-        cited.update(refs)
-    if numbers(model["title"]) - set().union(*(sources[r] for r in cited)):
-        raise ValueError("分章标题数字缺少引用依据")
-    if numbers(model["brief"]) - set().union(*(sources[r] for r in model["brief_anchor_refs"])):
-        raise ValueError("分章摘要数字缺少引用依据")
+    if unsupported_fields(model, sources):
+        raise ValueError("分章数字缺少引用依据")
+    cited = {ref for section in model["sections"] for ref in section["anchor_refs"]}
     missing = tuple(line for line in lines if str(line.anchor_id) not in cited)
     if not cited or not missing:
         raise ValueError("分章缺引范围无效")

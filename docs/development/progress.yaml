@@ -1330,6 +1330,7 @@ tasks:
     evidence: [docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
     status: in_progress
+    summary_numbers_20261228: PT-010 分章与专题数字依据提前核对，超长引用给出拆分提示。416 项离线通过，本场已保存结果仅只读复核，未部署或重发，修复效果与成本待验。见 docs/development/M1-07-gap-20261228.md。
     short_gap_20261228: 348058c2 已部署本机 API 和三台 Worker。747c087f 自动建单并发布，读取 READY，665 个引用。分章后两页为本地摘录，详述改用本地汇编，4 节保留数字核对提示。未通过全模型质量及跨平台验收。
     delivery_316: 首轮冻结 4ec0322f 已含分章逐页来源、跨页去重和人工复用校验。12 月 28 日首轮仅本机 API 和 Web 更新，02:20 只读复核仍为 39/50，无积压或待核账。02:32:59 单独更新 API 至 fb2b8345，真实登录核实历史分章 7/7 页与两项任务完成。按原失败顺序隔离 PG17 复测 16 项通过，另有 513 段长场及手动恢复证据。见 docs/development/consistency-20261228/README.md。
     history: docs/history/progress/M1-07.yaml

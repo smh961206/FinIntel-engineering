@@ -17,8 +17,9 @@ from finintel.ai.models import ApprovalSet, PromptEnvelope
 from finintel.ai.prompt_governance import SINGLE_LIVE_WINDOW_POLICY
 from finintel.ai.resources import AIResources
 from finintel.ai.strict_json import parse_strict_json
-from finintel.ai.summary_stages import edition_sources, full_chapter_page
+from finintel.ai.summary_stages import compact_summary_refs, edition_sources, full_chapter_page
 from finintel.ai.tools import ToolRegistry, ToolRunContext
+from finintel.summary_numbers import numbers, unsupported_fields
 
 _NUMBER_PATTERN = re.compile(r"(?<![A-Za-z0-9_])-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?")
 
@@ -44,6 +45,7 @@ class SemanticContext:
     base_version_ref: str | None
     approvals: ApprovalSet
     program_outcome: str | None = None
+    restored_summary: bool = False
 
 
 class OutputValidator:
@@ -80,7 +82,18 @@ class OutputValidator:
             formatted = []
             for schema_error in errors[:10]:
                 path = ".".join(str(part) for part in schema_error.absolute_path) or "<root>"
-                formatted.append(f"{path}: {schema_error.message}")
+                if (
+                    schema_error.validator == "maxItems"
+                    and schema.get("title") == "report"
+                    and re.fullmatch(r"sections\.\d+\.anchor_refs", path)
+                ):
+                    formatted.append(
+                        f"{path}: 本节有 {len(schema_error.instance)} 条引用，"
+                        f"每节最多 {schema_error.validator_value} 条。"
+                        "按原文主题拆成多个小节，逐节对应正文与引用，保留必需引用。"
+                    )
+                else:
+                    formatted.append(f"{path}: {schema_error.message}")
             raise SchemaValidationError("; ".join(formatted))
         return value
 
@@ -118,6 +131,8 @@ class OutputValidator:
         elif task_code in {"PT-010", "PT-011", "PT-013", "PT-017", "PT-018", "PT-019"}:
             _validate_report_evidence(output, issues)
             if task_code == "PT-010":
+                if not issues and not context.restored_summary:
+                    _validate_summary_numbers(output, context.envelope, issues)
                 _validate_live_summary(output, context.envelope, issues)
         elif task_code in {"PT-020", "PT-021", "PT-022"}:
             _validate_answer_evidence(output, issues)
@@ -803,6 +818,46 @@ def _validate_report_evidence(
                     message="verified fact requires evidence",
                 )
             )
+
+
+def _validate_summary_numbers(
+    output: dict[str, Any], envelope: PromptEnvelope, issues: list[ValidationIssue]
+) -> None:
+    """本轮短引用对照冻结采用稿，原始识别、提纲及其他段落都不能补作依据。"""
+    payload = envelope.payload
+    if not compact_summary_refs(payload) or "final_transcript" not in payload:
+        return
+    rows = payload["final_transcript"]
+    refs = {anchor.ref for anchor in envelope.anchors}
+    sources = (
+        {
+            row["ref"]: numbers(row["text"])
+            for row in rows
+            if isinstance(row, dict)
+            and isinstance(row.get("ref"), str)
+            and isinstance(row.get("text"), str)
+        }
+        if isinstance(rows, list)
+        else {}
+    )
+    if (
+        not isinstance(rows, list)
+        or len(sources) != len(rows)
+        or len(refs) != len(envelope.anchors)
+        or sources.keys() != refs
+    ):
+        issues.append(
+            ValidationIssue("summary_sources", "final_transcript", "采用稿引用不完整或重复")
+        )
+        return
+    for path in unsupported_fields(output, sources):
+        issues.append(
+            ValidationIssue(
+                "summary_number",
+                path,
+                "数字或单位与本段引用的采用稿不符。核对直接依据，无法核实则省略该数值，禁止借用其他主体的数字。",
+            )
+        )
 
 
 def _validate_live_summary(

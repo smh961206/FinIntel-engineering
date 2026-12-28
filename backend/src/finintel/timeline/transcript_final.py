@@ -137,7 +137,9 @@ def _validate(
     stack.validator.semantic(
         code,
         output,
-        SemanticContext(envelope, None, NO_TOOLS),
+        # 恢复为原始引用后的检查点、历史回放和本地摘录不重新参加模型修复。
+        # 正式发布仍由 summary_view 逐段核对冻结采用稿。
+        SemanticContext(envelope, None, NO_TOOLS, restored_summary=code == "PT-010"),
         schema_path=snapshot.template.output_schema,
     )
 

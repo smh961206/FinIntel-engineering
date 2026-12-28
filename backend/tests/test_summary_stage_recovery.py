@@ -551,7 +551,8 @@ def test_rejected_host_output_clears_only_its_inflight_step(
 
 
 @pytest.mark.parametrize("repaired", [True, False])
-def test_page_citation_repair_runs_once_in_real_agent_loop(repaired: bool) -> None:
+@pytest.mark.parametrize("fault", ["omission", "number", "overflow"])
+def test_page_citation_repair_runs_once_in_real_agent_loop(repaired: bool, fault: str) -> None:
     frozen = _fixture(2)
     coverage = frozen.coverage
     page = chapter_page(coverage, coverage.lines)
@@ -566,7 +567,15 @@ def test_page_citation_repair_runs_once_in_real_agent_loop(repaired: bool) -> No
     agent.providers.registration_for_role.return_value.provider_name = "deepseek"
     agent._create_run.return_value = uuid4()
 
-    def response(refs: list[str]) -> SimpleNamespace:
+    def response(correct: bool) -> SimpleNamespace:
+        result = _chapter(["s1", "s2"])
+        if not correct:
+            if fault == "omission":
+                result = _chapter(["s1"])
+            elif fault == "number":
+                result["sections"][0]["text"] = "未证实的涨幅15%"
+            else:
+                result["sections"][0]["anchor_refs"] = ["s1"] * 50 + ["s2"]
         return SimpleNamespace(
             reservation_id=uuid4(),
             cost_unknown=False,
@@ -574,13 +583,13 @@ def test_page_citation_repair_runs_once_in_real_agent_loop(repaired: bool) -> No
             response=SimpleNamespace(
                 usage=ProviderUsage(),
                 finish_reason="stop",
-                content=json.dumps({"decision": "final", "output": _chapter(refs)}),
+                content=json.dumps({"decision": "final", "output": result}),
             ),
         )
 
     agent._chat_with_budget.side_effect = [
-        response(["s1"]),
-        response(["s1", "s2"] if repaired else ["s1"]),
+        response(False),
+        response(repaired),
     ]
     outcome = asyncio.run(AgentRuntime.run(agent, request, claim, frozen_snapshot=frozen.summary))
     assert outcome.kind == (AgentOutcomeKind.VALIDATED if repaired else AgentOutcomeKind.FAILURE)
@@ -588,8 +597,18 @@ def test_page_citation_repair_runs_once_in_real_agent_loop(repaired: bool) -> No
     assert agent._chat_with_budget.await_count == 2
     original, retry = agent._chat_with_budget.await_args_list
     assert "anchor_coverage" in original.kwargs["messages"][-1].content
-    assert "uncited_chapter_anchors" in retry.kwargs["messages"][-1].content
-    assert "s2" in retry.kwargs["messages"][-1].content
+    feedback = retry.kwargs["messages"][-1].content
+    if fault == "omission":
+        assert "uncited_chapter_anchors" in feedback
+        assert "s2" in feedback
+    elif fault == "number":
+        assert "summary_number@sections.0.text" in feedback
+        assert "15%" not in feedback
+    else:
+        assert "sections.0.anchor_refs" in feedback
+        assert "每节最多 50 条" in feedback
+        assert "拆成多个小节" in feedback
+        assert "s1" not in feedback
 
 
 @pytest.mark.parametrize(
