@@ -263,11 +263,15 @@ def test_malformed_end_does_not_turn_a_closed_run_into_an_open_interval() -> Non
         ["--since", "2026-02-31T00:00:00Z"],
         ["--since", SINCE + "';" + PRIVATE],
         ["--since", SINCE, "--target", PRIVATE],
+        ["--since"],
     ],
 )
-def test_bad_input(args: list[str], docker: MagicMock, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("mode", [[], ["--by-session"]])
+def test_bad_input(
+    args: list[str], mode: list[str], docker: MagicMock, capsys: pytest.CaptureFixture[str]
+) -> None:
     with pytest.raises(SystemExit) as exc:
-        samples.main(args)
+        samples.main([*mode, *args])
     assert exc.value.code == 2
     assert PRIVATE not in capsys.readouterr().err
     docker.assert_not_called()
@@ -292,6 +296,132 @@ def test_docker_error(docker: MagicMock, capsys: pytest.CaptureFixture[str]) -> 
     out, err = capsys.readouterr()
     assert not out
     assert PRIVATE not in err
+
+
+SESSION = {
+    **ROW,
+    "account_no": 1,
+    "state": "CLOSED",
+    "ended_at": QUERIED,
+    "runs": 1,
+    "retired": 0,
+    "unfinished": 0,
+    "interrupted": 1,
+    "failed": 0,
+    "audio_ms": 398596,
+    "video_ms": 0,
+    "gap_ms": 0,
+    "open_gaps": 0,
+    "dual_ms": 0,
+    "gaps": 0,
+}
+
+
+@pytest.mark.parametrize("options", [["--by-session", "--by-session"], [f"--by-session={PRIVATE}"]])
+def test_bad_session_option(
+    options: list[str], docker: MagicMock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        samples.main(["--since", SINCE, *options])
+    assert exc.value.code == 2
+    assert PRIVATE not in capsys.readouterr().err
+    docker.assert_not_called()
+
+
+def test_by_session(docker: MagicMock, capsys: pytest.CaptureFixture[str]) -> None:
+    fake_query(
+        docker,
+        [
+            {**SESSION, "retired": 1, "audio_ms": 0, "private": PRIVATE},
+            {
+                **SESSION,
+                "sample_no": 2,
+                "runs": 6,
+                "retired": 5,
+                "video_ms": 3000,
+                "gaps": 4,
+                "gap_ms": 120,
+                "dual_ms": 70,
+            },
+            {**SESSION, "sample_no": 3, "runs": 0, "run_no": None, "interrupted": 0, "audio_ms": 0},
+        ],
+    )
+    assert samples.main(["--since", SINCE, "--by-session"]) == 0
+    output = capsys.readouterr().out
+    assert PRIVATE not in output
+    retired, returned, absent = json.loads(output)["样本"]
+    assert [row["本次场序"] for row in (retired, returned, absent)] == [1, 2, 3]
+    assert retired["核查"] == "全部运行已退役"
+    assert returned["核查"] == "有视频登记，待核回放"
+    assert returned["运行数"] == 6
+    assert returned["退役运行数"] == 5
+    assert returned["未退役视频登记并集毫秒"] == 3000
+    assert returned["全场已登记缺口数"] == 4
+    assert returned["闭合缺口并集毫秒"] == 120
+    assert returned["双轨实测缺口并集毫秒"] == 70
+    assert absent["核查"] == "无运行，待核应录条件"
+    query = docker.call_args.kwargs["query"]
+    assert query.strip().startswith("BEGIN READ ONLY;")
+    assert "SET LOCAL ROLE finintel_app;" in query
+    assert "lock_timeout='300ms'" in query
+    assert "statement_timeout='3s'" in query
+    assert "max_parallel_workers_per_gather=0" in query
+    assert "history.deleted.live." in query
+    assert "range_agg" in query
+    assert "WHERE NOT r.retired" in query
+    assert "ORDER BY s.detected_at DESC, s.id DESC LIMIT 31" in query
+    assert "row_number() OVER (ORDER BY s.detected_at DESC, s.id DESC)" in query
+    assert "dense_rank() OVER (PARTITION BY s.platform ORDER BY s.account_id)" in query
+    assert "json_agg(item ORDER BY item.sample_no)" in query
+    assert "item.run_no" not in query
+    assert ":'since'" in query
+    assert SINCE not in query
+
+
+def test_session_cap(docker: MagicMock, capsys: pytest.CaptureFixture[str]) -> None:
+    fake_query(docker, [{**SESSION, "sample_no": n + 1} for n in range(samples.LIMIT + 1)])
+    assert samples.main(["--since", SINCE, "--by-session"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["已截断"]
+    assert [row["本次场序"] for row in report["样本"]] == list(range(1, samples.LIMIT + 1))
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({"unfinished": 1}, "尚未结束，不判漏录"),
+        ({"state": "ACTIVE", "ended_at": None}, "尚未结束，不判漏录"),
+        (
+            {"state": "ACTIVE", "ended_at": None, "runs": 0, "interrupted": 0, "audio_ms": 0},
+            "尚未结束，不判漏录",
+        ),
+        ({}, "无视频登记，待核封存"),
+        ({"runs": 2, "retired": 1}, "无视频登记，待核封存"),
+        ({"audio_ms": 2**31}, "无视频登记，待核封存"),
+        ({"account_no": PRIVATE}, None),
+        ({"account_no": True}, None),
+        ({"ended_at": PRIVATE}, None),
+        ({"retired": 2}, None),
+        ({"retired": 1}, None),
+        ({"open_gaps": 1}, None),
+        ({"dual_ms": 1}, None),
+        ({"gaps": 1, "open_gaps": 1, "gap_ms": 1}, None),
+    ],
+)
+def test_session_checks(
+    docker: MagicMock,
+    capsys: pytest.CaptureFixture[str],
+    fields: dict[str, object],
+    expected: str | None,
+) -> None:
+    fake_query(docker, [{**SESSION, **fields}])
+    assert samples.main(["--since", SINCE, "--by-session"]) == (3 if expected is None else 0)
+    out, err = capsys.readouterr()
+    assert PRIVATE not in out + err
+    if expected is None:
+        assert not out
+    else:
+        assert json.loads(out)["样本"][0]["核查"] == expected
 
 
 def test_no_rows(docker: MagicMock, capsys: pytest.CaptureFixture[str]) -> None:

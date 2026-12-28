@@ -63,9 +63,15 @@ macOS 的 Codex 受限环境（`CODEX_SANDBOX=seatbelt`）会阻止 Chrome 向�
 
 只读复核 [M1-02 自然场样本](M1-02/acceptance-20261227.md)可在仓库根目录执行 `backend/.venv/bin/python scripts/check_live_samples.py --since 2026-12-27T10:46:11+08:00`，按实际发布时刻调整带时区的下限。最多显示最近 30 行，按运行区分打开连接和首份媒体。观察中不读取媒体、不主动探测房间。退出 0 只表示查询成功。发布前另跑 `scripts/check_live_recovery.py`。
 
+### 逐场录制基线
+
+按[逐场表](M1-02/session-baseline-20261228.md)核对 M1-02。经授权可用 `PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B scripts/check_live_samples.py --since 2026-12-26T00:00:00+08:00 --by-session` 查询，每场一行，最多 30 场并标明截断。两种模式均限本机 Compose，使用只读事务、300 毫秒锁等待和 3 秒语句时限。按领域删除清单排除已退役运行的分轨时长，闭合缺口按全场历史区间取并集。默认模式仍按运行查看首份媒体。逐场样本只覆盖已登记场次，回放和应录分母另取证。
+
+离线执行 `PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B -m pytest -q -p no:cacheprovider scripts/test_live_samples.py scripts/test_live_recovery_check.py`。Docker 调用均替换，覆盖汇总排序、未结束和无视频、部分退役、输入拒绝和脱敏。
+
 ### 关场后只读检查 FLV
 
-在实际挂载媒体的本机仓库根目录，按[自然场样本](M1-02/acceptance-20261227.md)的完整发现时刻与运行序号定位单场。例如核对 12 月 27 日 11:08 场首轮可执行
+在实际挂载媒体的本机仓库根目录，使用已确认未退役场次的完整发现时刻与运行序号。下列为 12 月 27 日抖音 11:08 场的历史命令，仅留作证据。该场和 12 月 26 日 B 站 21:19 场均已退役，原恢复补登与媒体复验安排已撤销。见[逐场证据](M1-02/session-baseline-20261228.md#逐场证据)。
 
 ```bash
 PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B scripts/check_closed_flv.py --detected-at 2026-12-27T11:08:00.127950+08:00 --run-no 1

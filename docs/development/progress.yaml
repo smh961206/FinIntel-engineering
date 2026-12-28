@@ -1153,7 +1153,7 @@ tasks:
   M1-02:
     status: in_progress
     history: docs/history/progress/M1-02.yaml
-    remaining: 按 12 月 27 日矩阵，11:08 中断场已限速核实 FLV 回拨和 8 片 MKV 包边界。待统一安排临时库并发及关场更正验证、完整双轨解码、整批登记和回放核验。10:54 场已观测到同轮重连，待复核封存、双轨缺口和两侧回放。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。扩展临时库、候选部署与作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
+    remaining: 已交六场基线，独立应录清单缺失，漏录率与真实开播延迟待验。12 月 27 日抖音 11:08 与 12 月 26 日 B 站 21:19 场的录制运行已全部退役，停止这两场的恢复补登、媒体核验与回放复验，保留历史证据。取得授权且录制保护通过后，优先复核 12 月 27 日抖音 10:54 与 12 月 26 日 B 站 18:58 场封存、双轨缺口和实际回放。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。扩展临时库并发、关场更正、候选部署与作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
     requirement_documents:
       - docs/adr/ADR-057.md
       - docs/adr/ADR-016.md
@@ -1174,6 +1174,8 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
     douyin_monitor_acceptance: 2026-12-18 为未开播观测，后续实播见 M1-02/completion-audit.md 与 M1-live-audit-20261226.md。自然触发本人验证后的原任务恢复仍待 AT-018 验收。
     evidence:
+      - docs/development/M1-02/session-baseline-20261228.md
+      - scripts/test_live_samples.py
       - scripts/check_live_recovery.py
       - scripts/test_live_recovery_check.py
       - docs/development/M1-02/douyin-live-20261227-1108.md
@@ -1330,7 +1332,7 @@ tasks:
     status: in_progress
     delivery_316: 首轮冻结 4ec0322f 已含分章逐页来源、跨页去重和人工复用校验。12 月 28 日首轮仅本机 API 和 Web 更新，02:20 只读复核仍为 39/50，无积压或待核账。02:32:59 单独更新 API 至 fb2b8345，真实登录核实历史分章 7/7 页与两项任务完成。按原失败顺序隔离 PG17 复测 16 项通过，另有 513 段长场及手动恢复证据。见 docs/development/consistency-20261228/README.md。
     history: docs/history/progress/M1-07.yaml
-    remaining: ADR-316 已于 12 月 27 日合入 bec666b1，当晚未部署。早期匿名查询 49/50。d23f85b7 只读复核 39/50 符合交付条件，含 28 个报告版本、4 次分章恢复和 7 次空识别。10 条旧评测及 1 条停顿验证证据不足，不自动重发。补验新旧分章缺末页、混合来源、当前页补引及真实双平台交付。11:08 场保留原部分报告，待录像补登后核对正式后台自动处理、覆盖变更及结算，禁止手动重发。已有单场总结及恢复记录。补验实际收尾触发时延、跨章引用和缺口、正式路由及费用、迟到修订与人工版本保护、回放和索引，完成 AT-005、UI-038。新场次不要求 PT-004。
+    remaining: ADR-316 已于 12 月 27 日合入 bec666b1，当晚未部署。早期匿名查询 49/50。d23f85b7 只读复核 39/50 符合交付条件，含 28 个报告版本、4 次分章恢复和 7 次空识别。10 条旧评测及 1 条停顿验证证据不足，不自动重发。补验新旧分章缺末页、混合来源、当前页补引及真实双平台交付。11:08 场已退役，保留原部分报告与费用记录，撤销录像补登及随后的自动处理验证安排，禁止手动重发，见 docs/development/M1-02/session-baseline-20261228.md。已有单场总结及恢复记录。补验实际收尾触发时延、跨章引用和缺口、正式路由及费用、迟到修订与人工版本保护、回放和索引，完成 AT-005、UI-038。新场次不要求 PT-004。
     requirement_documents: [docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
     evidence: [docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
