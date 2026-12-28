@@ -312,7 +312,7 @@ tasks:
   approval: offline
   status: passed
 - id: M1-02
-  closeout_audit_20261229: 下播逐场只读核对音视频登记差、补片、转写、校对、本轮可读总结与本地费用。已验五场历史样本，部署和自然实播待验见 docs/development/M1-02/closeout-audit-20261229.md。
+  closeout_audit_20261229: 下播逐场只读核对音视频登记差、补片、转写、校对、本轮可读总结与本地费用。已验五场历史样本，Scheduler 已独立上线，新增补片自然实播待验。见 docs/development/M1-02/closeout-audit-20261229.md。
   offline_20261228: 双平台限频和验证暂停交错、新进程冷却及关场边界已在临时库验证，待自然样本。见 docs/development/M1-02/offline-monitor-20261228.md。
   poll_history: ADR-322，逐次记录同场轮询、限频和最终关场观测。按场次与账号隔离，空闲不写场次历史，迟到结果不覆盖。
   continuity_306: ADR-306，隔离跨时钟跳变的直播片，保留原件与归档。区分接收间隔、片内缺失和录像跨度。
