@@ -301,6 +301,7 @@ class TaskFailureGroup(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     state: Literal["FAILED", "LOST"]
+    label: str | None = Field(default=None, exclude_if=lambda v: v is None)
     code: str | None = Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_]{0,79}$")
     count: int = Field(ge=1)
     first_attempt: int = Field(ge=1)

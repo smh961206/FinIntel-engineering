@@ -592,7 +592,8 @@ def mount_runtime_routes(
 
 
 def _attempt_dto(attempt: TaskAttempt) -> AttemptDTO:
-    error_code = issue_code(attempt.error.get("code")) if isinstance(attempt.error, dict) else None
+    error = attempt.error if isinstance(attempt.error, dict) else {}
+    error_code = issue_code(error.get("code"), error.get("reason"))
     duration_ms = None
     if attempt.started_at and attempt.ended_at and attempt.ended_at >= attempt.started_at:
         duration_ms = (attempt.ended_at - attempt.started_at) // timedelta(milliseconds=1)

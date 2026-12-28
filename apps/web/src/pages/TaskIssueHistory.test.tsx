@@ -31,7 +31,8 @@ const ctx = {
     groups: [
       {
         state: "FAILED",
-        code: "PROVIDER_TIMEOUT",
+        code: "MODEL_SCHEMA",
+        label: "已收到回复，模型输出结构不符合约定",
         count: 26,
         first_attempt: 1,
         last_attempt: 27,
@@ -108,6 +109,7 @@ it("列表和详情以已恢复为主，原失败只留历史，后继与原场�
   const history = within(await screen.findByRole("region", { name: "异常与恢复历史" }));
   expect(history.getByText(/原任务记录 · 校对未取得可用结果/)).toBeVisible();
   expect(history.getByText(/原任务缺失输入 · 旧分片/)).toBeVisible();
+  expect(history.getByText(/模型输出结构不符合约定/)).toBeVisible();
   expect(history.getByText("26 次")).toBeVisible();
   expect(history.getByText(/首次 · 第 1 次尝试 · 2026\/12\/10 09:00:00/)).toBeVisible();
   expect(history.getByText(/末次 · 第 27 次尝试 · 2026\/12\/10 10:00:00/)).toBeVisible();

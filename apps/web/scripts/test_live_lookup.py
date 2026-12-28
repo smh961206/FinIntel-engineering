@@ -238,6 +238,10 @@ def verify(
                 errors.append("双行字幕未请求原稿")
                 route.fulfill(json={"items": [], "next_cursor": None})
                 return
+        if check_modes and n == 0:
+            items[0]["text"] = (
+                "打开更多播放选项时，双行字幕仍应完整可见，不能被弹出的控件遮挡。"
+            )
         if check_preview and n == 0:
             items[0]["text"] = (
                 "竖屏回放时核对两行字幕，拖动进度条预览对应的时间、主题和原始画面。"
@@ -474,6 +478,8 @@ def verify(
     if clip:
         video = page.get_by_label("录像播放器")
         media = page.get_by_role("region", name="媒体回放")
+        more = media.get_by_role("button", name="更多播放选项")
+        options = media.get_by_role("dialog", name="播放选项")
         tabs = page.get_by_role("group", name="切换工作区")
         expect(page.get_by_role("region", name="AI 问答")).to_have_count(0)
         expect(video).to_be_visible()
@@ -530,13 +536,47 @@ def verify(
             assert media.locator(".player-actions").evaluate(
                 "n=>n.scrollWidth<=n.clientWidth+1"
             )
-            activate(media.get_by_role("button", name="剧场模式", exact=True))
+            expect(
+                media.get_by_role("button", name="剧场模式", exact=True)
+            ).to_have_count(0)
+            expect(media.get_by_role("button", name="允许后台播放")).to_have_count(0)
+            activate(more)
+            expect(options).to_be_visible()
+            subtitle = media.get_by_role("note", name="视频字幕")
+            expect(subtitle).to_contain_text("双行字幕")
+            panel_box = options.bounding_box()
+            assert (
+                panel_box
+                and panel_box["y"] + panel_box["height"] <= subtitle.bounding_box()["y"]
+            ), "更多播放选项遮挡字幕"
+            activate(options.get_by_role("button", name="剧场模式", exact=True))
+            expect(options).to_have_count(0)
             expect(tabs).to_be_hidden()
             assert media.bounding_box()["height"] > before["height"]
             assert original.evaluate("v=>v.isConnected")
+            activate(more)
+            expect(options.get_by_role("button", name="退出剧场模式")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(options).to_have_count(0)
+            expect(tabs).to_be_hidden()
             page.keyboard.press("Escape")
             expect(tabs).to_be_visible()
             assert media.bounding_box()["width"] == before["width"]
+            if not mobile:
+                activate(media.get_by_role("button", name="播放", exact=True))
+                page.wait_for_function("""() => {
+                    const v = document.querySelector('video[aria-label="录像播放器"]');
+                    return v && !v.paused && v.currentTime > 0;
+                }""")
+                page.mouse.move(1, 1)
+                controls = media.locator(".player-controls")
+                actions = media.locator(".player-actions")
+                expect(controls).to_have_css("opacity", "0", timeout=1500)
+                expect(actions).to_have_css("opacity", "0", timeout=1500)
+                media.locator(".player-frame").hover()
+                expect(controls).to_have_css("opacity", "1")
+                expect(actions).to_have_css("opacity", "1")
+                activate(media.get_by_role("button", name="暂停", exact=True))
             video.evaluate("v=>{v.pause(); v.currentTime=0.8}")
             page.wait_for_function(ready)
             activate(media.get_by_role("button", name="收藏当前重点"))
@@ -550,6 +590,16 @@ def verify(
             )
             assert media.bounding_box()["height"] < before["height"]
             expect(tabs).to_be_visible()
+            activate(more)
+            audio_options = page.get_by_role("dialog", name="播放选项")
+            expect(
+                audio_options.get_by_role("button", name="允许后台播放")
+            ).to_be_visible()
+            expect(audio_options.get_by_role("button", name="画中画")).to_have_count(0)
+            expect(audio_options.get_by_role("button", name="剧场模式")).to_have_count(
+                0
+            )
+            activate(more)
             activate(media.get_by_role("button", name="恢复视频"))
             page.wait_for_function(ready)
             assert video.evaluate(
@@ -583,6 +633,11 @@ def verify(
             second.close()
             activate(panel.get_by_role("button", name="刷新收藏"))
             expect(panel.get_by_text("核对存货变化")).to_be_visible()
+            expect(
+                panel.get_by_role("button", name="设为 A 点 00:00:00")
+            ).to_have_count(0)
+            expect(panel.get_by_text("同步中")).to_have_count(0)
+            activate(panel.get_by_role("button", name="A-B 循环"))
             activate(panel.get_by_role("button", name="设为 A 点 00:00:00"))
             video.evaluate("v=>v.currentTime=1.6")
             page.wait_for_function(ready)
@@ -631,9 +686,9 @@ def verify(
             frame = video.bounding_box()
             assert frame and frame["height"] > max(240, frame["width"] * 9 / 16)
             assert frame["height"] <= height * (0.44 if mobile else 0.68) + 1
-            settings = media.get_by_role("button", name="回放设置")
+            settings = more
             activate(settings)
-            panel = media.get_by_role("dialog", name="回放设置")
+            panel = options
             expect(panel).to_be_visible()
             panel_box = panel.bounding_box()
             assert (
@@ -663,9 +718,12 @@ def verify(
             expect(image).to_be_visible()
             assert image.evaluate("""node => node.getContext('2d')
                 .getImageData(0,0,node.width,node.height).data.some((n,i)=> i%4!==3 && n>50)""")
+            # 打开浮层或滚动定位后，使用拖动时的实际画面位置。
+            frame = video.bounding_box()
             tip = tooltip.bounding_box()
             assert (
-                tip
+                frame
+                and tip
                 and tip["y"] >= frame["y"]
                 and tip["y"] + tip["height"] <= caption.bounding_box()["y"]
             )
@@ -801,11 +859,14 @@ def verify(
             context.close()
             print(width, "暂停时一键开关字幕、校对优先和控件避让通过")
             return
-        settings = media.get_by_role("button", name="回放设置", exact=True)
+        settings = more
         if empty_documents or check_background:
-            expect(settings).to_have_count(0)
+            activate(more)
+            expect(options).to_be_visible()
+            expect(options.get_by_role("group", name="回放缺口处理")).to_have_count(0)
+            activate(more)
         else:
-            panel = media.get_by_role("dialog", name="回放设置")
+            panel = options
             expect(panel).to_have_count(0)
 
             # 仅画面占据面板高度，模式选择和回看提示均不在画面下方占位。
@@ -907,10 +968,14 @@ def verify(
                 assert current
                 return current
 
-            button = page.get_by_role("button", name="允许后台播放")
+            activate(more)
+            button = options.get_by_role("button", name="允许后台播放")
             expect(button).to_have_attribute("aria-pressed", "false")
             activate(button)
+            expect(options).to_have_count(0)
+            activate(more)
             expect(button).to_have_attribute("aria-pressed", "true")
+            activate(more)
             node = current_video()
             node.evaluate("v=>v.play()")
             leave_player()
@@ -940,10 +1005,13 @@ def verify(
             print(width, "允许后台播放、暂停、静音、继续、返回原节点和结束通过")
 
             page.go_back()
-            expect(button).to_have_attribute("aria-pressed", "false")
             node = current_video()
+            activate(more)
+            expect(button).to_have_attribute("aria-pressed", "false")
+            activate(more)
             if not mobile and page.evaluate("document.pictureInPictureEnabled"):
-                activate(media.get_by_role("button", name="画中画", exact=True))
+                activate(more)
+                activate(options.get_by_role("button", name="画中画", exact=True))
                 page.wait_for_function(
                     "v=>document.pictureInPictureElement===v", arg=node
                 )
@@ -1080,8 +1148,11 @@ def verify(
                 )
             controls = [play, volume, speed]
             picture = media.get_by_role("button", name="画中画", exact=True)
-            if picture.count():
-                controls.append(picture)
+            expect(picture).to_have_count(0)
+            if page.evaluate("document.pictureInPictureEnabled"):
+                activate(more)
+                expect(picture).to_be_visible()
+                activate(more)
             controls.append(fullscreen)
             boxes = [control.bounding_box() for control in controls]
             assert all(boxes)

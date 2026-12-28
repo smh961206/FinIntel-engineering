@@ -11,8 +11,10 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from procrastinate import App, JobContext
+from sqlalchemy.exc import DBAPIError
 
 from finintel.auth.platform_sessions import SessionBlocked
+from finintel.db.local_retry import TextInFlight, local_transaction
 from finintel.db.session import Database, DatabaseSettings
 from finintel.queue import create_queue_app
 from finintel.runtime.config import RuntimeConfig, RuntimeLimits, load_runtime_config
@@ -35,6 +37,12 @@ def fetch_poll_interval(queues: list[str]) -> float:
 
 
 def _publication_reason(error: Exception) -> str:
+    if isinstance(error, TextInFlight):
+        return "PUBLISH_TEXT_PENDING"
+    if isinstance(error, DBAPIError):
+        return {"40P01": "PUBLISH_DEADLOCK", "40001": "PUBLISH_BUSY", "55P03": "PUBLISH_BUSY"}.get(
+            str(getattr(error.orig, "sqlstate", "")), "数据库发布异常，需核对事务结果"
+        )
     text = str(error).strip()
     if text and "/" not in text and "SELECT" not in text.upper() and len(text) <= 180:
         return f"{type(error).__name__}: {text}"
@@ -349,7 +357,9 @@ class TaskWorker:
                     await self.runtime.fail_attempt(
                         claim,
                         code="EXECUTION_EXCEPTION",
-                        reason=f"{type(error).__name__}: {error}",
+                        reason=type(error).__name__
+                        if isinstance(error, DBAPIError)
+                        else f"{type(error).__name__}: {error}",
                         retryable=False,
                         side_effect_state=side_effect_state,
                     )
@@ -374,12 +384,26 @@ class TaskWorker:
                 )
                 return f"deferred:{deferred.task.state}"
             try:
-                completed = await self.runtime.complete_attempt(
-                    claim,
-                    outcome_state=outcome.state,
-                    publish=outcome.publish,
-                    result_manifest=outcome.result_manifest,
-                )
+
+                async def publish_once() -> Any:
+                    if guard.revoked.is_set():
+                        raise LeaseRevoked("发布租约已失效")
+                    return await self.runtime.complete_attempt(
+                        claim,
+                        outcome_state=outcome.state,
+                        publish=outcome.publish,
+                        result_manifest=outcome.result_manifest,
+                    )
+
+                # 不重新运行 handler。仅下列纯数据库发布者可在新事务内复核后提交。
+                if outcome.publish and handler_name in {
+                    "live.analysis",
+                    "transcript.reading_layout",
+                    "live_correct_real",
+                }:
+                    completed = await local_transaction(publish_once)()
+                else:
+                    completed = await publish_once()
             except TaskSuperseded as error:
                 # 发布事务已回滚；模型已经返回并结算时仍须如实标记 confirmed。
                 effect = outcome.result_manifest.get("side_effect_state")

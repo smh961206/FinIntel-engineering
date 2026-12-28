@@ -14,7 +14,9 @@ from finintel.ai.resources import canonical_sha256
 from finintel.ai.runtime import IncompleteChapter
 from finintel.ai.scene_routing import FrozenRoute
 from finintel.ai.summary_stages import compact_summary_refs, full_chapter_page
+from finintel.call_diagnostics import diagnostic
 from finintel.chapter_evidence import chapter_hashes, chapter_origin_matches, page_source
+from finintel.db.local_retry import local_transaction
 from finintel.db.models import AgentRun, Task, TaskAttempt, UsageReservation
 from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import TaskDraft
@@ -435,6 +437,7 @@ class SummaryStage:
         if (head.id if head else None) != self.plan.base:
             raise ValueError("分章报告基线已变化")
 
+    @local_transaction
     async def authority(self) -> None:
         self.context.lease.check()
         async with self.handler.stack.runtime.database.session() as db:
@@ -444,7 +447,7 @@ class SummaryStage:
             ):
                 raise TaskSuperseded("总结授权或冻结输入已变化")
             stage = self.plan.draft.semantic_inputs.get("summary_stage")
-            if stage == "chapters":
+            if stage in ("chapters", "overview", "detail"):
                 try:
                     await self._check_chapter_base(db)
                 except ValueError as exc:
@@ -482,9 +485,31 @@ class SummaryStage:
         )
 
         async def before_send() -> None:
-            if self.plan.draft.semantic_inputs.get("summary_stage") == "regenerate":
-                await self.authority()
+            # AgentRuntime 刚在本次预留后复核授权、输入和报告版本。
+            ctx.lease.check()
             await ctx.runtime.begin_workflow_step(ctx.claim, WORKFLOW, key)
+
+        async def seal(run_id: UUID, ids: tuple[UUID, ...], candidate: Output) -> bool:
+            try:
+                checked = (
+                    edition.restore(candidate, request.envelope)
+                    if compact_summary_refs(node.payload)
+                    else candidate
+                )
+                self.validate(node, checked)
+            except (KeyError, ValueError, SchemaValidationError, SemanticValidationError):
+                # 保留原有失败分支，不在模型循环内追加修复或接受无效输出。
+                return False
+            checkpoint: Output = {
+                "digest": self.frozen.digest,
+                "run_id": str(run_id),
+                "output": checked,
+            }
+            await ctx.runtime.save_workflow_checkpoint(
+                ctx.claim, WORKFLOW, key, checkpoint, validated_run=(run_id, ids)
+            )
+            self.saved[key] = checkpoint
+            return True
 
         try:
             result = await stack.runtime.run(
@@ -493,13 +518,17 @@ class SummaryStage:
                 authority_check=self.authority,
                 before_send=before_send,
                 frozen_snapshot=self.plan.snapshot,
+                seal_summary=seal
+                if ctx.task_kind == "live.summary"
+                and self.plan.draft.semantic_inputs.get("request_key") == key
+                else None,
             )
         except ProviderNotFound as exc:
             raise Waiting(TaskState.WAITING_AUTH, "analysis_model_unavailable") from exc
         if result.trace.cost_unknown:
             raise WorkerExecutionError(
                 "UNKNOWN_EXTERNAL_EFFECT",
-                "费用未知，须先对账",
+                diagnostic(getattr(result, "reason", None), "费用未知，须先对账"),
                 retryable=False,
                 side_effect_state="unknown",
             )
@@ -536,7 +565,7 @@ class SummaryStage:
                 raise Waiting(TaskState.WAITING_AUTH, "analysis_model_unavailable")
             raise WorkerExecutionError(
                 "ANALYSIS_FAILED",
-                result.reason or "总结校验失败",
+                diagnostic(result.reason, "总结校验失败"),
                 retryable=result.kind == AgentOutcomeKind.RETRYABLE_FAILURE,
                 retry_after_seconds=result.retry_after_seconds,
                 side_effect_state="confirmed",
@@ -547,6 +576,8 @@ class SummaryStage:
                 await self.authority()
             except TaskSuperseded as exc:
                 raise TaskSuperseded(str(exc), confirmed=True) from exc
+        if key in self.saved:
+            return dict(self.saved[key]["output"])
         local_refs: list[str] = []
         try:
             if supplement and isinstance(result, IncompleteChapter):

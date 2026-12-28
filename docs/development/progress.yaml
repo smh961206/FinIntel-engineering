@@ -1286,6 +1286,7 @@ tasks:
       scope: 2026-12-28 API 和 Web 已部署 P0、纠错、分句分段和主题统计。三场历史数据计数与页面回放通过，待自然实播与移动真机。
       deployment: 2023ef8b 定向发布，保留 rec-e0a5a509 已有功能。API 332e2a352f1d、Web b40c816797d7，录制器未切换。
       performance: 1794a492 本机已发布。三场已结束直播进度查询中位耗时分别下降 50.0%、61.4%、54.3%，同场摘要一致。高负载尾延迟和实播待验。
+      performance_1s: f68196d9 已上线 API 54c4cfa6592f、Web e856d919be57。3533 任务场中位 1020 → 643 ms，稳定复测 508 ms，5/5 低于一秒。隔离六并发连接峰值 6 → 2。正式登录 HTTP 两组中位 2547 和 952 ms，首开弹窗 1968 和 1373 ms，高负载及首开仍待优化。录制器未切换，定向包保留旧版两项静音包测试差异。
       evidence: docs/development/M1-04/ai-progress.md
     release_f0c9fa27: 跨场返回时先复核场次详情与回放索引再预载已上线。窄屏首次详情替代响应已核验，跨场不一致数据仍待核验。
     playback_controls_319: 5e25f5a4 已部署本机 Web。字幕一键开关与五档回看经隔离 Chrome 合成视频复验通过，真机与真实长场待验。见 docs/development/R2.md。
@@ -1586,9 +1587,10 @@ tasks:
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
     remaining: ADR-321 的选场、版本交集与四区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
+    playback_real: 2026-12-28 17:58 UI-042，progress-fast-f68196d9 真实登录，160 段已封存长场抽测、跨片、断流恢复、音频切换、循环和同机双会话收藏读写通过。未连续播完整场。第二台实体设备当前不可用，双机待验。本次无服务变更，见 docs/development/R2.md。
     playback_preload: 2026-12-28 17:46 UI-042，549c7c53 修复当前直播与任务标签抢先读取详情，整组连续两轮 690/690 通过。仅独立发布 Web，录制器不变。部署前后隔离 Chrome 两种宽度延迟加载验证通过，见 docs/development/R2.md。
-    playback_sync: 2026-12-28 17:34 UI-042，ADR-324，8887e7f0 在 progress-1794a492 上独立发布 API 和 Web。收藏同步、备注和 A-B 循环已分层验证。当时整组预加载等待未通过，已在 playback_preload 复验。真实双设备和长场待验，见 docs/development/R2.md。
-    playback_p1: 2026-12-28 17:13 UI-042，ADR-323，04fd9a2c 在 ai-320-2023ef8b 基础上独立更新本机 API 和 Web，纯音频、剧场模式、本机重点收藏已通过挂载包合成样本验证。录制器不变。真实长场及真机待验，见 docs/development/R2.md。
+    playback_sync: 2026-12-28 17:34 UI-042，ADR-324，8887e7f0 在 progress-1794a492 上独立发布 API 和 Web。收藏同步、备注和 A-B 循环已分层验证。当时整组预加载等待未通过，已在 playback_preload 复验。长场抽测见 playback_real，双机待验，见 docs/development/R2.md。
+    playback_p1: 2026-12-28 17:13 UI-042，ADR-323，04fd9a2c 在 ai-320-2023ef8b 基础上独立更新本机 API 和 Web，纯音频、剧场模式、本机重点收藏已通过挂载包合成样本验证。录制器不变。长场抽测见 playback_real，移动真机待验，见 docs/development/R2.md。
     recording_process: UI-042、D07-09、D07-15。3d218ad1 合入，诊断、轮询历史及封存统计按 e0a5a509 范围本机部署。待自然实播和真机，外部上传和生产回收未接入。见 docs/development/M1-05.md。
     playback_controls: 2026-12-28 16:34 UI-042 播放器 P0 随 eace112b 本机 Web 独立上线，含 0bc66ad8 移除底栏和 e1fb14e7 四项优化。挂载包通过合成 MP4、HLS 浏览器回归。真实长场、登录态及真机待验，见 R2.md。
     ai_progress_320:
@@ -1597,6 +1599,7 @@ tasks:
       scope: 2026-12-28 API 和 Web 已部署 P0、纠错、分句分段和主题统计。三场历史数据计数与页面回放通过，待自然实播与移动真机。
       deployment: 2023ef8b 定向发布，保留 rec-e0a5a509 已有功能。API 332e2a352f1d、Web b40c816797d7，录制器未切换。
       performance: 1794a492 本机已发布。三场已结束直播进度查询中位耗时分别下降 50.0%、61.4%、54.3%，同场摘要一致。高负载尾延迟和实播待验。
+      performance_1s: f68196d9 已上线 API 54c4cfa6592f、Web e856d919be57。3533 任务场中位 1020 → 643 ms，稳定复测 508 ms，5/5 低于一秒。隔离六并发连接峰值 6 → 2。正式登录 HTTP 两组中位 2547 和 952 ms，首开弹窗 1968 和 1373 ms，高负载及首开仍待优化。录制器未切换，定向包保留旧版两项静音包测试差异。
       evidence: docs/development/M1-04/ai-progress.md
     requirement_documents: [docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md]
     reading_tab_icons_317: 2026-12-28 阅读页签等宽排列，状态图标原位切换，列表保留一枚总结标签。Web 022ead97 已上线，后续 e1fb14e7 保留此改动。可访问的页面资源和三场只读数据经隔离浏览器复验，见 R2.md。登录后与真机待验。
@@ -1614,7 +1617,7 @@ tasks:
     resume_candidate: 候选 f1a5dee1 含 87caea29 的可见合句分片定位和手动移开后首行续读，未据此认定发布或真机通过。见 docs/development/consistency-20261228/README.md。
     evidence: [docs/development/R1.md, docs/development/R2.md]
     completed_scope: UI-042 离线开发。总览任务范围隔离、监控直达及在播账号核对。近期直播带入平台与北京发现日，原查询隔离，复核最近三场本机续读。分来源恢复筛选及页码。桌面分栏、窄屏收起画面、手动阅读、按原分片跨页续读、回看倍速、快捷键、按证据连续观看和核对原始时间，以及独立字幕、原稿校时读取见 R2.md。旧版换稿和主题跳稿记录仅适用于原版本。已修正失效引用、旧选区、续播首帧与同起点字幕。合入 cf79b71c，发布子集通过离线跨包回归，尚未切换。
-    remaining: ADR-320 弹窗已上线并核对桌面及窄屏，真机待验五阶段样式、异常展开、窄屏和返回。按 R2.md 复查发布条件。待核对长场字幕、双稿查询的 PG17 实测、移动真机短总结、校对正文与选区、按主题归集、真实长场断流和跨端恢复、导出发布及其余确认项。正式依赖 M1-02、M1-04、M1-07、M1-10 未通过。真机、实播和外部发布未验收。
+    remaining: ADR-320 弹窗已上线并核对桌面及窄屏，真机待验五阶段样式、异常展开、窄屏和返回。按 R2.md 复查发布条件。待核对长场字幕、双稿查询的 PG17 实测、移动真机短总结、校对正文与选区、按主题归集、实体双机收藏同步和跨端恢复、导出发布及其余确认项。正式依赖 M1-02、M1-04、M1-07、M1-10 未通过。真机、实播和外部发布未验收。
   M1-12:
     status: in_progress
     evidence: [docs/development/R1.md]
@@ -1626,6 +1629,7 @@ tasks:
     evidence: []
     remaining: UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
   M1-14:
+    source_guard_20261228: 本地发布冲突退避、总结检查点和分阶段诊断。真实断电和新场验收保留，详见 docs/development/M1-14-source-guard.md。
     handoff_20261228: 14:07 本机一次性获批首升完成。原三台逐台自然退出，整组核账后主、批1、批2 依次上线 3b7977d2，控制端独立、队列注册 317 至 319，其他六台未变。18 次快照任务和费用无增量。见 docs/development/M1-14-bootstrap.md。
     bootstrap_b9: 2026-12-28 基线 66728fd9。独立 PG17.12 同名双批接管、最后取单、控制端中断和 Docker 探针复起。五件 Fake 各成功一次。首升诊断增加 --jobs，两组重放均阻断，回归 95 项通过。现场未部署。见 docs/development/M1-14-bootstrap.md。
     bootstrap_b8: 2026-12-28 基线 bdb043a9。原镜像与 373 文件旧版在独立 PG17.12 验证，主 80 秒、批 78 秒跨初次租约后自然退出。候选 3b7977d2 与回退包 f0c9fa27 均验受控排空及接续，回退后再次排空。12 件 Fake 各成功一次，六个试验进程零重启，现网 9 个实例未变。详见 docs/development/M1-14-bootstrap.md。
@@ -1644,6 +1648,7 @@ tasks:
     evidence:
     - docs/development/M1-14.md
     - docs/development/M1-14-bootstrap.md
+    - docs/development/M1-14-source-guard.md
     - scripts/test_worker_bootstrap_signal.py
     - scripts/worker_bootstrap_check.py
     - scripts/test_worker_bootstrap_check.py

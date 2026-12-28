@@ -4200,6 +4200,8 @@ export interface components {
         TaskFailureGroup: {
             /** @enum {unknown} */
             state: "FAILED" | "LOST";
+            /** @description 仅使用已登记的调用故障分类，不返回外部响应或原始异常。 */
+            label?: string;
             code: string | null;
             count: number;
             first_attempt: number;

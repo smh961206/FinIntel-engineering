@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.ai.errors import AIError
 from finintel.ai.service_policy import external_admission
 from finintel.db.invariants import release_unsubmitted_reservation, reserve_budget
+from finintel.db.local_retry import local_transaction
 from finintel.db.models import (
     AgentRun,
     AuditLog,
@@ -378,6 +379,7 @@ class BudgetService:
             await uow.commit()
             return result
 
+    @local_transaction
     async def settle(
         self,
         reservation_id: uuid.UUID,

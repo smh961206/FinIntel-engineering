@@ -37,6 +37,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.live_health import stage_health
+from finintel.runtime.api import _attempt_dto
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_context import read_task_contexts
 from finintel.runtime.task_delivery import (
@@ -446,6 +447,30 @@ async def _check(platform: str) -> None:
                 ("FAILED", now),
                 ("LOST", None),
             ]
+
+            # 同一失败大类按主线登记的真实故障区分，详情和逐次记录必须一致。
+            diagnosed = topic("FAILED", "diagnostics")
+            for number, diagnostic_code in enumerate(("MODEL_SCHEMA", "MODEL_JSON"), 1):
+                record = TaskAttempt(
+                    task_id=diagnosed.id,
+                    attempt_no=number,
+                    fence=number,
+                    state="FAILED",
+                    error={"code": "ANALYSIS_FAILED", "reason": diagnostic_code + ":不公开"},
+                    ended_at=now,
+                )
+                db.add(record)
+                await db.flush()
+                assert _attempt_dto(record).error_code == diagnostic_code
+            diagnostics = (await read_task_contexts(db, [diagnosed], detail=True))[
+                diagnosed.id
+            ].issue_history
+            assert diagnostics
+            assert not diagnostics.retry_succeeded
+            assert diagnostics.groups
+            assert [g.code for g in diagnostics.groups] == ["MODEL_JSON", "MODEL_SCHEMA"]
+            assert all(g.label for g in diagnostics.groups)
+            assert "不公开" not in diagnostics.model_dump_json()
 
             # 显式分章补救不属于该工作流，同工作流仍须核验后续正式发布。
             # 多个历史失败共享同一发布，缺显式来源的 NULL 不能被过滤掉。

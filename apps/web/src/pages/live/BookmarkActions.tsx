@@ -1,4 +1,4 @@
-import { Bookmark, List, X, Pencil, Repeat2, RefreshCw } from "lucide-react";
+import { Bookmark, ChevronDown, X, Pencil, Repeat2, RefreshCw } from "lucide-react";
 import { useId, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
 import { Button } from "../../components/ui/button";
@@ -38,6 +38,8 @@ export function BookmarkActions({
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const editorId = useId();
   const [open, setOpen] = useState(false);
+  const [expandLoop, setExpandLoop] = useState(false);
+  const showLoop = expandLoop || !!loop;
   const { marks, error, update } = bookmarks;
   const [draft, setDraft] = useState<{
     ms: number;
@@ -59,13 +61,13 @@ export function BookmarkActions({
     position !== null && marks.some((ms) => Math.floor(ms / 1000) === Math.floor(position / 1000));
   const action = selected ? "取消当前重点" : "收藏当前重点";
   return (
-    <div ref={setContainer} className="flex items-center rounded-control bg-black/70 text-white">
+    <div ref={setContainer} className="flex items-center rounded-full bg-white/10">
       <button
         type="button"
         aria-label={action}
         aria-pressed={selected}
         title={action}
-        className="grid size-8 place-items-center rounded-control hover:bg-white/15 disabled:opacity-40 pointer-coarse:h-11"
+        className="grid size-9 place-items-center rounded-full hover:bg-white/15 disabled:opacity-40 pointer-coarse:size-11"
         disabled={position === null || busy}
         onClick={() => {
           const ms = current();
@@ -78,31 +80,31 @@ export function BookmarkActions({
       >
         <Bookmark
           aria-hidden
-          className={cn("size-4", selected && "fill-amber-300 text-amber-300")}
+          className={cn("size-[18px]", selected && "fill-amber-300 text-amber-300")}
         />
       </button>
       <Popover
         open={open}
         onOpenChange={(next) => {
           setOpen(next);
+          if (!next) setExpandLoop(false);
           if (next && !busy) sync?.refresh();
         }}
       >
         <PopoverTrigger
           aria-label="重点收藏"
           title="重点收藏与 A-B 循环"
-          className="flex h-8 min-w-8 items-center justify-center gap-1 rounded-control px-1 hover:bg-white/15 data-[state=open]:bg-white/20 pointer-coarse:h-11"
+          className="relative flex h-9 min-w-7 items-center justify-center rounded-full px-1 text-white/85 hover:bg-white/15 data-[state=open]:bg-white/20 pointer-coarse:h-11 pointer-coarse:min-w-9"
         >
           {loop ? (
             <span className="font-medium text-amber-300">{selectingEnd ? "A" : "A-B"}</span>
-          ) : (
-            <List aria-hidden className="size-4" />
-          )}
-          {!loop && marks.length > 0 && (
-            <span aria-live="polite" className="text-amber-300 tabular-nums @max-[20rem]:sr-only">
+          ) : marks.length > 0 ? (
+            <span aria-live="polite" className="tabular-nums">
               {marks.length}
             </span>
-          )}
+          ) : null}
+          <ChevronDown aria-hidden className="size-3.5" />
+          {error && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-amber-400" />}
         </PopoverTrigger>
         <PopoverContent
           container={fullscreen ? container : null}
@@ -111,26 +113,34 @@ export function BookmarkActions({
           className="w-[23rem] p-3 text-sm"
         >
           <div className="flex items-center justify-between gap-2">
-            <h3 className="font-medium">重点收藏 · {marks.length}</h3>
-            {sync && (
+            <h3 className="mr-auto font-medium">重点收藏 · {marks.length}</h3>
+            {!draft && !loop && (
               <Button
                 type="button"
                 size="compact"
                 variant="ghost"
+                aria-expanded={expandLoop}
+                onClick={() => setExpandLoop(!expandLoop)}
+              >
+                <Repeat2 aria-hidden />
+                A-B 循环
+                <ChevronDown aria-hidden className={cn(expandLoop && "rotate-180")} />
+              </Button>
+            )}
+            {sync && (
+              <Button
+                type="button"
+                size="iconCompact"
+                variant="ghost"
                 disabled={busy && !error}
                 onClick={sync.refresh}
+                title="刷新收藏"
                 aria-label="刷新收藏"
               >
                 <RefreshCw aria-hidden />
-                {busy && !error ? "同步中" : "刷新"}
               </Button>
             )}
           </div>
-          <p className="mt-1 text-xs text-muted">
-            {sync
-              ? "同一服务内同步，收藏不会延长录像保留期。"
-              : "仅保存在此浏览器，收藏不会延长录像保留期。"}
-          </p>
           {error && (
             <p role="alert" className="pt-2 text-xs text-danger">
               {error}
@@ -203,40 +213,48 @@ export function BookmarkActions({
             </div>
           ) : (
             <>
-              <div className="my-2 rounded-lg bg-surface-muted p-2">
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="mr-auto inline-flex items-center gap-1 text-xs font-medium">
-                    <Repeat2 className="size-4" aria-hidden />
-                    A-B 循环
-                  </span>
-                  {!loop?.end && (
-                    <Button
-                      type="button"
-                      size="compact"
-                      disabled={position === null}
-                      onClick={() => choose(current())}
-                    >
-                      设当前为 {point} 点
-                    </Button>
-                  )}
+              {showLoop && (
+                <div className="my-2 rounded-lg bg-surface-muted p-2">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="mr-auto text-xs text-muted">
+                      {loop ? "A-B 循环" : "从播放位置或收藏中选点"}
+                    </span>
+                    {!loop?.end && (
+                      <Button
+                        type="button"
+                        size="compact"
+                        disabled={position === null}
+                        onClick={() => choose(current())}
+                      >
+                        设当前为 {point} 点
+                      </Button>
+                    )}
+                    {loop && (
+                      <Button
+                        type="button"
+                        size="compact"
+                        onClick={() => {
+                          selectLoop(null);
+                          setExpandLoop(false);
+                        }}
+                      >
+                        {selectingEnd ? "取消选点" : "退出循环"}
+                      </Button>
+                    )}
+                  </div>
                   {loop && (
-                    <Button type="button" size="compact" onClick={() => selectLoop(null)}>
-                      {selectingEnd ? "取消选点" : "退出循环"}
-                    </Button>
+                    <p role="status" className="mt-1 text-xs tabular-nums text-accent">
+                      A {format(loop.start, true)} ·{" "}
+                      {loop.end === null ? "请选择稍后的 B 点" : "B " + format(loop.end, true)}
+                    </p>
+                  )}
+                  {loopMessage && (
+                    <p role="alert" className="mt-1 text-xs text-danger">
+                      {loopMessage}
+                    </p>
                   )}
                 </div>
-                {loop && (
-                  <p role="status" className="mt-1 text-xs tabular-nums text-accent">
-                    A {format(loop.start, true)} ·{" "}
-                    {loop.end === null ? "请选择稍后的 B 点" : "B " + format(loop.end, true)}
-                  </p>
-                )}
-                {loopMessage && (
-                  <p role="alert" className="mt-1 text-xs text-danger">
-                    {loopMessage}
-                  </p>
-                )}
-              </div>
+              )}
               {!marks.length && !error && !busy && (
                 <p className="py-4 text-center text-muted">点击书签图标，收藏当前播放位置</p>
               )}
@@ -267,7 +285,7 @@ export function BookmarkActions({
                             </span>
                           )}
                         </button>
-                        {!loop?.end && (
+                        {showLoop && !loop?.end && (
                           <Button
                             type="button"
                             size="iconCompact"

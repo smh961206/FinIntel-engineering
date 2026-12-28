@@ -11448,6 +11448,9 @@ components:
       required: [state, code, count, first_attempt, last_attempt, first_at, last_at]
       properties:
         state: {enum: [FAILED, LOST]}
+        label:
+          type: string
+          description: 仅使用已登记的调用故障分类，不返回外部响应或原始异常。
         code: {type: [string, 'null'], pattern: '^[a-zA-Z][a-zA-Z0-9_]{0,79}$'}
         count: {type: integer, minimum: 1}
         first_attempt: {type: integer, minimum: 1}

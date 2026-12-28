@@ -60,7 +60,7 @@ export function TaskIssueHistory({ task, error }: { task: Task; error: string | 
         <ol className="divide-y divide-border border-t border-border">
           {groups.map((group) => {
             const code = safeErrorCode(group.code);
-            const label = knownTaskReason(code);
+            const label = group.label ?? knownTaskReason(code);
             const first = group.first_at ? formatBeijingTime(group.first_at) : "时间未留存";
             const last = group.last_at ? formatBeijingTime(group.last_at) : "时间未留存";
             return (

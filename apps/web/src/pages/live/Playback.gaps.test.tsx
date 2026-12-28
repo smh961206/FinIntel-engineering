@@ -42,10 +42,10 @@ it("画面下方不保留模式栏，仅在已核验断流的画面内设置观�
   const media = screen.getByRole("region", { name: "媒体回放" });
   const frame = media.lastElementChild;
   expect(frame).toContainElement(video());
-  expect(frame).toContainElement(action("回放设置"));
+  expect(frame).toContainElement(action("更多播放选项"));
   expect(screen.queryByRole("group", { name: "回放缺口处理" })).toBeNull();
-  fireEvent.click(action("回放设置"));
-  expect(frame).toContainElement(screen.getByRole("dialog", { name: "回放设置" }));
+  fireEvent.click(action("更多播放选项"));
+  expect(frame).toContainElement(screen.getByRole("dialog", { name: "播放选项" }));
   expect(action("连续观看")).toHaveAttribute("aria-pressed", "true");
   fireEvent.keyDown(action("连续观看"), { key: "ArrowRight" });
   expect(action("核对原始时间")).toHaveAttribute("aria-pressed", "true");
@@ -53,9 +53,15 @@ it("画面下方不保留模式栏，仅在已核验断流的画面内设置观�
   fireEvent.keyDown(action("核对原始时间"), { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
   page.rerender(view({ ...archive, media_gap_pending: true }));
-  expect(screen.queryByRole("button", { name: "回放设置" })).toBeNull();
+  fireEvent.click(action("更多播放选项"));
+  expect(screen.queryByRole("group", { name: "回放缺口处理" })).toBeNull();
+  expect(action("剧场模式")).toBeVisible();
+  fireEvent.click(action("更多播放选项"));
   page.rerender(view({ ...archive, items: [before] }));
-  expect(screen.queryByRole("button", { name: "回放设置" })).toBeNull();
+  fireEvent.click(action("更多播放选项"));
+  expect(screen.queryByRole("group", { name: "回放缺口处理" })).toBeNull();
+  expect(action("剧场模式")).toBeVisible();
+  fireEvent.click(action("更多播放选项"));
 });
 
 it("下一片确实播放前不推进进度或显示略过，回查停在原始刻度", () => {
@@ -84,7 +90,7 @@ it.each(["请求失败", "暂停", "切换模式", "重新核验", "超时"] as 
           fireEvent.click(action("暂停"));
           break;
         case "切换模式":
-          fireEvent.click(screen.getByRole("button", { name: "回放设置" }));
+          fireEvent.click(screen.getByRole("button", { name: "更多播放选项" }));
           fireEvent.click(action("核对原始时间"));
           break;
         case "重新核验":
@@ -115,12 +121,12 @@ it("主动定位即使连续观看也保留缺口，切换模式不改变位置�
   fireEvent.playing(video());
   fireEvent.change(slider(), { target: { value: "5100" } });
   expect(slider()).toHaveValue("5100");
-  fireEvent.click(screen.getByRole("button", { name: "回放设置" }));
+  fireEvent.click(screen.getByRole("button", { name: "更多播放选项" }));
   fireEvent.click(action("核对原始时间"));
   expect(slider()).toHaveValue("5100");
   page.unmount();
   render(view());
-  fireEvent.click(screen.getByRole("button", { name: "回放设置" }));
+  fireEvent.click(screen.getByRole("button", { name: "更多播放选项" }));
   expect(action("核对原始时间")).toHaveAttribute("aria-pressed", "true");
   fireEvent.playing(video());
   fireEvent.ended(video());
@@ -218,6 +224,13 @@ it("断流中的旧收藏只能移除，切换为纯音频后单片和预载请�
   localStorage.setItem(key, "[4500]");
   render(view());
   fireEvent.click(action("重点收藏"));
+  expect(action("A-B 循环")).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("button", { name: "设当前为 A 点" })).toBeNull();
+  fireEvent.click(action("A-B 循环"));
+  expect(action("设为 A 点 00:00:04")).toBeDisabled();
+  expect(action("设当前为 A 点")).toBeVisible();
+  fireEvent.click(action("A-B 循环"));
+  expect(screen.queryByRole("button", { name: "设为 A 点 00:00:04" })).toBeNull();
   expect(screen.getByText("录像暂不可用").closest("button")).toBeDisabled();
   fireEvent.click(action("移除重点 00:00:04"));
   expect(localStorage.getItem(key)).toBeNull();

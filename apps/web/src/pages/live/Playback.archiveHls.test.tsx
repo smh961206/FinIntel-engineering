@@ -176,7 +176,7 @@ it("核对原始时间时，片内媒体缺口在回放提示并可跳到恢复�
   };
   render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={withGap} />);
   await waitFor(() => expect(engines).toHaveLength(1));
-  fireEvent.click(screen.getByRole("button", { name: "回放设置" }));
+  fireEvent.click(screen.getByRole("button", { name: "更多播放选项" }));
   fireEvent.click(screen.getByRole("button", { name: "核对原始时间" }));
   const video = screen.getByLabelText("录像播放器");
   fireEvent.playing(video);
@@ -230,7 +230,7 @@ it("核对原始时间时，媒体播放器一次跳过缺口仍在缺失起点�
   const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={interrupted} />);
   await waitFor(() => expect(engines).toHaveLength(1));
-  fireEvent.click(screen.getByRole("button", { name: "回放设置" }));
+  fireEvent.click(screen.getByRole("button", { name: "更多播放选项" }));
   fireEvent.click(screen.getByRole("button", { name: "核对原始时间" }));
   const video = screen.getByLabelText("录像播放器");
   fireEvent.playing(video);

@@ -165,3 +165,10 @@
 | 文档 | 按暂存快照执行 `scripts/adr_relations.py --check`、任务上下文、UI 文档及 ADR 关联测试 23 项和 `scripts/validate_final_design.py` |
 
 以上最终检查退出 0，未连真实平台或触发付费调用。
+
+### 与调用故障分类合并复测
+
+功能提交 `c86bf345` 后，主线 `12b5fed5` 已包含 M1-14 调用故障分类。在独立分支处理 `_attempt_dto` 冲突。逐次记录和异常汇总共用 [code_for](../../../backend/src/finintel/call_diagnostics.py)，先按已登记原因细分，回退只保留格式合规的错误码。历史分组的可选 `label` 仅取已登记中文解释。旧任务的故障提示不再追加到已恢复或归档的范围。保留主线新增的调用巡检、发布保护和播放器代码。
+
+- 上述后端测试加 `backend/tests/test_live_guardrails.py backend/tests/test_chapter_scope.py backend/tests/test_summary_stage_recovery.py`，共 237 项通过。Ruff 与 mypy 通过。隔离 PG17 重跑 17 项通过，新增同一 `ANALYSIS_FAILED` 下模型结构不符和 JSON 解析失败的逐次错误码与分组一致性断言，均未暴露原始异常文本。
+- Web、浏览器与暂存快照检查按上表复测。合并仅指主线已提交版本进入独立分支，不改变主线和已部署版本。

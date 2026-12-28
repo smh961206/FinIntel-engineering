@@ -25,6 +25,7 @@ from finintel.ai.models import (
 from finintel.ai.providers import FakeProvider
 from finintel.ai.resources import canonical_sha256
 from finintel.ai.runtime import AgentRuntime
+from finintel.call_diagnostics import diagnostic
 from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.models import (
     AgentRun,
@@ -720,7 +721,7 @@ class ReadingLayoutHandler:
             ):
                 raise WorkerExecutionError(
                     "READING_LAYOUT_FAILED",
-                    "分段结果未通过验证",
+                    diagnostic(getattr(result, "reason", None), "分段结果未通过验证"),
                     retryable=False,
                     side_effect_state=(
                         "unknown"
