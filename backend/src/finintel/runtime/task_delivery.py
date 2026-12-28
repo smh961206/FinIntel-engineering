@@ -45,6 +45,7 @@ from finintel.db.models import (
     VersionCitation,
     VersionInput,
 )
+from finintel.history import visible
 from finintel.runtime.exception_receipts import evidence, receipts
 from finintel.runtime.exception_receipts import receipt_uuid as _uuid
 from finintel.runtime.ledger_usage import reservation_runs
@@ -626,7 +627,15 @@ def delivery_state(task: Any = Task) -> ColumnElement[str]:
 center_state = delivery_state
 
 
-def _expanded_topics(pairs: CTE) -> CTE:
+def _recovery_columns(pairs: CTE, with_target: bool) -> list[ColumnElement[Any]]:
+    # 聚合、搜索和通知保留原去重粒度。仅详情需要核对一条实际可导航的交付。
+    columns: list[ColumnElement[Any]] = [pairs.c.task_id, pairs.c.same_workflow]
+    if with_target:
+        columns.append(pairs.c.later_id)
+    return columns
+
+
+def _expanded_topics(pairs: CTE, *, with_target: bool) -> CTE:
     """PT-003 在同一基线上等到新段时会扩窗。只认原窗口的有序前缀及实际发布凭据。"""
     failed, success = aliased(TaskAttempt), aliased(TaskAttempt)
     previous, published = aliased(AgentRun), aliased(AgentRun)
@@ -675,7 +684,7 @@ def _expanded_topics(pairs: CTE) -> CTE:
         .scalar_subquery()
     )
     return (
-        select(pairs.c.task_id, pairs.c.same_workflow)
+        select(*_recovery_columns(pairs, with_target))
         .select_from(pairs)
         .join(LiveSession, LiveSession.content_id == pairs.c.content_id)
         .join(failed, failed.task_id == pairs.c.task_id)
@@ -728,7 +737,9 @@ def _expanded_topics(pairs: CTE) -> CTE:
     )
 
 
-def _recovered_tasks(confirmed: CTE, scope: ColumnElement[bool]) -> CTE:
+def _recovered_tasks(
+    confirmed: CTE, scope: ColumnElement[bool], *, with_target: bool = False
+) -> CTE:
     """只在失败任务和同范围的后继任务间核对恢复证据。"""
     task = Task
     later = aliased(Task)
@@ -857,7 +868,7 @@ def _recovered_tasks(confirmed: CTE, scope: ColumnElement[bool]) -> CTE:
     # 同一失败可能匹配多个显式补救及后续发布。只有仍缺恢复证据的范围
     # 才需要读取正式报告。跨工作流的补救不能替代本工作流的核验。
     direct = (
-        select(matches.c.task_id, matches.c.same_workflow)
+        select(*_recovery_columns(matches, with_target))
         .where(matches.c.direct.is_(True))
         .distinct()
         .cte()
@@ -889,11 +900,11 @@ def _recovered_tasks(confirmed: CTE, scope: ColumnElement[bool]) -> CTE:
         .cte()
         .prefix_with("MATERIALIZED")
     )
-    expanded = _expanded_topics(matches)
+    expanded = _expanded_topics(matches, with_target=with_target)
     return union_all(
-        select(expanded.c.task_id, expanded.c.same_workflow),
-        select(direct.c.task_id, direct.c.same_workflow),
-        select(remaining.c.task_id, remaining.c.same_workflow).where(
+        select(*_recovery_columns(expanded, with_target)),
+        select(*_recovery_columns(direct, with_target)),
+        select(*_recovery_columns(remaining, with_target)).where(
             remaining.c.later_id.in_(select(published.c.later_id))
         ),
     ).cte()
@@ -963,3 +974,50 @@ async def read_delivery(db: AsyncSession, tasks: list[Task]) -> tuple[set[PyUUID
         if resolved:
             recovered.add(task_id)
     return delivered, recovered
+
+
+async def read_detail_delivery(
+    db: AsyncSession, task: Task
+) -> tuple[set[PyUUID], set[PyUUID], PyUUID | None]:
+    """在详情快照中复用同一次恢复核验。隐藏的后继仍可证明交付，但不能暴露编号。"""
+    if task.state != "FAILED" or not task.content_id:
+        delivered, recovered = await read_delivery(db, [task])
+        return delivered, recovered, None
+
+    confirmed = _confirmed_tasks(_owner.content_id == task.content_id)
+    pairs = _recovered_tasks(confirmed, Task.id == task.id, with_target=True)
+    targets = union_all(
+        select(pairs.c.later_id),
+        select(receipts.c.publisher)
+        .join(Task, Task.id == receipts.c.task_id)
+        .where(
+            Task.id == task.id,
+            receipts.c.finding == "BACKFILLED",
+            verified_exception(Task, "BACKFILLED"),
+        ),
+    ).subquery()
+    successor = aliased(Task)
+    # 同一工作流的后继优先，避免把另一个工作流的分章补齐当成本轮正式发布。
+    priority = (
+        [(successor.workflow_run_id == task.workflow_run_id).desc().nulls_last()]
+        if task.workflow_run_id
+        else []
+    )
+    target = (
+        select(successor.id)
+        .join(targets, targets.c.later_id == successor.id)
+        .join(LiveSession, LiveSession.content_id == successor.content_id)
+        .where(
+            successor.id != task.id,
+            successor.content_id == task.content_id,
+            visible("task", successor.id),
+            visible("live", LiveSession.id),
+        )
+        .order_by(*priority, successor.created_at, successor.id)
+        .limit(1)
+        .scalar_subquery()
+    )
+    resolved, key = (
+        await db.execute(select(_resolved_in(Task, pairs), target).where(Task.id == task.id))
+    ).one()
+    return set(), {task.id} if resolved else set(), key if resolved else None

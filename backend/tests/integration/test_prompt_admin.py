@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import os
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -20,12 +20,15 @@ from finintel.db.models import (
     Content,
     Creator,
     PromptVersion,
+    ProviderConfig,
     Task,
     TaskAttempt,
     TaskDispatchGeneration,
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.runtime.api import install_runtime_exception_handlers
+from finintel.runtime.models import PromptUsage
+from finintel.runtime.task_filters import TaskFilters, scope_counts
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -349,4 +352,96 @@ async def run_fields_scenario() -> None:
             await db.execute(delete(Task).where(Task.id == task_id))
             await db.execute(delete(Content).where(Content.id == content_id))
             await db.execute(delete(Creator).where(Creator.id == creator_id))
+        await database.dispose()
+
+
+def test_usage_filters_distinguish_business_runs_and_frozen_reviews() -> None:
+    asyncio.run(usage_scenario())
+
+
+async def usage_scenario() -> None:
+    database = Database(DatabaseSettings(os.environ["M301_PROMPT_TEST_DSN"]))
+    resources = AIResources(ROOT)
+    try:
+        await PromptSeedImporter(database, resources).import_all(publish=True)
+        snapshot = await PromptVersionService(database, resources).published_snapshot("PT-025")
+        version = snapshot.task.id
+        async with database.session() as db:
+            # 所有合成任务和运行只在当前事务内可见，退出会话即回滚。
+            provider = ProviderConfig(provider="deepseek", capability="chat", model_id=str(uuid4()))
+            fake = ProviderConfig(provider="fake", capability="chat", model_id=str(uuid4()))
+            db.add_all([provider, fake])
+            await db.flush()
+
+            async def make(kind: str, side: str = "") -> Task:
+                inputs = {side: [str(version)]} if side else {}
+                task = Task(
+                    kind=kind,
+                    state="QUEUED",
+                    idempotency_key=str(uuid4()),
+                    input_manifest={"semantic_inputs": inputs},
+                )
+                db.add(task)
+                await db.flush()
+                return task
+
+            async def attach(task: Task, config: ProviderConfig, simulated: bool = False) -> None:
+                attempt = TaskAttempt(
+                    task_id=task.id,
+                    dispatch_generation=0,
+                    attempt_no=1,
+                    fence=1,
+                    state="SUCCEEDED",
+                )
+                db.add(attempt)
+                await db.flush()
+                for _ in range(2):
+                    run = AgentRun(
+                        task_attempt_id=attempt.id,
+                        provider_config_id=config.id,
+                        agent_kind="PT-025",
+                        model_snapshot={"simulated": simulated},
+                        compiled_prompt="合成运行",
+                        input_manifest={},
+                        state="VALIDATED",
+                    )
+                    db.add(run)
+                    await db.flush()
+                    db.add(
+                        AgentPromptVersion(
+                            agent_run_id=run.id,
+                            prompt_version_id=version,
+                            position=0,
+                        )
+                    )
+                await db.flush()
+
+            formal = await make("live_segment.correct")
+            await attach(formal, provider)
+            await attach(await make("live_segment.correct"), fake)
+            await attach(await make("live_segment.correct"), provider, simulated=True)
+            baseline = await make("prompt.test", "baseline_ids")
+            candidate = await make("prompt.test.correction", "candidate_ids")
+            historical = await make("prompt.test.correction")
+            await attach(historical, provider)
+            await make("prompt.test")
+            await make("live_segment.correct", "candidate_ids")
+            cases: tuple[tuple[PromptUsage, str | None, set[UUID]], ...] = (
+                ("production", None, {formal.id}),
+                ("review", None, {baseline.id, candidate.id, historical.id}),
+                ("review", provider.model_id, {historical.id}),
+            )
+            for usage, model, expected in cases:
+                filters = TaskFilters(
+                    prompt_version_id=version,
+                    prompt_usage=usage,
+                    model_id=model,
+                    include_summary=True,
+                )
+                query, total, summary = await scope_counts(db, filters.query(), filters)
+                assert total == len(expected)
+                assert summary is not None
+                assert summary.active == total
+                assert {row.id for row in await db.scalars(query)} == expected
+    finally:
         await database.dispose()

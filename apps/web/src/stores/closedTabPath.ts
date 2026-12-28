@@ -1,3 +1,4 @@
+import { readUsageScope, usageKeys, usageReturn } from "../pages/promptUsage";
 import { readTaskFilters, taskFilterKeys } from "../pages/taskFilters";
 import { navigationItems } from "../components/navigation";
 import { taskStateLabels } from "../components/taskStatus";
@@ -62,11 +63,21 @@ export function canReopenTab(path: string): boolean {
       (params.size === 1 && (get("monitor") === "all" || uuid(get("monitor"))))
     );
   if (page === "/tasks") {
-    if (params.has("from")) return isOverviewTaskScope(params);
+    const usage = readUsageScope(params);
+    if (usage === null) return false;
+    if (!usage && params.has("from")) return isOverviewTaskScope(params);
     if (!readTaskFilters(params)) return false;
     for (const [key, value] of params) {
+      if (usage && usageKeys.includes(key)) continue;
       if (taskFilterKeys.some((name) => name === key)) continue;
       if (key === "live_session_id" && uuid(value)) continue;
+      if (
+        key === "picked" &&
+        value === "1" &&
+        params.has("live_session_id") &&
+        !params.has("metric")
+      )
+        continue;
       if (key === "sequence" && params.has("live_session_id") && readSequenceFilter(value) !== null)
         continue;
       if (key === "state" && (isTaskStateFilter(value) || Object.hasOwn(taskStateLabels, value)))
@@ -77,6 +88,7 @@ export function canReopenTab(path: string): boolean {
     }
     return true;
   }
+  if (module === "prompts" && usageReturn(params, id)) return true;
   const review = ["reviewTemplate", "reviewVersion", "reviewTask"].every((key) => uuid(get(key)));
   if (module === "tasks" && detail) {
     if (get("from") === "live") return params.size === 2 && uuid(get("live_session_id"));

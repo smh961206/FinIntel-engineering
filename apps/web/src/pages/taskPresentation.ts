@@ -457,6 +457,10 @@ const reasonLabels = new Map([
   ["input_superseded", "输入已更新，旧任务已停止执行。"],
   ["analysis_model_unavailable", "分析模型暂不可用"],
   ["platform_authorization_required", "平台需要重新验证授权"],
+  ["PROVIDER_TIMEOUT", "服务响应超时"],
+  ["AUDIO_MISSING", "音频不可用"],
+  ["ASR_FAILED", "转写未取得可用结果"],
+  ["CORRECTION_FAILED", "校对未取得可用结果"],
   ["ASR_CONFIG_CHANGED", "转写服务配置已变化"],
   ["ASR_INPUT_INVALID", "转写输入无效"],
   ["ASR_SEQUENCE_CONFLICT", "转写序号冲突"],
@@ -498,19 +502,80 @@ const controlDescriptions = {
   cancel_requested: "已请求取消，正在等待确认。",
 };
 
+// 进度和通知只展示已登记原因，任务详情另保留可核对的安全代码。
+export function knownTaskReason(reason?: string | null) {
+  return reason ? reasonLabels.get(reason) : undefined;
+}
+
 export function taskReasonLabel(reason?: string | null) {
   if (!reason) return null;
   return (
-    reasonLabels.get(reason) ??
+    knownTaskReason(reason) ??
     safeErrorCode(reason) ??
     (/^[\p{Script=Han}，。、；！？ ]{1,80}$/u.test(reason) ? reason : null)
   );
+}
+
+export function historyAvailable(task: Task) {
+  return (
+    !!task.context?.issue_history ||
+    task.state === "FAILED" ||
+    task.state === "RETRY_WAITING" ||
+    taskDisplayState(task) === "REPLACED"
+  );
+}
+
+export function successorFor(task: Task, error?: string | null) {
+  const display = taskDisplayState(task, error);
+  const session = visibleSession(task);
+  const id = readSessionFilter(
+    display === "REPLACED"
+      ? (task.context?.replacement_task_id ?? null)
+      : display === "RECOVERED" && session && task.context?.historical_state === "RECOVERED"
+        ? (task.context.recovery_task_id ?? null)
+        : null,
+  );
+  if (!id || id.toLowerCase() === task.id.toLowerCase()) return null;
+  return { id, source: task.id, session };
+}
+
+export function recoveryReturn(state: unknown, task: Task) {
+  if (!state || typeof state !== "object" || !("recoveryOrigin" in state)) return null;
+  const origin = state.recoveryOrigin;
+  if (
+    !origin ||
+    typeof origin !== "object" ||
+    !("id" in origin) ||
+    origin.id !== task.id ||
+    !("source" in origin) ||
+    typeof origin.source !== "string" ||
+    !readSessionFilter(origin.source) ||
+    origin.source.toLowerCase() === task.id.toLowerCase() ||
+    !("session" in origin) ||
+    origin.session !== visibleSession(task)
+  )
+    return null;
+  return typeof origin.session === "string" && "fromLive" in origin && origin.fromLive === true
+    ? liveTaskHref(origin.source, origin.session)
+    : "/tasks/" + origin.source;
 }
 
 export function taskStatusInfo(task: Task, error?: string | null) {
   const terminal = terminalTaskStates.includes(task.state);
   const display = taskDisplayState(task, error);
   const completed = display === "SUCCESS";
+  const historical = display === "RECOVERED" || display === "REPLACED" || display === "ARCHIVED";
+  const retryDelivered = completed && task.context?.issue_history?.retry_succeeded === true;
+  const impact =
+    display === "RECOVERED"
+      ? "原任务仍记为失败，后续已核实交付，无需重复提交。"
+      : display === "REPLACED"
+        ? "输入版本已变化，请查看新任务的结果。"
+        : display === "ARCHIVED"
+          ? "归档只改变关注状态，原有产出和费用记录保持不变。"
+          : retryDelivered
+            ? "重试后已交付"
+            : null;
   const partialCoverage = task.outcome?.coverage_state === "PARTIAL";
   const failed = display === "FAILED" || display === "UNDELIVERED";
   const retry = task.state === "RETRY_WAITING" && task.control === "none";
@@ -521,6 +586,7 @@ export function taskStatusInfo(task: Task, error?: string | null) {
     controlled &&
     ["pause_requested", "user_paused", "cancel_requested"].includes(task.reason ?? "");
   const reason =
+    historical ||
     completed ||
     !task.reason ||
     redundant ||
@@ -554,6 +620,10 @@ export function taskStatusInfo(task: Task, error?: string | null) {
                           ? "任务未交付"
                           : (controlled ?? taskStateDescription(task));
   return {
+    display,
+    historical,
+    retryDelivered,
+    impact,
     terminal,
     failed,
     retry,
@@ -566,6 +636,25 @@ export function taskStatusInfo(task: Task, error?: string | null) {
   };
 }
 
+export const taskWaitConditions = {
+  WAITING_DEPENDENCY: "前置任务完成后将继续执行。",
+  WAITING_BUDGET: "任务正在等待费用条件满足，已登记的执行上下文会保留。",
+  WAITING_AUTH: "任务正在等待授权或服务就绪。",
+};
+
+export function noticeWaitCondition(reason: string) {
+  switch (reason) {
+    case "PIPELINE_WAITING_AUTH":
+      return taskWaitConditions.WAITING_AUTH;
+    case "PIPELINE_WAITING_BUDGET":
+      return taskWaitConditions.WAITING_BUDGET;
+    case "PIPELINE_WAITING_DEPENDENCY":
+      return taskWaitConditions.WAITING_DEPENDENCY;
+    default:
+      return null;
+  }
+}
+
 function taskStateDescription(task: Task) {
   switch (task.state) {
     case "PENDING":
@@ -575,13 +664,12 @@ function taskStateDescription(task: Task) {
     case "RUNNING":
       return "任务正在后台执行，离开此页面不会中断。";
     case "WAITING_DEPENDENCY":
-      return "前置任务完成后将继续执行。";
     case "WAITING_BUDGET":
-      return "任务正在等待费用条件满足，已登记的执行上下文会保留。";
+      return taskWaitConditions[task.state];
     case "WAITING_AUTH":
       return isPlatformAuth(task)
         ? "完成对应的平台授权验证后将继续执行。"
-        : "任务正在等待授权或服务就绪。";
+        : taskWaitConditions.WAITING_AUTH;
     case "RETRY_WAITING":
       return "本次尝试未完成，正在等待系统重试。";
     case "PARTIAL_SUCCESS":

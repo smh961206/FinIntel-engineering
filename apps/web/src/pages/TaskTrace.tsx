@@ -238,15 +238,24 @@ function PromptSnapshot({ snapshot }: { snapshot: ApiSchemas["TaskPromptSnapshot
   );
 }
 
+function callTotals(call: ApiSchemas["TaskCall"]) {
+  const tokens =
+    call.input_tokens == null && call.output_tokens == null
+      ? null
+      : (call.input_tokens ?? 0) + (call.output_tokens ?? 0);
+  const amount =
+    call.amount === null
+      ? states[call.state]
+      : billAmount(call.amount, call.currency, call.estimated, call.cost_sources);
+  return { amount, usage: formatUsage(tokens, call.audio_seconds) };
+}
+
 function CallRow({ call, match }: { call: ApiSchemas["TaskCall"]; match: RequestTarget }) {
   const { taskId } = useParams();
   const [showIds, setShowIds] = useState(false);
   const [manual, setManual] = useState<string | null>(null);
   const supplierAttempts = call.supplier_attempts ?? [];
-  const tokens =
-    call.input_tokens == null && call.output_tokens == null
-      ? null
-      : (call.input_tokens ?? 0) + (call.output_tokens ?? 0);
+  const { amount, usage: totalUsage } = callTotals(call);
   const usage = [
     call.input_tokens != null && "输入 " + String(call.input_tokens) + " Token",
     call.output_tokens != null && "输出 " + String(call.output_tokens) + " Token",
@@ -261,17 +270,14 @@ function CallRow({ call, match }: { call: ApiSchemas["TaskCall"]; match: Request
     ]
       .filter(Boolean)
       .join(" · ") || "模型未记录";
-  const amount =
-    call.amount === null
-      ? states[call.state]
-      : billAmount(call.amount, call.currency, call.estimated, call.cost_sources);
   return (
-    <div className="space-y-2 rounded-lg border border-border/80 bg-surface px-3 py-2.5">
+    <div className="space-y-2 py-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="flex min-w-0 items-center gap-1.5 font-medium text-ink">
           <span className="size-1.5 shrink-0 rounded-full bg-accent/70" aria-hidden />
           <span className="min-w-0 break-words">
-            {call.provider} · {call.tool || services.get(call.service) || call.service}
+            {providerLabel(call.provider)} ·{" "}
+            {call.tool || services.get(call.service) || call.service}
           </span>
         </span>
         <span
@@ -280,7 +286,7 @@ function CallRow({ call, match }: { call: ApiSchemas["TaskCall"]; match: Request
             call.state === "unknown" ? "text-warning" : "text-ink",
           )}
         >
-          用量 {formatUsage(tokens, call.audio_seconds)} · 费用 <span>{amount}</span>
+          用量 {totalUsage} · 费用 <span>{amount}</span>
           {call.amount !== null && (
             <span className="font-normal text-muted"> · {states[call.state]}</span>
           )}
@@ -300,7 +306,7 @@ function CallRow({ call, match }: { call: ApiSchemas["TaskCall"]; match: Request
         >
           查看该笔预留
         </Link>
-        {usage && <InfoPill>{usage}</InfoPill>}
+        {usage && <span className="basis-full text-muted">{usage}</span>}
         {call.request_profile && (
           <InfoPill tone="accent">
             {profileLabels.get(call.request_profile) ?? call.request_profile}
@@ -453,26 +459,9 @@ function RunDetails({ run }: { run: ApiSchemas["TaskRun"] }) {
   );
 }
 
-function RunRow({ run, dense }: { run: ApiSchemas["TaskRun"]; dense: boolean }) {
-  const [open, setOpen] = useState(!dense);
+function RunRow({ run }: { run: ApiSchemas["TaskRun"] }) {
+  const [open, setOpen] = useState(false);
   const label = `${run.scene} · 第 ${run.attempt_no} 次尝试`;
-  if (!dense) {
-    return (
-      <>
-        <p className="font-medium text-ink">
-          {label}
-          {run.simulated && " · 离线回放"}
-        </p>
-        <p
-          className="truncate"
-          title={`${run.provider ?? "供应商未记录"} · ${run.model_id ?? "模型未记录"}`}
-        >
-          {run.provider ?? "供应商未记录"} · {run.model_id ?? "模型未记录"}
-        </p>
-        <RunDetails run={run} />
-      </>
-    );
-  }
   return (
     <>
       <button
@@ -492,7 +481,7 @@ function RunRow({ run, dense }: { run: ApiSchemas["TaskRun"]; dense: boolean }) 
           </span>
         </span>
         <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-muted">
-          {open ? "收起" : "查看"}
+          {open ? "收起" : "版本与模板"}
           <ChevronDown
             aria-hidden
             className={
@@ -571,7 +560,7 @@ function CallSummary({
   usage?: string | undefined;
 }) {
   return (
-    <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1.5 rounded-lg border border-border/80 bg-surface-muted/45 px-3 py-2.5">
+    <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <span className="font-medium text-ink">共 {total} 条调用记录</span>
       {bill && (
         <span>
@@ -612,7 +601,7 @@ function CallGroup({
     </span>
   );
   return (
-    <section className="pt-2">
+    <section className="min-w-0">
       {collapsible ? (
         <button
           type="button"
@@ -642,13 +631,13 @@ function CallGroup({
             />
           </span>
         </button>
-      ) : (
+      ) : dense ? (
         <div className="flex min-w-0 items-center gap-2 rounded-control px-3 py-1.5 text-[11px] font-medium text-secondary">
           {labelText}
         </div>
-      )}
+      ) : null}
       {visible.length > 0 && (
-        <ul className="space-y-2 px-1 pb-1 pt-2">
+        <ul className="divide-y divide-border">
           {visible.map((call) => (
             <li key={call.id} className="min-w-0">
               {call.id === lookup.highlight && !lookup.matchedRequest && (
@@ -719,11 +708,13 @@ function AttemptCalls({
       kinds.set(key, items);
     }
     return (
-      <section key={number} className="border-t border-border pt-1">
-        <h4 className="rounded-md bg-surface-muted/70 px-3 py-1.5 font-medium text-ink">
-          第 {number} 次尝试 · {paged ? "本页 " : ""}
-          {supplierCount} 次供应商调用
-        </h4>
+      <section key={number} className="min-w-0">
+        {(total > 1 || number > 1 || supplierCount > 1) && (
+          <h4 className="rounded-md bg-surface-muted/70 px-3 py-1.5 font-medium text-ink">
+            第 {number} 次尝试 · {paged ? "本页 " : ""}
+            {supplierCount} 次供应商调用
+          </h4>
+        )}
         {Array.from(kinds, ([key, items]) => {
           const label =
             key === "audio_transcription"
@@ -760,31 +751,54 @@ const relationGroups = [
 ] as const;
 
 function RelationGroups({ items }: { items: ApiSchemas["TaskRelation"][] }) {
+  // 依赖与同场记录可能指向同一任务。只合并本页展示，保留每种关系和服务端分页。
+  const targets = new Map<string, { item: ApiSchemas["TaskRelation"]; labels: string[] }>();
+  for (const item of items) {
+    const label = item.business_role
+      ? businessRoles[item.business_role]
+      : directions[item.relation];
+    const row = targets.get(item.id);
+    if (row) {
+      if (row.item.relation === "related") row.item = item;
+      row.labels.push(label);
+    } else {
+      targets.set(item.id, { item, labels: [label] });
+    }
+  }
+  const rows = Array.from(targets.values());
   return (
     <div className="space-y-3">
       {relationGroups.map((group) => {
-        const rows = items.filter((item) =>
+        const groupRows = rows.filter(({ item }) =>
           group.relations.some((relation) => relation === item.relation),
         );
-        if (!rows.length) return null;
+        if (!groupRows.length) return null;
         return (
           <section key={group.key} aria-label={group.title}>
             <h4 className="pb-1 text-[11px] font-medium text-secondary">{group.title}</h4>
             <ul className="divide-y divide-border">
-              {rows.map((item) => (
-                <li key={item.relation + item.id} className="min-w-0 py-2 first:pt-0">
+              {groupRows.map(({ item, labels }) => (
+                <li key={item.id} className="min-w-0">
                   <Link
-                    className="flex items-center gap-2 hover:text-accent"
+                    className="flex items-center gap-2 py-2 hover:text-accent"
                     to={"/tasks/" + item.id}
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block font-medium text-ink">
-                        {item.business_role
-                          ? businessRoles[item.business_role]
-                          : directions[item.relation]}{" "}
-                        · {taskTitle(item.kind, item.stage)}
+                      <span className="font-medium text-ink">
+                        {taskTitle(item.kind, item.stage)}
+                      </span>{" "}
+                      <span title={item.id} className="text-muted">
+                        #{item.id.slice(0, 8)}
                       </span>
-                      <span title={item.id}>#{item.id.slice(0, 8)}</span>
+                      <span
+                        className={
+                          labels.length > 1 || item.business_role || group.key === "rerun"
+                            ? "block text-secondary"
+                            : "sr-only"
+                        }
+                      >
+                        {labels.join(" · ")}
+                      </span>
                     </span>
                     <TaskStatusBadge state={item.state} />
                     <ChevronRight className="size-4 shrink-0" aria-hidden />
@@ -799,12 +813,12 @@ function RelationGroups({ items }: { items: ApiSchemas["TaskRelation"][] }) {
   );
 }
 
-function RunList({ runs, dense }: { runs: ApiSchemas["TaskRun"][]; dense: boolean }) {
+function RunList({ runs }: { runs: ApiSchemas["TaskRun"][] }) {
   return (
     <ul className="divide-y divide-border">
       {runs.map((run) => (
         <li key={run.id + String(run.attempt_no)} className="min-w-0 space-y-1 py-3 first:pt-0">
-          <RunRow run={run} dense={dense} />
+          <RunRow run={run} />
         </li>
       ))}
     </ul>
@@ -841,7 +855,7 @@ function ExecutionTimeline({
         return (
           <li
             key={point_id}
-            className="relative ml-1 border-l border-border pb-3 pl-4 last:border-transparent last:pb-0"
+            className="relative ml-1 flex flex-wrap items-baseline gap-x-3 border-l border-border pb-2 pl-4 last:border-transparent last:pb-0"
           >
             <span
               aria-hidden
@@ -852,7 +866,7 @@ function ExecutionTimeline({
                 state === "FAILED" && "bg-danger",
               )}
             />
-            <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+            <div className="flex grow flex-wrap items-baseline gap-x-2">
               <span className="font-medium text-ink">{label}</span>
               {!terminal && (
                 <span>
@@ -865,7 +879,9 @@ function ExecutionTimeline({
               )}
             </div>
             {recorded_at ? (
-              <time dateTime={recorded_at}>{formatBeijingTime(recorded_at)}</time>
+              <time className="text-muted" dateTime={recorded_at}>
+                {formatBeijingTime(recorded_at)}
+              </time>
             ) : (
               "时间未知"
             )}
@@ -920,7 +936,7 @@ type TraceProps = {
 } & (
   | { section: "timeline"; phase: string; task?: ApiSchemas["Task"] }
   | { section: "calls"; task: ApiSchemas["Task"]; requestedCall?: string | null | undefined }
-  | { section: Exclude<TraceSection, "timeline" | "calls"> }
+  | { section: Exclude<TraceSection, "timeline" | "calls" | "slice"> }
 );
 
 function emptyCalls(task: ApiSchemas["Task"]) {
@@ -983,6 +999,16 @@ function TaskTraceQuery(props: TraceProps) {
     resumeAfterError,
   } = useCallLookup(requestedCall, query, pagination.page, pagination.goToLoadedPage);
   const current = records?.pages[pagination.page];
+  const first = current?.items[0];
+  const single =
+    section === "calls" &&
+    current?.total_count === 1 &&
+    first &&
+    "run_id" in first &&
+    first.state === "settled" &&
+    !first.supplier_attempts?.length
+      ? callTotals(first)
+      : null;
   return (
     <>
       {message && (
@@ -1028,11 +1054,15 @@ function TaskTraceQuery(props: TraceProps) {
               {section === "calls" ? (
                 current.total_count > 0 ? (
                   <>
-                    <CallSummary
-                      total={current.total_count}
-                      bill={props.bill}
-                      usage={props.usage}
-                    />
+                    {(!single ||
+                      (props.bill && props.bill !== single.amount) ||
+                      (props.usage && props.usage !== single.usage)) && (
+                      <CallSummary
+                        total={current.total_count}
+                        bill={props.bill}
+                        usage={props.usage}
+                      />
+                    )}
                     {props.task.kind === "live_segment.correct" && (
                       <p className="mb-2 px-1 text-muted">
                         真实模型校对会在同一次请求中携带冻结的财经词库，词库核对不单独产生外部调用。
@@ -1057,10 +1087,7 @@ function TaskTraceQuery(props: TraceProps) {
                 section === "relations" ? (
                   <RelationGroups items={current.items.filter((item) => "relation" in item)} />
                 ) : (
-                  <RunList
-                    runs={current.items.filter((item) => "prompts" in item)}
-                    dense={current.total_count > 3}
-                  />
+                  <RunList runs={current.items.filter((item) => "prompts" in item)} />
                 )
               ) : (
                 <p className={section === "relations" ? "-my-1 text-muted" : undefined}>{empty}</p>

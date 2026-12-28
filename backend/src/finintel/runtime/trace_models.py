@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from finintel.runtime.models import CostSource
 from finintel.runtime.states import TaskState
 
-type TraceSection = Literal["calls", "relations", "versions", "timeline"]
+type TraceSection = Literal["calls", "relations", "versions", "timeline", "slice"]
 type TaskCallCategory = Literal["audio_transcription", "model", "other"]
 type TaskRelationRole = Literal[
     "source_transcript",
@@ -145,9 +145,39 @@ class TaskTimelinePoint(BaseModel):
     duration_ms: int | None
 
 
+class TaskSliceScope(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_task_id: UUID
+    live_session_id: UUID
+    part_no: int = Field(ge=1)
+    sequence: int = Field(ge=0)
+
+
+class TaskSliceVersion(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: UUID
+    revision: int = Field(ge=1)
+    kind: Literal["raw_asr", "corrected"]
+    role: Literal["output", "input", "citation"]
+
+
+class TaskSliceItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    kind: str
+    stage: str
+    state: TaskState
+    match: Literal["segment", "window", "neighbor", "input", "citation"]
+    versions: list[TaskSliceVersion]
+
+
 class TaskTracePage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    items: list[TaskCall | TaskRelation | TaskRun | TaskTimelinePoint]
+    slice_scope: TaskSliceScope | None = Field(default=None, exclude_if=lambda v: v is None)
+    items: list[TaskCall | TaskRelation | TaskRun | TaskTimelinePoint | TaskSliceItem]
     next_cursor: str | None
     total_count: int

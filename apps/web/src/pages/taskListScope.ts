@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type MouseEvent } from "react";
 import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query";
 import type { TaskPage } from "../api/tasks";
 import { useSearchParams } from "react-router-dom";
@@ -17,6 +17,7 @@ import {
 import type { TaskView } from "./taskViews";
 import { taskStateLabels } from "../components/taskStatus";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { readUsageScope, usageKeys, type PromptUsage } from "./promptUsage";
 import { isOverviewTaskScope } from "../stores/closedTabPath";
 import { useLayoutStore } from "../stores/layoutStore";
 import { useTabState } from "../stores/tabState";
@@ -89,6 +90,8 @@ function liveSearchKey(params: URLSearchParams) {
     String(part) +
     (metric ? "/" + metric : "");
   const scope = JSON.stringify([
+    ...(params.has("prompt_usage") ? usageKeys.map((key) => params.get(key)) : []),
+    ...(params.has("picked") ? ["picked"] : []),
     legacy,
     readKind(params.get("kind")),
     readState(params.get("state")),
@@ -108,17 +111,18 @@ export function useTaskListScope() {
   }
   const today = useTaskToday();
   const parsed = readTaskFilters(params);
+  const usage = readUsageScope(params);
   const liveSessionId = readSessionFilter(params.get("live_session_id"));
   // 普通列表兼容旧类型，直播来源不能因类型或状态损坏而静默扩大范围。
   const invalidKind =
-    !!liveSessionId &&
+    (!!liveSessionId || !!usage) &&
     params.has("kind") &&
     (params.getAll("kind").length !== 1 || !readKind(params.get("kind")));
   const invalidState =
     params.getAll("state").length > 1 ||
-    (!!liveSessionId && params.has("state") && !readState(params.get("state")));
+    ((!!liveSessionId || !!usage) && params.has("state") && !readState(params.get("state")));
   const invalidUnrecovered =
-    !!liveSessionId &&
+    (!!liveSessionId || !!usage) &&
     params.has("unrecovered") &&
     (invalidState ||
       params.getAll("unrecovered").length !== 1 ||
@@ -134,18 +138,24 @@ export function useTaskListScope() {
   const hasAdvanced = Object.keys(filters).length > 0;
   const extra = new URLSearchParams(filters).toString();
   const overview = isOverviewTaskScope(params);
-  const invalidOverview = params.has("from") && !overview;
+  const invalidOverview = usage === null || (params.has("from") && !overview && !usage);
   const sequence = liveSessionId ? readSequenceFilter(params.get("sequence")) : null;
+  const picked = params.has("picked");
   const invalidScope =
     invalidOverview ||
+    (picked &&
+      (!liveSessionId ||
+        params.getAll("picked").length !== 1 ||
+        params.get("picked") !== "1" ||
+        !!filters.metric)) ||
     invalidFilters ||
     (!!filters.metric && !liveSessionId) ||
     (params.has("live_session_id") &&
       (!liveSessionId || params.getAll("live_session_id").length !== 1)) ||
     (params.has("sequence") && (sequence === null || params.getAll("sequence").length !== 1));
-  const scoped = invalidScope || overview || !!liveSessionId;
-  const scopeKey = overview ? "tasks.overview" : "tasks.live";
-  const live = liveSessionId ? liveSearchKey(params) : null;
+  const scoped = invalidScope || overview || !!usage || !!liveSessionId;
+  const scopeKey = usage ? "tasks.prompt" : overview ? "tasks.overview" : "tasks.live";
+  const live = liveSessionId || usage ? liveSearchKey(params) : null;
   const scope = invalidScope ? "invalid" : overview ? "overview" : (live?.scope ?? "");
   const storedState = useLayoutStore((store) => store.taskStateFilter);
   const setStoredState = useLayoutStore((store) => store.setTaskStateFilter);
@@ -162,6 +172,12 @@ export function useTaskListScope() {
     scopeKey + ".search",
     null,
   );
+  const [, setLiveSearch] = useTabState<{ scope: string; value: string } | null>(
+    "tasks.live.search",
+    null,
+  );
+  const [, setLiveGrouped] = useTabState("tasks.live.grouped", regularGrouped);
+  const [, setLiveSort] = useTabState<TaskSort>("tasks.live.sort", "created");
   const [previous, setPrevious] = useTabState<PreviousFilters | null>("tasks.previous", null);
   const [page] = useTabState("tasks.page", { scope: "", page: 0 });
   const [collapsed, setCollapsed] = useTabState<string[]>(
@@ -179,6 +195,7 @@ export function useTaskListScope() {
   // 旧标签的搜索记录缺少阶段，只有完整分页范围也相符才沿用。
   const sameLegacyPage =
     !invalidScope &&
+    !usage &&
     live &&
     scopedSearch?.scope === live.legacy &&
     typeof scopedSearch.value === "string" &&
@@ -314,6 +331,63 @@ export function useTaskListScope() {
     });
   };
 
+  // 手动选场只改变场次，保留用户已经确认的任务条件。直播来源必须先显式移除。
+  const pickSession = (id: string) => {
+    if (
+      invalidScope ||
+      overview ||
+      (liveSessionId && !picked) ||
+      (id && !readSessionFilter(id)) ||
+      id === liveSessionId
+    )
+      return;
+    const next = new URLSearchParams(params);
+    next.delete("sequence");
+    if (id) {
+      next.set("live_session_id", id);
+      next.set("picked", "1");
+      if (state) next.set("state", state);
+      if (kind) next.set("kind", kind);
+      if (!picked && !usage) {
+        setGrouped(regularGrouped);
+        setOriginSort(regularSort);
+      }
+      setScopedSearch({ scope: liveSearchKey(next).scope, value: search });
+    } else {
+      next.delete("live_session_id");
+      next.delete("picked");
+      if (usage) {
+        setScopedSearch({ scope: liveSearchKey(next).scope, value: search });
+        setParams(next, { replace: true });
+        return;
+      }
+      setStoredState(state);
+      setStoredKind(kind);
+      setRegularGrouped(grouped);
+      setRegularSort(originSort);
+      setRegularSearch(search);
+      setScopedSearch(null);
+    }
+    setParams(next, { replace: true });
+  };
+
+  function removeUsage() {
+    const next = new URLSearchParams(params);
+    for (const key of usageKeys) next.delete(key);
+    if (picked) {
+      setLiveSearch({ scope: liveSearchKey(next).scope, value: search });
+      setLiveGrouped(grouped);
+      setLiveSort(originSort);
+    } else {
+      setStoredState(state);
+      setStoredKind(kind);
+      setRegularGrouped(grouped);
+      setRegularSort(originSort);
+      setRegularSearch(search);
+    }
+    setScopedSearch(null);
+    setParams(next, { replace: true });
+  }
   const clearFilters = (mode: "ordinary" | "whole-session" | "remove-scope") => {
     if (mode === "remove-scope") {
       if (invalidFilters)
@@ -392,6 +466,11 @@ export function useTaskListScope() {
     search,
     query,
     serverQuery,
+    picked,
+    pickSession,
+    usage,
+    removeUsage,
+    changeUsage: (value: PromptUsage) => patchParams((next) => next.set("prompt_usage", value)),
     liveSessionId,
     overview,
     invalidOverview,
@@ -417,10 +496,29 @@ export function useTaskListScope() {
   };
 }
 
+interface TaskPosition {
+  id: string;
+  top: number;
+}
+
 interface RestoreGoal {
   scope: string;
   page: number;
   offset?: number;
+  row?: TaskPosition;
+}
+
+function focusTaskRow(workspace: HTMLElement, position: TaskPosition) {
+  const row = Array.from(workspace.querySelectorAll<HTMLAnchorElement>("a[data-task-id]")).find(
+    (link) => link.dataset.taskId === position.id,
+  );
+  if (!row) return;
+  row.focus({ preventScroll: true });
+  if (Number.isFinite(position.top))
+    workspace.scrollTop +=
+      row.getBoundingClientRect().top - workspace.getBoundingClientRect().top - position.top;
+  // 屏幕大小变化时避开吸顶筛选栏和底部分页。
+  row.scrollIntoView({ block: "nearest" });
 }
 
 // 主动恢复普通筛选或重新进入原标签时，只沿新查询的游标续读。标签滚动由应用外壳恢复。
@@ -432,12 +530,47 @@ export function useTaskPageRestore(
   query: UseInfiniteQueryResult<InfiniteData<TaskPage>>,
 ) {
   const [saved, setPage] = useTabState(pageKey, { scope, page });
-  // 仅在挂载时读取一次，筛选变更和手动翻页不能触发自动续读。
-  const [initial] = useState<RestoreGoal | null>(() =>
-    saved.scope === scope && Number.isSafeInteger(saved.page) && saved.page > page
-      ? { scope, page: saved.page }
-      : null,
-  );
+  const [position, setPosition] = useTabState<
+    (TaskPosition & { scope: string; page: number; key: string }) | null
+  >("tasks.returnRow", null);
+  // 只消费进入列表时的记录。新点击留给下次返回，筛选和翻页不重新定位。
+  const [entry] = useState(position);
+  useLayoutEffect(() => {
+    if (entry) setPosition(null);
+  }, [entry, setPosition]);
+  function rememberRow(event: MouseEvent<HTMLDivElement>) {
+    if (
+      event.button !== 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.defaultPrevented
+    )
+      return;
+    const row =
+      event.target instanceof Element
+        ? event.target.closest<HTMLAnchorElement>("a[data-task-id]")
+        : null;
+    const workspace = row?.closest("[data-workspace-scroll]");
+    if (!workspace || !row?.dataset.taskId) return;
+    setPosition({
+      key: pageKey,
+      scope,
+      page,
+      id: row.dataset.taskId,
+      top: row.getBoundingClientRect().top - workspace.getBoundingClientRect().top,
+    });
+  }
+  const [initial] = useState<RestoreGoal | null>(() => {
+    const target =
+      saved.scope === scope && Number.isSafeInteger(saved.page) && saved.page > page
+        ? saved.page
+        : page;
+    if (entry?.key === pageKey && entry.scope === scope && entry.page === target)
+      return { scope, page: target, row: entry };
+    return target > page ? { scope, page: target } : null;
+  });
   const goal = requested ?? initial;
   const [finished, setFinished] = useState<RestoreGoal | null>(null);
   const [hint, setHint] = useState("");
@@ -450,14 +583,15 @@ export function useTaskPageRestore(
       setFinished(goal);
       setHint("");
     };
-    const events = ["wheel", "keydown", "pointerdown", "touchstart"];
+    const events = ["wheel", "keydown", "pointerdown", "touchstart", "focusin"];
     for (const event of events) window.addEventListener(event, stop, true);
     return () => {
       for (const event of events) window.removeEventListener(event, stop, true);
     };
   }, [active, goal, scope, page, setPage]);
 
-  useLayoutEffect(() => {
+  // 外壳先恢复标签的滚动距离，再按任务编号校正重排后的行位置。
+  useEffect(() => {
     if (!goal || !active) {
       if (goal && goal.scope !== scope) setFinished(goal);
       setHint("");
@@ -469,7 +603,9 @@ export function useTaskPageRestore(
     }
     if (!query.data) return;
     if (page === goal.page) {
+      if (goal.row && query.isFetching) return;
       const workspace = document.getElementById("app-workspace");
+      if (workspace && goal.row) focusTaskRow(workspace, goal.row);
       if (
         workspace &&
         goal.offset !== undefined &&
@@ -494,5 +630,5 @@ export function useTaskPageRestore(
       setHint("已恢复筛选，原页暂时无法定位，当前显示已加载的最后一页。");
     }
   }, [active, goal, page, query, scope]);
-  return active ? hint : "";
+  return { restoreHint: active ? hint : "", rememberRow };
 }

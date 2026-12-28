@@ -424,13 +424,24 @@ export function LiveWorkbench({
       }
       return;
     }
+    // 窄屏的录像区位于逐字稿上方。先等索引完成布局，避免把目标行挤出屏幕。
+    if (loading?.playback) return;
     setSliceStatus("done");
     setClickedLine({ line, lookup: taskSource });
     const row = Array.from(transcript.current?.getElementsByTagName("article") ?? []).find(
       (item) => item.dataset.segmentId === line.id,
     );
     row?.scrollIntoView({ block: "center" });
-  }, [hasMore, pagination, panelName, sliceStatus, lookupLine, taskSource, transcriptPending]);
+  }, [
+    hasMore,
+    pagination,
+    panelName,
+    sliceStatus,
+    lookupLine,
+    taskSource,
+    transcriptPending,
+    loading?.playback,
+  ]);
 
   const keyword = search.trim();
   const searchMore = !!keyword;

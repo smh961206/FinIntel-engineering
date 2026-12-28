@@ -1,3 +1,4 @@
+import { TaskIssueHistory, TaskSuccessor } from "./TaskIssueHistory";
 import { TaskExceptionReview } from "./TaskExceptionReview";
 import { taskReadingDetail, taskReadingLabels } from "./live/taskReading";
 import { usePlatformAuthPanel } from "../components/platformAuthContext";
@@ -18,6 +19,8 @@ import {
   visibleSession,
 } from "./taskGuidance";
 import { focusTaskDetail } from "./useCallLookup";
+import { TaskSliceTrace } from "./TaskSliceTrace";
+import { canTraceSlice } from "./taskSliceNavigation";
 import { TaskTraceContent } from "./TaskTrace";
 import { TaskReviewResult } from "./TaskReviewResult";
 import { taskBill, taskUsage } from "./taskBill";
@@ -32,6 +35,7 @@ import {
   Activity,
   FilePenLine,
   ChevronDown,
+  ChevronRight,
   CircleAlert,
   ExternalLink,
   History,
@@ -43,7 +47,7 @@ import {
   ArrowUpRight,
   PackageCheck,
 } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { queryKeys } from "../api/queryKeys";
 import { listAttempts, type Attempt, type Task } from "../api/tasks";
 import { RowSkeletons } from "../components/Loading";
@@ -62,6 +66,8 @@ import {
   taskPlatform,
   taskProgressLabel,
   taskTitle,
+  historyAvailable,
+  successorFor,
   taskStatusInfo,
   taskDuration,
 } from "./taskPresentation";
@@ -172,11 +178,15 @@ function TaskStatus({ task, latest }: ExecutionProps) {
     title,
     completed,
     partialCoverage,
+    historical,
+    impact,
   } = taskStatusInfo(task, error);
-  const missing = task.missing_inputs.length > 0;
+  const successor = successorFor(task, error);
+  const missing = !historical && task.missing_inputs.length > 0;
   const waiting = task.state.startsWith("WAITING_") || retry || missing || reconcile;
   const percent = task.progress === null ? null : Math.round(task.progress * 100);
-  const showProgress = !completed && percent !== null && (!terminal || percent < 100);
+  const showProgress =
+    !historical && !completed && percent !== null && (!terminal || percent < 100);
   const working = task.state === "RUNNING" && !controlled;
   if (!partialCoverage && (completed || (task.state === "SUCCESS" && needsReconciliation(task))))
     return null;
@@ -214,15 +224,8 @@ function TaskStatus({ task, latest }: ExecutionProps) {
         )}
       </div>
       {task.context?.review_tag && <TaskExceptionReview key={task.id} task={task} />}
-      {taskDisplayState(task, error) === "REPLACED" && task.context?.replacement_task_id && (
-        <Button asChild variant="secondary" size="compact">
-          <Link
-            to={`/tasks/${task.context.replacement_task_id}${visibleSession(task) ? `?from=live&live_session_id=${visibleSession(task)}` : ""}`}
-          >
-            查看后继任务 #{task.context.replacement_task_id.slice(0, 8)}
-          </Link>
-        </Button>
-      )}
+      {historical && impact && <p className="text-secondary">{impact}</p>}
+      {successor && <TaskSuccessor successor={successor} />}
       {showProgress && (
         <div
           role="progressbar"
@@ -257,9 +260,13 @@ function TaskStatus({ task, latest }: ExecutionProps) {
             )}
           </div>
         )}
-        {reason && <p>状态说明：{reason}</p>}
+        {reason && <p className="font-medium text-ink">{reason}</p>}
         {missing && <p>缺失输入：{task.missing_inputs.join("、")}</p>}
-        {!completed && error && error !== reason && <p>最近一次错误码：{error}</p>}
+        {!historical && !completed && error && error !== reason && (
+          <p className="text-xs wrap-anywhere text-muted">
+            {latest?.state === "ABORTED" ? "中止原因" : "最近一次错误码"}：{error}
+          </p>
+        )}
         {retry && !reconcile && (
           <p className="font-medium tabular-nums text-ink">
             最早重试时间：{formatBeijingTime(task.available_at)}
@@ -274,12 +281,19 @@ function TaskStatus({ task, latest }: ExecutionProps) {
   );
 }
 
-function TaskSummary({ task, latest }: ExecutionProps) {
+type SummaryTarget = "执行过程" | "调用信息";
+
+function TaskSummary({
+  task,
+  latest,
+  onDetails,
+}: ExecutionProps & { onDetails: (target: SummaryTarget, trigger: HTMLButtonElement) => void }) {
+  const { retryDelivered, impact } = taskStatusInfo(task, safeErrorCode(latest?.error_code));
   const elapsed = latest && duration(latest);
   const bill = taskBill(task);
   return (
-    <section className="surface-panel min-w-0 space-y-3 px-4 py-3" aria-label="执行概况">
-      <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-2 text-xs leading-5 tabular-nums text-secondary">
+    <section className="min-w-0 space-y-2 px-1" aria-label="执行概况">
+      <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs leading-5 tabular-nums text-secondary">
         {[
           [task.attempt_no > 1 ? "最近一次耗时" : "执行耗时", elapsed],
           ["费用", bill],
@@ -297,11 +311,45 @@ function TaskSummary({ task, latest }: ExecutionProps) {
             value && (
               <div key={String(label)} className="flex min-w-0 max-w-full items-baseline gap-2">
                 <dt className="shrink-0">{label}</dt>
-                <dd className="min-w-0 font-medium wrap-anywhere text-ink">{value}</dd>
+                <dd className="min-w-0 font-medium wrap-anywhere text-ink">
+                  {label === "费用" ? (
+                    <Button
+                      size="compact"
+                      variant="ghost"
+                      className="h-auto max-w-full gap-1 px-0 py-0 text-left text-accent pointer-coarse:min-h-11"
+                      aria-haspopup="dialog"
+                      aria-label={`查看调用信息，费用 ${value}`}
+                      onClick={(e) => onDetails("调用信息", e.currentTarget)}
+                    >
+                      <span className="min-w-0 wrap-anywhere">{value}</span>
+                      <ChevronRight aria-hidden className="shrink-0" />
+                    </Button>
+                  ) : (
+                    value
+                  )}
+                </dd>
               </div>
             ),
         )}
       </dl>
+      {historyAvailable(task) && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
+          {retryDelivered && <span className="font-medium text-success">{impact}</span>}
+          {task.context?.issue_history && (
+            <span>异常尝试 {task.context.issue_history.failure_count} 次</span>
+          )}
+          <Button
+            variant="ghost"
+            size="compact"
+            aria-haspopup="dialog"
+            className="text-accent"
+            onClick={(e) => onDetails("执行过程", e.currentTarget)}
+          >
+            <History aria-hidden />
+            查看异常记录
+          </Button>
+        </div>
+      )}
       {task.state === "SUCCESS" && needsReconciliation(task) && (
         <TaskAdvice task={task} error={null} />
       )}
@@ -320,7 +368,7 @@ const attemptLabels: Record<string, string> = {
 
 function AttemptRow({ attempt }: { attempt: Attempt }) {
   const code = safeErrorCode(attempt.error_code);
-  const failed = !!attempt.error_code || ["FAILED", "ABORTED", "LOST"].includes(attempt.state);
+  const failed = attempt.state === "FAILED" || attempt.state === "LOST";
   const started = attempt.started_at ? formatBeijingTime(attempt.started_at) : null;
   const ended = attempt.ended_at ? formatBeijingTime(attempt.ended_at) : null;
   const sameDay = !!started && !!ended && started.slice(0, 10) === ended.slice(0, 10);
@@ -363,7 +411,16 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
         )}
         {duration(attempt) && <span>耗时 {duration(attempt)}</span>}
       </p>
-      {code && <p className="mt-1.5 break-all font-mono text-xs text-danger">错误码 {code}</p>}
+      {code && (
+        <p
+          className={cn(
+            "mt-1.5 break-all font-mono text-xs",
+            failed ? "text-danger" : "text-secondary",
+          )}
+        >
+          {attempt.state === "ABORTED" ? "中止原因" : "错误码"} {code}
+        </p>
+      )}
       <dl className="mt-2 flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-secondary">
         <div className="flex min-w-0 items-baseline gap-1">
           <dt>执行 ID</dt>
@@ -396,6 +453,8 @@ function ExecutionHistory({
   task: Task;
   history: ReturnType<typeof useAttempts>;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const attemptId = useId();
   const pagination = useCursorPagination("task.attempts.page", task.id, history);
   const attempts = cursorPageItems(history.data?.pages ?? [], pagination.page);
   const singlePage = history.isSuccess && !history.hasNextPage && history.data.pages.length === 1;
@@ -403,7 +462,8 @@ function ExecutionHistory({
   if (
     singlePage &&
     attempts.length === 1 &&
-    task.state === "SUCCESS" &&
+    taskDisplayState(task) === "SUCCESS" &&
+    !task.context?.issue_history &&
     task.attempt_no === 1 &&
     first?.attempt_no === 1 &&
     first.state === "SUCCEEDED" &&
@@ -412,7 +472,20 @@ function ExecutionHistory({
     return (
       <section aria-label="执行记录" className="relative min-w-0 overflow-clip">
         <RefreshLine active={history.isRefetching} />
-        <AttemptRow attempt={first} />
+        <Button
+          size="compact"
+          variant="ghost"
+          className="my-1 px-1 text-secondary pointer-coarse:min-h-11"
+          aria-expanded={expanded}
+          aria-controls={attemptId}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <ChevronRight aria-hidden className={cn(expanded && "rotate-90")} />
+          {expanded ? "隐藏执行记录" : "执行成功 · 查看执行记录"}
+        </Button>
+        <ul id={attemptId} hidden={!expanded}>
+          {expanded && <AttemptRow attempt={first} />}
+        </ul>
       </section>
     );
   }
@@ -434,11 +507,11 @@ function ExecutionHistory({
               />
             </div>
           )}
-          <div className="divide-y divide-border">
+          <ul className="divide-y divide-border">
             {attempts.map((attempt) => (
               <AttemptRow attempt={attempt} key={attempt.id} />
             ))}
-          </div>
+          </ul>
           <Pagination sticky flush {...pagination.controls} />
         </>
       )}
@@ -696,7 +769,9 @@ function TaskOutputs({ task }: { task: Task }) {
             {result && !structured && (
               <div className="space-y-4">
                 <TaskResultText
-                  key={result.version_id}
+                  key={
+                    (result.version_id ?? "") + "/" + (result.correction_versions?.source_id ?? "")
+                  }
                   result={result}
                   label={
                     legacy
@@ -715,6 +790,11 @@ function TaskOutputs({ task }: { task: Task }) {
                     <PanelHeading as="h3" icon={FilePenLine} className="mb-2 text-sm">
                       修改明细
                     </PanelHeading>
+                    {edits.some((edit) => edit.start == null) && (
+                      <p className="mb-2 text-xs text-secondary">
+                        历史记录未核实修改位置，以下理由仅对应所列词对。
+                      </p>
+                    )}
                     {editPage.items.map((edit, index) => (
                       <div
                         key={`${editPage.controls.page}-${index}`}
@@ -776,7 +856,7 @@ function DetailSection({
       id={id}
       tabIndex={-1}
       aria-label={title}
-      className="min-w-0 scroll-mt-4 space-y-3 rounded-[8px] border border-border bg-surface p-4 focus-visible:outline-2 focus-visible:outline-accent"
+      className="min-w-0 scroll-mt-4 space-y-2 border-t border-border py-4 first:border-t-0 focus-visible:outline-2 focus-visible:outline-accent"
     >
       <PanelHeading as="h3" icon={Icon}>
         {title}
@@ -788,7 +868,7 @@ function DetailSection({
 
 function DetailGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="min-w-0 border-t border-border first:border-t-0">
+    <section aria-label={title} className="min-w-0">
       <h4 className="sr-only">{title}</h4>
       <div className="min-w-0">{children}</div>
     </section>
@@ -799,6 +879,7 @@ export function TaskMoreDetailsButton() {
   return (
     <DialogTrigger asChild>
       <Button
+        size="compact"
         title="查看执行过程、调用信息和关联任务"
         aria-description="查看执行过程、调用信息和关联任务"
       >
@@ -809,7 +890,42 @@ export function TaskMoreDetailsButton() {
   );
 }
 
-export function TaskPanels({ task, requestedCall }: { task: Task; requestedCall?: string | null }) {
+function SliceSection({ task, initial }: { task: Task; initial: boolean }) {
+  const [expanded, setExpanded] = useState(initial);
+  const id = useId();
+  return (
+    <div className="mb-3 border-b border-border pb-2">
+      <Button
+        size="compact"
+        variant="ghost"
+        aria-expanded={expanded}
+        aria-controls={id}
+        onClick={() => setExpanded(!expanded)}
+        className="mb-1 text-accent"
+      >
+        <ChevronDown className={expanded ? "rotate-180" : ""} aria-hidden />
+        同片追溯
+      </Button>
+      <div id={id}>{expanded && <TaskSliceTrace task={task} />}</div>
+    </div>
+  );
+}
+
+export function TaskPanels({
+  task,
+  requestedCall,
+  openSlice,
+  restoreSliceFocus,
+  openDetails,
+}: {
+  task: Task;
+  requestedCall?: string | null;
+  openSlice: boolean;
+  restoreSliceFocus: () => void;
+  openDetails: () => void;
+}) {
+  const shortcut = useRef<{ target: SummaryTarget; trigger: HTMLButtonElement } | null>(null);
+  const openedFromSlice = useRef(false);
   const prefix = useId();
   const [wide, setWide] = useState(false);
   const WidthIcon = wide ? Minimize2 : Maximize2;
@@ -821,11 +937,40 @@ export function TaskPanels({ task, requestedCall }: { task: Task; requestedCall?
     <div className="space-y-4">
       <TaskStatus task={task} latest={latest} />
       <TaskOutputs task={task} />
-      <TaskSummary task={task} latest={latest} />
+      <TaskSummary
+        task={task}
+        latest={latest}
+        onDetails={(target, trigger) => {
+          shortcut.current = { target, trigger };
+          openDetails();
+        }}
+      />
       <DialogContent
         motion="right-sheet"
         className={wide ? "sm:w-[min(840px,calc(100vw-16px))]" : undefined}
-        onCloseAutoFocus={() => setWide(false)}
+        onOpenAutoFocus={(event) => {
+          openedFromSlice.current = openSlice && canTraceSlice(task);
+          if (shortcut.current) {
+            event.preventDefault();
+            focusTaskDetail(document.getElementById(prefix + shortcut.current.target));
+          } else if (openedFromSlice.current) {
+            event.preventDefault();
+            focusTaskDetail(document.getElementById(prefix + "关联任务"));
+          }
+        }}
+        onCloseAutoFocus={(event) => {
+          setWide(false);
+          if (shortcut.current) {
+            if (shortcut.current.trigger.isConnected) {
+              event.preventDefault();
+              shortcut.current.trigger.focus();
+            }
+            shortcut.current = null;
+          } else if (openedFromSlice.current) {
+            event.preventDefault();
+            restoreSliceFocus();
+          }
+        }}
       >
         <DialogHeader className="pb-2">
           <div className="flex items-center justify-between">
@@ -845,7 +990,10 @@ export function TaskPanels({ task, requestedCall }: { task: Task; requestedCall?
             {taskTitle(task.kind, task.stage)} ·{" "}
             {task.attempt_no ? `第 ${task.attempt_no} 次尝试` : "尚未开始"}
           </DialogDescription>
-          <nav aria-label="详情内定位" className="-ml-2 mt-1 -mr-7 flex flex-wrap">
+          <nav
+            aria-label="详情内定位"
+            className="mt-1 -mr-7 grid max-w-sm grid-cols-3 rounded-control bg-surface-muted p-0.5"
+          >
             {["执行过程", "调用信息", "关联任务"].map((title) => {
               const target = prefix + title;
               return (
@@ -853,7 +1001,7 @@ export function TaskPanels({ task, requestedCall }: { task: Task; requestedCall?
                   key={title}
                   size="compact"
                   variant="ghost"
-                  className="px-2 text-accent pointer-coarse:h-11"
+                  className="min-w-0 px-0 hover:bg-surface hover:text-accent pointer-coarse:h-11"
                   aria-label={"定位到" + title}
                   aria-controls={target}
                   onClick={() => focusTaskDetail(document.getElementById(target))}
@@ -864,8 +1012,9 @@ export function TaskPanels({ task, requestedCall }: { task: Task; requestedCall?
             })}
           </nav>
         </DialogHeader>
-        <DialogBody className="space-y-4">
+        <DialogBody className="space-y-0 py-0">
           <DetailSection id={prefix + "执行过程"} icon={History} title="执行过程">
+            <TaskIssueHistory task={task} error={safeErrorCode(latest?.error_code)} />
             <ExecutionHistory history={history} task={task} />
             <DetailGroup title="执行步骤">
               <TaskTraceContent
@@ -896,6 +1045,7 @@ export function TaskPanels({ task, requestedCall }: { task: Task; requestedCall?
             </DetailGroup>
           </DetailSection>
           <DetailSection id={prefix + "关联任务"} icon={GitFork} title="关联任务">
+            {canTraceSlice(task) && <SliceSection task={task} initial={openSlice} />}
             <TaskTraceContent id={task.id} section="relations" taskKind={task.kind} />
           </DetailSection>
         </DialogBody>

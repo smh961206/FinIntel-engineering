@@ -31,6 +31,7 @@ from finintel.runtime.errors import InvalidTaskInput, TaskNotFound
 from finintel.runtime.ledger_usage import cost_columns, cost_sources
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_context import task_charge_entries
+from finintel.runtime.task_slice import slice_trace
 from finintel.runtime.task_timeline import timeline
 from finintel.runtime.trace_models import (
     PromptMessageKind,
@@ -730,6 +731,8 @@ async def read_task_trace(
         )
         if state is None:
             raise TaskNotFound("任务不存在")
+        if section == "slice":
+            return await slice_trace(db, task_id, limit, cursor)
         if section == "timeline":
             return await timeline(db, task_id, TaskState(state), limit, cursor)
         return await {"calls": _calls, "relations": _relations, "versions": _versions}[section](

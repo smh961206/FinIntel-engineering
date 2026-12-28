@@ -1,6 +1,5 @@
 import { SearchInput } from "../components/ui/search-input";
 import { SegmentedControl } from "../components/ui/segmented-control";
-import { PanelTitle } from "../components/PanelHeader";
 import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
 import { cursorPageItems, useCursorPagination } from "../lib/usePagination";
@@ -14,13 +13,12 @@ import {
   Files,
   FileText,
   List,
-  ListChecks,
   Plus,
   RadioTower,
   SquarePlay,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { billingCall } from "./billingNavigation";
 import { Link, useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 
@@ -43,10 +41,12 @@ import { Select } from "../components/ui/select";
 import { useSession } from "../session/SessionProvider";
 import { TaskColumns, TaskIcon, TaskRows } from "./TaskRow";
 import { TaskIdentifier, TaskMoreDetailsButton, TaskPanels } from "./TaskDetails";
+import { canTraceSlice, sliceReturn, reopenSlice } from "./taskSliceNavigation";
 import { visibleSession } from "./taskGuidance";
 import { useReviewReturn } from "./promptReviewNavigation";
 import {
   taskLiveLink,
+  recoveryReturn,
   isPromptReviewKind,
   isTaskKindGroup,
   promptReviewSourceLabel,
@@ -57,6 +57,9 @@ import {
   taskStateFilters,
   taskStatesForFilter,
 } from "./taskPresentation";
+import { useUsageOrigin } from "./usePromptUsageOrigin";
+import { UsageBar } from "./PromptUsageControls";
+import { TaskSessionPicker } from "./TaskSessionPicker";
 import { TaskSummaryBar } from "./TaskSummaryBar";
 import { TaskFilterViews, TaskKindOptions } from "./TaskFilterViews";
 import {
@@ -226,6 +229,11 @@ function TaskListPage() {
     search,
     query,
     serverQuery,
+    picked,
+    pickSession,
+    usage,
+    changeUsage,
+    removeUsage,
     liveSessionId,
     overview,
     invalidOverview,
@@ -249,7 +257,9 @@ function TaskListPage() {
     restore,
     restoring,
   } = useTaskListScope();
-  const liveOrigin = useTaskLiveOrigin(invalidScope ? "" : liveSessionId);
+  const origin = useUsageOrigin(invalidScope ? null : usage);
+  const ready = !invalidScope && (!usage || !!origin.title);
+  const liveOrigin = useTaskLiveOrigin(ready ? liveSessionId : "");
   const exactState = taskStates.includes(state as Task["state"]);
   const healthQuery = useQuery({
     queryKey: queryKeys.health,
@@ -257,10 +267,11 @@ function TaskListPage() {
   });
   const advancedQuery = {
     ...taskFilterQuery(filters, today),
+    ...(usage ? { prompt_usage: usage.usage, prompt_version_id: usage.version } : {}),
     ...(sort === "created" ? {} : { sort }),
   };
   const tasksQuery = useInfiniteQuery({
-    enabled: !invalidScope,
+    enabled: ready,
     queryKey: [
       ...queryKeys.tasks,
       "list",
@@ -296,6 +307,8 @@ function TaskListPage() {
       });
     },
     getNextPageParam: (lastPage) =>
+      (usage &&
+        (lastPage.prompt_usage !== usage.usage || lastPage.prompt_version_id !== usage.version)) ||
       (hasAdvanced && !hasSummary(lastPage.summary)) ||
       (sort !== "created" && lastPage.sort !== sort)
         ? undefined
@@ -303,13 +316,13 @@ function TaskListPage() {
   });
   const fakeMode = healthQuery.data !== undefined && runtimeMode(healthQuery.data) === "fake";
   const pageScope = taskPageScope(
-    [state, kind, search, liveSessionId, unrecovered, sequence],
+    [state, kind, search, liveSessionId, unrecovered, sequence, ...(usage ? [scope] : [])],
     filters,
     today,
     sort,
   );
   const pagination = useCursorPagination(pageKey, pageScope, tasksQuery);
-  const restoreHint = useTaskPageRestore(
+  const { restoreHint, rememberRow } = useTaskPageRestore(
     restoring,
     pageKey,
     pageScope,
@@ -319,8 +332,15 @@ function TaskListPage() {
   // 旧 API 会忽略未知筛选参数。没有相应范围的统计回执时，不能把整页当作已筛选结果。
   const pages = tasksQuery.data?.pages;
   const unsupportedSort = sort !== "created" && pages?.some((page) => page.sort !== sort);
+  const unsupportedUsage =
+    usage &&
+    pages?.some(
+      (page) => page.prompt_usage !== usage.usage || page.prompt_version_id !== usage.version,
+    );
   const unsupported =
-    unsupportedSort || (hasAdvanced && pages?.some((page) => !hasSummary(page.summary)));
+    unsupportedUsage ||
+    unsupportedSort ||
+    (hasAdvanced && pages?.some((page) => !hasSummary(page.summary)));
   const counts = pages?.at(-1)?.summary;
   const matches = unsupported ? [] : cursorPageItems(pages ?? [], pagination.page);
   const sections = taskSections(matches, grouped);
@@ -347,7 +367,7 @@ function TaskListPage() {
     (state && !overview) || kind || query || unrecovered || hasAdvanced,
   );
   const extraFilters = ordinaryFilters || sequence !== null;
-  const filtered = Boolean(overview || liveSessionId || extraFilters);
+  const filtered = Boolean(usage || overview || liveSessionId || extraFilters);
 
   if (invalidScope)
     return (
@@ -372,18 +392,67 @@ function TaskListPage() {
       </section>
     );
 
+  if (usage && !origin.title)
+    return (
+      <section className="surface-panel" data-testid="tasks-page">
+        {origin.pending ? (
+          <RowSkeletons label="正在核对提示词版本" layout="tasks" rows={3} />
+        ) : (
+          <>
+            <ErrorState
+              title="无法核验提示词版本"
+              description="版本不可用或与来源模板不匹配，已停止查询任务。"
+              onRetry={origin.retry}
+              retrying={origin.fetching}
+            />
+            <div className="flex justify-center pb-4">
+              <Button size="compact" onClick={removeUsage}>
+                移除版本范围
+              </Button>
+            </div>
+          </>
+        )}
+      </section>
+    );
   return (
-    <div className="@container space-y-5" data-testid="tasks-page">
+    <div className="@container space-y-3 [&>.page-header>p]:sr-only" data-testid="tasks-page">
       <PageHeader
         description="查看执行进度，关闭页面不影响后台任务"
         badge={
           fakeMode ? <Badge className="border-warning/35 text-warning">Fake 环境</Badge> : null
         }
       >
+        {!forbidden && !overview && (!liveSessionId || picked) && (
+          <TaskSessionPicker
+            selected={liveSessionId}
+            site={filters.platform}
+            onPick={pickSession}
+          />
+        )}
+        {!forbidden && (
+          <TaskFilterViews
+            current={{ state: viewState(state, unrecovered), kind, grouped }}
+            filters={filters}
+            overview={overview}
+            pinnedPrompt={!!usage}
+            sequence={
+              liveSessionId && liveOrigin.isSuccess && liveOrigin.data.id === liveSessionId
+                ? sequence
+                : undefined
+            }
+            onApply={applyView}
+          />
+        )}
         {fakeMode ? (
-          <Button variant="secondary" onClick={() => setCreateOpen(true)}>
+          <Button
+            variant="secondary"
+            aria-label="新建模拟任务"
+            title="新建模拟任务"
+            className="@max-[22rem]:size-11 @max-[22rem]:p-0"
+            onClick={() => setCreateOpen(true)}
+          >
             <Plus aria-hidden="true" />
-            新建模拟任务
+            <span className="@max-[22rem]:hidden">新建模拟任务</span>
           </Button>
         ) : null}
       </PageHeader>
@@ -404,64 +473,45 @@ function TaskListPage() {
 
       <section className="surface-panel relative overflow-clip" aria-label="任务列表">
         <RefreshLine active={tasksQuery.isRefetching} />
-        <PanelTitle
-          icon={ListChecks}
-          title="任务列表"
-          summary={
-            <div className="flex flex-wrap items-center gap-1 empty:hidden">
-              {filtered &&
-                !unsupported &&
-                !forbidden &&
-                pagination.controls.total != null &&
-                query === serverQuery && (
-                  <span className="mr-1 text-xs tabular-nums text-secondary">
-                    {extraFilters ? "筛选结果" : overview ? "进行中共" : "本场共"}{" "}
-                    {pagination.controls.total} 项
-                  </span>
-                )}
-              {!forbidden && groupIds.length > 0 && (
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  className="px-1.5"
-                  onClick={() => toggle(groupIds, collapsePage)}
-                >
-                  {collapsePage ? "收起本页" : "展开本页"}
-                </Button>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 px-2 [&:has(>section)]:pt-1 @sm:px-3">
+          {!forbidden && !unsupported && query === serverQuery && hasSummary(counts) && (
+            <TaskSummaryBar summary={counts} focus={focus} onChange={setFocus} />
+          )}
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 empty:hidden">
+            {filtered &&
+              !unsupported &&
+              !forbidden &&
+              pagination.controls.total != null &&
+              query === serverQuery && (
+                <span className="mr-1 text-xs tabular-nums text-secondary">
+                  {extraFilters || usage ? "筛选结果" : overview ? "进行中共" : "本场共"}{" "}
+                  {pagination.controls.total} 项
+                </span>
               )}
-              {!forbidden && (
-                <TaskFilterViews
-                  current={{ state: viewState(state, unrecovered), kind, grouped }}
-                  filters={filters}
-                  overview={overview}
-                  sequence={
-                    liveSessionId && liveOrigin.isSuccess && liveOrigin.data.id === liveSessionId
-                      ? sequence
-                      : undefined
-                  }
-                  onApply={applyView}
-                />
-              )}
-              {matches.length > 0 && ordinaryFilters && (
-                <Button
-                  size="compact"
-                  variant="ghost"
-                  className="px-1.5 text-accent"
-                  onClick={() => clearFilters("ordinary")}
-                >
-                  清除筛选
-                </Button>
-              )}
-            </div>
-          }
-        />
-        {!forbidden && !unsupported && query === serverQuery && hasSummary(counts) && (
-          <TaskSummaryBar summary={counts} focus={focus} onChange={setFocus} />
-        )}
-        <div ref={measureToolbar} className="list-toolbar">
+            {matches.length > 0 && ordinaryFilters && (
+              <Button
+                size="compact"
+                variant="ghost"
+                className="px-1.5 text-accent"
+                onClick={() => clearFilters("ordinary")}
+              >
+                清除筛选
+              </Button>
+            )}
+          </div>
+        </div>
+        <div ref={measureToolbar} className="list-toolbar py-2 @max-[34rem]:px-2">
           <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
             本页 {matches.length} 项
           </span>
+          {usage && origin.title && (
+            <UsageBar
+              source={usage}
+              title={origin.title}
+              change={changeUsage}
+              remove={removeUsage}
+            />
+          )}
           {overview && (
             <div
               role="region"
@@ -486,20 +536,23 @@ function TaskListPage() {
           {liveSessionId && (
             <div
               role="region"
-              aria-label="来自直播的本场筛选"
+              aria-label={picked ? "选定的直播场次" : "来自直播的本场筛选"}
               className="mb-3 flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border border-accent/20 bg-accent-soft px-3 py-2.5 text-xs"
             >
-              <div className="flex min-w-0 flex-1 basis-64 items-start gap-2.5">
+              <div className="flex min-w-0 flex-1 basis-64 items-start gap-2.5 @max-[25rem]:flex-col @max-[25rem]:gap-1">
                 <span className="inline-flex h-5 shrink-0 items-center gap-1.5 font-medium text-accent">
                   <RadioTower aria-hidden className="size-3.5" />
-                  来自直播
+                  {picked ? "已选直播" : "来自直播"}
                 </span>
-                <span aria-hidden className="mt-0.5 h-3.5 w-px shrink-0 bg-accent/20" />
-                <div className="min-w-0 flex-1">
+                <span
+                  aria-hidden
+                  className="mt-0.5 h-3.5 w-px shrink-0 bg-accent/20 @max-[25rem]:hidden"
+                />
+                <div className="min-w-0 max-w-full flex-1">
                   <LiveOriginInfo sessionId={liveSessionId} query={liveOrigin} />
                 </div>
               </div>
-              <span className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
+              <span className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1 @max-[25rem]:ml-0 @max-[25rem]:justify-start">
                 {unrecovered && (
                   <TaskFilterChip
                     label="未恢复失败"
@@ -516,18 +569,26 @@ function TaskListPage() {
                   />
                 )}
                 <Link
-                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium text-accent transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium text-accent pointer-coarse:min-h-11 transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
                   to={"/live/" + liveSessionId}
                 >
-                  <ArrowLeft aria-hidden className="size-3.5" />
-                  返回直播
+                  {picked ? (
+                    <ArrowUpRight aria-hidden className="size-3.5" />
+                  ) : (
+                    <ArrowLeft aria-hidden className="size-3.5" />
+                  )}
+                  {picked ? "查看直播" : "返回直播"}
                 </Link>
                 <Button
                   size="compact"
                   variant="ghost"
                   className="h-7 gap-1 px-2 text-secondary"
-                  title="清除本场、分片、类型与状态，保留搜索内容"
-                  onClick={() => clearFilters("remove-scope")}
+                  title={
+                    picked
+                      ? "移除场次和分片，保留其他条件"
+                      : "清除本场、分片、类型与状态，保留搜索内容"
+                  }
+                  onClick={() => (picked ? pickSession("") : clearFilters("remove-scope"))}
                 >
                   <X aria-hidden className="size-3.5" />
                   清除本场
@@ -548,23 +609,49 @@ function TaskListPage() {
               ))}
             </div>
           )}
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @[820px]:flex @[820px]:gap-3">
-            <SegmentedControl
-              label="任务视图"
-              className="col-start-2 row-start-2 @max-[70rem]:[&_svg]:hidden @max-[25rem]:col-span-full @max-[25rem]:row-start-3 @max-[25rem]:grid @max-[25rem]:w-full @max-[25rem]:grid-cols-3"
-              options={[
-                ["content", "按内容", Files],
-                [true, "按类型", Layers],
-                [false, "平铺", List],
-              ]}
-              value={grouped}
-              onChange={setGrouped}
-            />
-            <div className="col-span-full flex min-w-0 flex-wrap items-center gap-2 @[820px]:ml-auto @[820px]:gap-3">
+          <div className="grid grid-cols-2 items-center gap-2 @[40rem]:grid-cols-[auto_1fr_1fr] @[58rem]:flex @[58rem]:gap-3">
+            <div className="col-span-full row-start-3 flex min-w-0 flex-wrap items-center justify-between gap-1 @[40rem]:col-span-1 @[40rem]:row-start-1">
+              <SegmentedControl
+                label="任务视图"
+                className="bg-transparent px-0 [&>button]:aria-pressed:bg-accent-soft [&>button]:aria-pressed:shadow-none @max-[70rem]:[&_svg]:hidden @max-[25rem]:[&>button]:px-1.5"
+                options={[
+                  ["content", "按内容", Files],
+                  [true, "按类型", Layers],
+                  [false, "平铺", List],
+                ]}
+                value={grouped}
+                onChange={setGrouped}
+              />
+              {!forbidden && groupIds.length > 0 && (
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  className="px-1.5"
+                  onClick={() => toggle(groupIds, collapsePage)}
+                >
+                  {collapsePage ? "收起本页" : "展开本页"}
+                </Button>
+              )}
+              {!grouped && !forbidden && (
+                <Select
+                  aria-label="平铺排序"
+                  className="h-8 w-24 truncate border-transparent bg-transparent pl-1.5 text-xs text-secondary hover:border-border pointer-coarse:h-11"
+                  value={sort}
+                  onChange={(event) => setSort(readTaskSort(event.target.value))}
+                >
+                  {Object.entries(taskSortLabels).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </div>
+            <div className="contents">
               {!overview && (
                 <SegmentedControl
                   label="状态筛选"
-                  className="@max-[380px]:grid @max-[380px]:w-full @max-[380px]:grid-cols-3"
+                  className="col-span-full @[40rem]:col-span-2 @[40rem]:ml-auto @max-[26rem]:grid @max-[26rem]:w-full @max-[26rem]:grid-cols-5 @max-[26rem]:[&>button]:px-0 @max-[16rem]:grid-cols-3"
                   value={state === "PARTIAL_SUCCESS" ? state : stateGroup}
                   onChange={setStateFilter}
                   options={taskStateFilters.map((item) => [item.id, item.label] as const)}
@@ -592,16 +679,18 @@ function TaskListPage() {
                   onRemove={() => setStateFilter("active")}
                 />
               )}
-              <Select
-                aria-label="任务类型筛选"
-                className="w-full min-w-0 truncate @[820px]:w-36 @[70rem]:w-44"
-                value={kind}
-                onChange={(event) => setKind(event.target.value)}
-              >
-                <TaskKindOptions />
-              </Select>
+              <div className="min-w-0 @[58rem]:w-36 @[70rem]:w-44">
+                <Select
+                  aria-label="任务类型筛选"
+                  className="w-full truncate pointer-coarse:h-11"
+                  value={kind}
+                  onChange={(event) => setKind(event.target.value)}
+                >
+                  <TaskKindOptions />
+                </Select>
+              </div>
             </div>
-            <div className="relative col-start-1 row-start-2 min-w-0 @max-[25rem]:col-span-full @[820px]:w-48 @[70rem]:w-72">
+            <div className="relative min-w-0 @[40rem]:col-span-2 @[58rem]:w-48 @[70rem]:w-72 @max-[22rem]:[&_input:placeholder-shown]:pr-2">
               <SearchInput
                 key={scope}
                 label="搜索任务"
@@ -614,35 +703,17 @@ function TaskListPage() {
             </div>
           </div>
         </div>
-        {!grouped && !forbidden && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 py-2 text-xs text-secondary">
-            <label className="inline-flex min-w-0 items-center gap-2">
-              <span className="shrink-0">平铺排序</span>
-              <Select
-                className="min-w-0 max-w-full"
-                value={sort}
-                onChange={(event) => setSort(readTaskSort(event.target.value))}
-              >
-                {Object.entries(taskSortLabels).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            {sort !== "created" && !unsupported && (
-              <span className="min-w-0 flex-1 basis-52 leading-5">
-                {sort === "cost"
-                  ? "仅比较可核算的人民币费用，待结算、待对账和不可比项置后。"
-                  : sort === "duration"
-                    ? "只比较最近一次执行，未结束或耗时未知的任务置后。"
-                    : sort === "state"
-                      ? "按状态分组排列，失败在前，包含已恢复的历史失败。"
-                      : null}
-                任务更新可能改变页内顺序或所在页。
-              </span>
-            )}
-          </div>
+        {!grouped && !forbidden && sort !== "created" && !unsupported && (
+          <p className="border-t border-border px-4 py-1.5 text-xs leading-5 text-secondary">
+            {sort === "cost"
+              ? "仅比较可核算的人民币费用，待结算、待对账和不可比项置后。"
+              : sort === "duration"
+                ? "只比较最近一次执行，未结束或耗时未知的任务置后。"
+                : sort === "state"
+                  ? "按状态分组排列，失败在前，包含已恢复的历史失败。"
+                  : null}
+            任务更新可能改变页内顺序或所在页。
+          </p>
         )}
         {!unsupported && restoreHint && (
           <p role="status" className="px-4 py-2 text-xs text-secondary">
@@ -653,9 +724,11 @@ function TaskListPage() {
           <ErrorState
             title={unsupportedSort ? "无法核验当前排序" : "无法核验当前筛选"}
             description={
-              unsupportedSort
-                ? "服务未确认排序方式。请重试或改为按创建时间排序。"
-                : "任务服务尚未返回范围统计。请重试或移除高级条件，其他范围保持不变。"
+              unsupportedUsage
+                ? "任务服务未确认提示词版本和用途，已隐藏结果。请更新服务后重试。"
+                : unsupportedSort
+                  ? "服务未确认排序方式。请重试或改为按创建时间排序。"
+                  : "任务服务尚未返回范围统计。请重试或移除高级条件，其他范围保持不变。"
             }
             onRetry={() => void tasksQuery.refetch()}
             retrying={tasksQuery.isFetching}
@@ -691,12 +764,15 @@ function TaskListPage() {
                   : "失败列表包含历史失败。同一对象若已有后续成功，直播详情只统计尚未恢复的失败。"}
               </p>
             )}
-            <div className="divide-y divide-border border-t border-border">
+            <div
+              className="divide-y divide-border border-t border-border"
+              onClickCapture={rememberRow}
+            >
               <TaskRows
                 sections={sections}
                 collapsed={collapsed}
                 toggle={toggle}
-                liveSessionId={liveSessionId}
+                liveSessionId={picked ? "" : liveSessionId}
               />
               {!matches.length && !filtered ? (
                 <EmptyState
@@ -706,7 +782,15 @@ function TaskListPage() {
               ) : (
                 !matches.length && (
                   <EmptyState
-                    title={query ? "没有匹配的任务" : "当前筛选下没有任务"}
+                    title={
+                      usage && !extraFilters && !liveSessionId
+                        ? usage.usage === "review"
+                          ? "此版本暂无评测任务"
+                          : "此版本暂无正式使用记录"
+                        : query
+                          ? "没有匹配的任务"
+                          : "当前筛选下没有任务"
+                    }
                     action={
                       <div className="flex flex-wrap justify-center gap-2">
                         {liveSessionId && sequence !== null && (
@@ -715,7 +799,7 @@ function TaskListPage() {
                             variant="primary"
                             onClick={() => clearFilters("whole-session")}
                           >
-                            查看本场全部任务
+                            {usage ? "查看本场该版本任务" : "查看本场全部任务"}
                           </Button>
                         )}
                         {ordinaryFilters && (
@@ -769,7 +853,9 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   });
   const state: unknown = useLocation().state;
   const [requestedCall, setRequestedCall] = useState(() => billingCall(state, taskId));
-  const [moreOpen, setMoreOpen] = useState(!!requestedCall);
+  const [openSlice, setOpenSlice] = useState(() => !requestedCall && reopenSlice(state, taskId));
+  const [moreOpen, setMoreOpen] = useState(!!requestedCall || openSlice);
+  const sliceTrigger = useRef<HTMLButtonElement>(null);
   const reviewReturn = useReviewReturn(detailParams, task);
   if (
     !task ||
@@ -801,6 +887,8 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
 
   const session = visibleSession(task);
   const review = isPromptReviewKind(task.kind);
+  const back = sliceReturn(state, task);
+  const original = recoveryReturn(state, task);
   const liveTitle = task.context?.content_title || (task.content_id ? "关联内容名称未获取" : null);
   const heading = review ? taskKindTitle(task) : liveTitle || taskKindTitle(task);
   const creatorName = task.context?.creator_name;
@@ -819,7 +907,10 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     <Dialog
       open={moreOpen}
       onOpenChange={(open) => {
-        if (!open) setRequestedCall(null);
+        if (!open) {
+          setRequestedCall(null);
+          setOpenSlice(false);
+        }
         setMoreOpen(open);
       }}
     >
@@ -847,7 +938,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                 </Button>
               )}
               {!review && liveTarget && session && (
-                <Button asChild size="compact" variant="secondary">
+                <Button asChild size="compact" variant="primary">
                   <Link to={`/live/${session}`} state={liveTarget.state}>
                     {task.kind === "live.summary" ? (
                       <FileText aria-hidden />
@@ -856,6 +947,36 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                     )}
                     {liveTarget.label}
                   </Link>
+                </Button>
+              )}
+              {original && (
+                <Button asChild size="compact" variant="secondary">
+                  <Link to={original}>
+                    <ArrowLeft aria-hidden />
+                    返回原任务
+                  </Link>
+                </Button>
+              )}
+              {back && (
+                <Button asChild size="compact" variant="secondary">
+                  <Link to={back.to} state={{ openSlice: back.source }}>
+                    <ArrowLeft aria-hidden />
+                    返回分片 #{back.sequence}
+                  </Link>
+                </Button>
+              )}
+              {canTraceSlice(task) && (
+                <Button
+                  ref={sliceTrigger}
+                  size="compact"
+                  variant="secondary"
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    setOpenSlice(true);
+                    setMoreOpen(true);
+                  }}
+                >
+                  同片追溯
                 </Button>
               )}
               <TaskMoreDetailsButton />
@@ -936,7 +1057,13 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
         <RefreshWarning query={taskQuery} label="任务详情" />
         <div className="relative">
           <RefreshLine active={taskQuery.isRefetching} />
-          <TaskPanels task={task} requestedCall={task.id === taskId ? requestedCall : null} />
+          <TaskPanels
+            task={task}
+            openSlice={openSlice}
+            openDetails={() => setMoreOpen(true)}
+            restoreSliceFocus={() => sliceTrigger.current?.focus()}
+            requestedCall={task.id === taskId ? requestedCall : null}
+          />
         </div>
       </div>
     </Dialog>

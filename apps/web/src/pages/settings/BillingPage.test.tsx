@@ -440,6 +440,59 @@ it.each([
     expect(link).toHaveAttribute("href", "/tasks/" + taskId);
 });
 
+function openReservation() {
+  window.history.replaceState(
+    { usr: { billingTaskId: taskId, billingReservationId: usageRow.reservation_id } },
+    "",
+    "/settings/billing?reservation=" + usageRow.reservation_id,
+  );
+  render(<App />);
+}
+
+it("从任务带入的预留返回了另一任务时不显示错场账单，也不提供定位", async () => {
+  server.use(
+    http.get("*/api/v1/external-services/usage", () =>
+      HttpResponse.json({
+        items: [{ ...usageRow, task_id: session }],
+        total_count: 1,
+        next_cursor: null,
+      }),
+    ),
+  );
+  openReservation();
+  expect(await screen.findByText("调用记录与来源编号不匹配，请重试或移除范围。")).toBeVisible();
+  expect(screen.queryByRole("table", { name: "调用记录" })).toBeNull();
+});
+
+it.each(["原调用", "搜索", "滚动"])(
+  "单笔费用加载后仅定位一次，用户操作优先 · %s",
+  async (action) => {
+    let release = () => {};
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get("*/api/v1/external-services/usage", async () => {
+        await ready;
+        return HttpResponse.json({ items: [usageRow], total_count: 1, next_cursor: null });
+      }),
+    );
+    openReservation();
+    const search = await screen.findByLabelText("搜索调用记录");
+    if (action === "搜索") search.focus();
+    if (action === "滚动") fireEvent.wheel(window);
+    release();
+    const link = await screen.findByRole("link", { name: /定位调用/ });
+    if (action === "原调用") expect(link).toHaveFocus();
+    else expect(link).not.toHaveFocus();
+    if (action === "搜索") expect(search).toHaveFocus();
+    search.focus();
+    await userEvent.click(screen.getByRole("button", { name: "刷新记录" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "刷新记录" })).toBeEnabled());
+    expect(link).not.toHaveFocus();
+  },
+);
+
 it("预留来源不匹配，即使打开同名任务也不显示返回入口", async () => {
   useLayoutStore.setState({ tabs: [{ path: "/tasks/" + taskId, title: "任务详情" }] });
   server.use(

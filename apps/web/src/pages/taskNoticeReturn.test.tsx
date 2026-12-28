@@ -85,6 +85,18 @@ async function openNotice(overrides: Partial<Notice> = {}) {
   return { user, dialog, follow };
 }
 
+it.each([true, false])(
+  "任务通知保留提醒时的等待条件，解除后不显示当前处理要求 %s",
+  async (active) => {
+    const { dialog } = await openNotice({
+      reason: "PIPELINE_WAITING_DEPENDENCY",
+      resolved_at: active ? null : at,
+      resolution: active ? null : "已收到上游结果",
+    });
+    if (active) expect(dialog.getByText(/提醒时 · 前置任务完成后将继续执行/)).toBeVisible();
+    else expect(dialog.queryByText(/提醒时/)).toBeNull();
+  },
+);
 it("已结束直播通知从进度定位已恢复任务，不继承普通筛选，已恢复任务可返回本场", async () => {
   const stage = {
     kind,
@@ -161,6 +173,8 @@ it("已结束直播通知从进度定位已恢复任务，不继承普通筛选�
   await screen.findByLabelText("复制场次编号");
   expect(location.pathname + location.search).toBe("/live/" + session);
   expect(screen.getByText("已结束")).toBeVisible();
+  const returned = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
+  await waitFor(() => expect(returned.getByRole("link", { name: "已恢复 1 次" })).toHaveFocus());
 });
 
 it("任务通知重复进入时重新核实记录，过期后不沿用旧任务与直播跳转", async () => {

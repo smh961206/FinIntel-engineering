@@ -28,7 +28,6 @@ from finintel.db.models import (
     TranscriptSegment,
     UsageLedger,
     UsageReservation,
-    VersionInput,
 )
 from finintel.history import visible
 from finintel.live_health import WINDOW_SIZE
@@ -44,11 +43,12 @@ from finintel.runtime.models import (
     CorrectionSource,
     TaskBill,
     TaskContext,
-    TaskCorrectionEdit,
     TaskResultDetail,
     TaskResultSection,
     TaskReviewDetail,
 )
+from finintel.runtime.task_correction import read_correction_result
+from finintel.runtime.task_issues import read_issue_histories
 from finintel.runtime.task_reconciliation import classifications
 from finintel.runtime.task_replacements import read_replacements
 from finintel.search import contains, label_selected
@@ -107,7 +107,7 @@ def _offset(ms: int) -> str:
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}{fraction}"
 
 
-def _segment_id(task: Task) -> UUID | None:
+def task_segment_id(task: Task) -> UUID | None:
     data = _mapping(task.input_manifest.get("semantic_inputs"))
     if task.kind == "live_segment.correct":
         spec = _mapping(data.get("correction")) or data
@@ -411,25 +411,6 @@ def _single_result_id(task: Task) -> UUID | None:
         return None
 
 
-def _correction_edits(value: object) -> list[TaskCorrectionEdit] | None:
-    if not isinstance(value, list):
-        return None
-    edits = []
-    for item in value:
-        fields = _mapping(item)
-        original, replacement, reason = (
-            fields.get(key) for key in ("original", "replacement", "reason")
-        )
-        if (
-            not isinstance(original, str)
-            or not isinstance(replacement, str)
-            or not isinstance(reason, str)
-        ):
-            return None
-        edits.append(TaskCorrectionEdit(original=original, replacement=replacement, reason=reason))
-    return edits
-
-
 def _preview(body: str) -> str | None:
     if not body.strip():
         return None
@@ -710,7 +691,7 @@ def _summary_detail(
 
 
 async def read_text_results(
-    db: AsyncSession, tasks: list[Task], *, detail: bool
+    db: AsyncSession, tasks: list[Task], segments: dict[UUID, TranscriptSegment], *, detail: bool
 ) -> dict[UUID, tuple[str | None, TaskResultDetail | None, CorrectionSource | None]]:
     result_ids = {task.id: _single_result_id(task) for task in tasks if task.kind in _TEXT_RESULTS}
     ids = {key for key in result_ids.values() if key is not None}
@@ -725,6 +706,7 @@ async def read_text_results(
             DocumentVersion.schema_version,
             body,
             correction_source(DocumentVersion, Document),
+            Document.id,
         )
         .join(Document, Document.id == DocumentVersion.document_id)
         .where(DocumentVersion.id.in_(ids))
@@ -740,33 +722,21 @@ async def read_text_results(
             continue
         text = row[4]
         output = None
-        if detail:
-            source = None
-            edits = None
-            if task.kind == "live_segment.correct":
-                assert key is not None
-                raw_rows = await db.scalars(
-                    select(DocumentVersion.body)
-                    .join(VersionInput, VersionInput.input_version_id == DocumentVersion.id)
-                    .join(Document, Document.id == DocumentVersion.document_id)
-                    .where(
-                        VersionInput.version_id == key,
-                        VersionInput.role == "raw_asr",
-                        Document.content_id == task.content_id,
-                        Document.kind == "raw_asr",
-                        DocumentVersion.schema_version == "raw_asr.v1",
-                    )
-                    .limit(2)
-                )
-                raw = list(raw_rows)
-                source = raw[0] if len(raw) == 1 else None
-                payload = await db.scalar(
-                    select(DocumentVersion.payload["segment"]["edits"]).where(
-                        DocumentVersion.id == key
-                    )
-                )
-                edits = _correction_edits(payload)
-            output = TaskResultDetail(version_id=row[0], text=text, source_text=source, edits=edits)
+        if task.kind == "live_segment.correct":
+            inputs = _mapping(task.input_manifest.get("semantic_inputs"))
+            spec = _mapping(inputs.get("correction")) or inputs
+            segment_id = task_segment_id(task)
+            segment = segments.get(segment_id) if segment_id is not None else None
+            if "segment_id" in spec and (
+                segment is None
+                or segment.content_id != task.content_id
+                or segment.corrected_document_id != row[6]
+            ):
+                continue
+            if detail:
+                output = await read_correction_result(db, task, row[0], text, spec, segment)
+        elif detail:
+            output = TaskResultDetail(version_id=row[0], text=text, source_text=None, edits=None)
         results[task.id] = (
             _preview(text),
             output,
@@ -1113,13 +1083,15 @@ async def read_task_contexts(
     detail: bool = False,
     delivered: set[UUID] | None = None,
     recovered: set[UUID] | None = None,
+    recovery_targets: dict[UUID, UUID] | None = None,
+    repeated: set[UUID] | None = None,
 ) -> dict[UUID, TaskContext]:
     content_ids = {task.content_id for task in tasks if task.content_id is not None}
     subjects = {}
     if content_ids:
         rows = await db.execute(context_query().where(Content.id.in_(content_ids)))
         subjects = {row[0]: row for row in rows}
-    segment_ids = {task.id: _segment_id(task) for task in tasks}
+    segment_ids = {task.id: task_segment_id(task) for task in tasks}
     ids = {value for value in segment_ids.values() if value is not None}
     segments = {}
     if ids:
@@ -1141,6 +1113,12 @@ async def read_task_contexts(
             )
         )
     successors = await read_replacements(db, tasks)
+    histories = await read_issue_histories(
+        db,
+        {t.id for t in tasks if detail or (repeated and t.id in repeated)},
+        {t.id for t in tasks if t.state == "SUCCESS"} | (delivered or set()),
+        detail=detail,
+    )
     terminal_ids = [
         t.id for t in tasks if t.state in ("SUCCESS", "FAILED", "PARTIAL_SUCCESS", "RETRY_WAITING")
     ]
@@ -1162,7 +1140,7 @@ async def read_task_contexts(
 
     reviews = await read_reviews(db, tasks, uncertain, recovered or set())
     bills = await read_task_bills(db, tasks)
-    text_results = await read_text_results(db, tasks, detail=detail)
+    text_results = await read_text_results(db, tasks, segments, detail=detail)
     summary_results = await read_summary_results(db, tasks, detail=detail)
     registered_results = await read_registered_results(db, tasks, detail=detail)
     auxiliary_results = await read_auxiliary_results(db, tasks, detail=detail)
@@ -1173,7 +1151,13 @@ async def read_task_contexts(
         segment = segments.get(segment_id) if segment_id is not None else None
         confirmed = delivered is not None and task.id in delivered
         scope = task_scope(task, segment, delivered=confirmed)
-        if task.state == "FAILED" and (note := failure_label(task.result_manifest.get("failure"))):
+        review_state = reviews.get(task.id)
+        if (
+            task.state == "FAILED"
+            and not (recovered and task.id in recovered)
+            and not (review_state and review_state.archived)
+            and (note := failure_label(task.result_manifest.get("failure")))
+        ):
             scope = f"{scope} · {note}" if scope else note
         if recovered and task.id in recovered:
             scope = f"{scope} · 历史失败，已恢复" if scope else "历史失败，已恢复"
@@ -1204,6 +1188,7 @@ async def read_task_contexts(
             task.id in reviews
             or task.id in uncertain
             or task.id in successors
+            or task.id in histories
             or subject is not None
             or scope is not None
             or summary is not None
@@ -1213,7 +1198,6 @@ async def read_task_contexts(
             or task.id in bills
             or isinstance(simulated, bool)
         ):
-            review_state = reviews.get(task.id)
             result[task.id] = TaskContext(
                 reconciliation_kind=kinds.get(task.id),
                 exception_status="REVIEW_REQUIRED"
@@ -1223,6 +1207,17 @@ async def read_task_contexts(
                 else None,
                 archived=review_state.archived if review_state else False,
                 review_tag=review_state.tag if review_state else None,
+                issue_history=histories.get(task.id),
+                recovery_task_id=recovery_targets.get(task.id)
+                if (
+                    detail
+                    and session_id
+                    and recovery_targets
+                    and recovered
+                    and task.id in recovered
+                    and task.id not in uncertain
+                )
+                else None,
                 replacement_task_id=successors.get(task.id),
                 historical_state="RECONCILING"
                 if task.id in uncertain

@@ -723,6 +723,29 @@ it("任务定位打开逐字稿并标出对应分片", async () => {
   );
 });
 
+it.each([false, true])("录像索引加载后只定位一次，手动滚动取消定位=%s", (interrupted) => {
+  const view = (loading: boolean) => (
+    <LiveWorkbench
+      session={session}
+      segments={[first, last]}
+      timeline={null}
+      taskStart={first.start_ms}
+      taskSequence={first.sequence_no}
+      openPanel="逐字稿"
+      loading={{ transcript: false, timeline: false, playback: loading }}
+    />
+  );
+  const { rerender } = render(view(true));
+  const row = screen.getByText(first.text).closest("article");
+  if (!row) throw new Error("缺少目标分片");
+  const reveal = vi.spyOn(row, "scrollIntoView");
+  expect(row).not.toHaveAttribute("aria-current", "true");
+  if (interrupted) fireEvent.wheel(screen.getByLabelText("逐字稿分片"));
+  rerender(view(false));
+  rerender(view(false));
+  expect(reveal).toHaveBeenCalledTimes(interrupted ? 0 : 1);
+});
+
 it("任务的分片序号和时间必须同时匹配，不能选中其他分段的同序号或相邻文字", () => {
   const view = (time: number) => (
     <LiveWorkbench

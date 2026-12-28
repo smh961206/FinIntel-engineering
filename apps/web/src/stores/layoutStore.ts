@@ -163,7 +163,8 @@ function normalizeViewStates(value: unknown): Record<string, TabViewState> {
     const values: Record<string, string> = {};
     if (typeof candidate.values === "object" && candidate.values !== null) {
       for (const [key, item] of Object.entries(candidate.values)) {
-        if (typeof item === "string") values[key] = item;
+        // 编译样本只随当前工作区在内存中恢复，不写入本地存储。
+        if (key !== "prompt-preview-input" && typeof item === "string") values[key] = item;
       }
     }
     const scrollTop =

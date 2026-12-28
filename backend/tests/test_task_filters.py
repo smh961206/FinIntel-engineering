@@ -98,6 +98,9 @@ def test_focused_http_contract_guards_dates_and_duplicate_scope() -> None:
                 "created_from=2026-01-02T00:00:00Z&created_before=2026-01-01T00:00:00Z",
                 "platform=other",
                 "sort=amount",
+                "prompt_usage=review",
+                f"prompt_usage=other&prompt_version_id={prompt}",
+                f"prompt_usage=review&prompt_usage=production&prompt_version_id={prompt}",
                 "sort=cost&sort=state",
                 "focus=error",
                 "billing_state=paid",
@@ -112,6 +115,14 @@ def test_focused_http_contract_guards_dates_and_duplicate_scope() -> None:
                 response = await client.get("/tasks?" + invalid)
                 assert response.status_code == 422, invalid
             assert query.await_count == 2
+            for usage in ("production", "review"):
+                result = await client.get(
+                    "/tasks", params={"prompt_version_id": str(prompt), "prompt_usage": usage}
+                )
+                assert result.status_code == 200
+                assert result.json()["prompt_usage"] == usage
+                assert result.json()["prompt_version_id"] == str(prompt)
+                assert query.await_args.args[0].prompt_usage == usage
 
     asyncio.run(fetch())
 

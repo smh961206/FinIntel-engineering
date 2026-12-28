@@ -13,7 +13,6 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import AwareDatetime, BeforeValidator
 from sqlalchemy import select
 
-from finintel.call_diagnostics import code_for
 from finintel.db.models import DocumentVersion, TaskAttempt
 from finintel.db.session import Database
 from finintel.history import delete_record
@@ -33,6 +32,7 @@ from finintel.runtime.models import (
     AttemptPage,
     CoverageGapDTO,
     Problem,
+    PromptUsage,
     RerunRequest,
     SnapshotDTO,
     TaskDTO,
@@ -45,6 +45,7 @@ from finintel.runtime.service import TaskRuntime, TaskView
 from finintel.runtime.snapshot import SnapshotService, StorageSnapshot
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_filters import BillingState, TaskFilters, TaskFocus, TaskPlatform
+from finintel.runtime.task_issues import issue_code
 from finintel.runtime.task_trace import read_task_trace
 from finintel.runtime.trace_models import TaskTracePage, TraceSection
 from finintel.transcription.failed_asr import retry_failed_asr
@@ -247,6 +248,7 @@ def build_task_router(
         account_id: uuid.UUID | None = None,
         model_id: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
         prompt_version_id: uuid.UUID | None = None,
+        prompt_usage: PromptUsage | None = None,
         glossary_version_id: uuid.UUID | None = None,
         billing_state: BillingState | None = None,
         sort: TaskSort | None = None,
@@ -272,6 +274,7 @@ def build_task_router(
             account_id=account_id,
             model_id=model_id,
             prompt_version_id=prompt_version_id,
+            prompt_usage=prompt_usage,
             glossary_version_id=glossary_version_id,
             billing_state=billing_state,
             sort=sort,
@@ -282,6 +285,8 @@ def build_task_router(
             filters, limit=limit, cursor=cursor
         )
         return TaskPage(
+            prompt_usage=prompt_usage,
+            prompt_version_id=prompt_version_id if prompt_usage else None,
             items=[row.dto() for row in rows],
             next_cursor=next_cursor,
             total_count=total,
@@ -587,11 +592,8 @@ def mount_runtime_routes(
 
 
 def _attempt_dto(attempt: TaskAttempt) -> AttemptDTO:
-    error_code = None
-    if attempt.error is not None:
-        raw_code = attempt.error.get("code")
-        if isinstance(raw_code, str):
-            error_code = code_for(attempt.error.get("reason")) or raw_code
+    error = attempt.error if isinstance(attempt.error, dict) else {}
+    error_code = issue_code(error.get("code"), error.get("reason"))
     duration_ms = None
     if attempt.started_at and attempt.ended_at and attempt.ended_at >= attempt.started_at:
         duration_ms = (attempt.ended_at - attempt.started_at) // timedelta(milliseconds=1)

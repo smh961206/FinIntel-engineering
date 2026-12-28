@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from browser_preflight import require_local_browser
 from playwright.sync_api import Browser, Route, expect, sync_playwright
-from test_live_ai_browser import BUNDLE, CREATOR, FIXTURES, ORIGIN, key
+from test_live_ai_browser import BUNDLE, CREATOR, FIXTURES, ORIGIN, key, line
 
 LIVE = "/live-sessions/" + key(1)
 AT = "2026-12-17T00:00:00Z"
@@ -135,6 +135,65 @@ def verify(browser: Browser, width: int, height: int, dark: bool = False) -> Non
         reduced_motion="reduce",
     )
     page.set_default_timeout(4000)
+    task_path = "/tasks/" + key(99)
+    task = {
+        **FIXTURES["taskFixture"],
+        "id": key(99),
+        "content_id": key(2),
+        "kind": "live_segment.correct",
+        "state": "RECONCILING",
+        "attempt_no": 2,
+        "updated_at": AT,
+        "context": {
+            "live_session_id": key(1),
+            "content_title": "盘后复盘",
+            "sequence": 119,
+            "playback_start_ms": 4760000,
+            "bills": [
+                {
+                    "currency": "CNY",
+                    "amount": None,
+                    "estimated": False,
+                    "pending": False,
+                    "unknown": True,
+                }
+            ],
+        },
+    }
+    reservation = key(501)
+    bill = {
+        "provider": "deepseek",
+        "model_id": "fixture-model",
+        "state": "unknown",
+        "currency": "CNY",
+        "audio_seconds": None,
+        "created_at": AT,
+    }
+    call = {
+        **bill,
+        "id": reservation,
+        "run_id": key(502),
+        "attempt_no": 2,
+        "service": "llm",
+        "model_version": None,
+        "tool": None,
+        "amount": None,
+        "estimated": False,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "pages": None,
+    }
+    usage = {
+        **bill,
+        "reservation_id": reservation,
+        "task_id": task["id"],
+        "task_kind": task["kind"],
+        "content_title": task["context"]["content_title"],
+        "creator_name": "海风",
+        "estimated_amount": "0.01",
+        "actual_amount": None,
+        "tokens": 0,
+    }
     errors = []
     requests = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -153,6 +212,45 @@ def verify(browser: Browser, width: int, height: int, dark: bool = False) -> Non
                 full = parse_qs(url.query).get("include_processing") == ["true"]
                 requests.append(full)
                 value = detail(full)
+            elif path == "/tasks":
+                params = parse_qs(url.query)
+                assert params["live_session_id"] == [key(1)]
+                assert params["kind"] == ["live_segment.correct"]
+                assert params["q"] == ["本场对账"]
+                value = {
+                    "items": [task],
+                    "total_count": 1,
+                    "next_cursor": None,
+                    "summary": {
+                        "active": 0,
+                        "waiting": 0,
+                        "attention": 1,
+                        "partial": 0,
+                        "completed_today": 0,
+                    },
+                }
+            elif path == task_path + "/trace":
+                # 同模型、同时间、相同短编号，必须用完整预留编号定位到第二次尝试。
+                calls = []
+                if parse_qs(url.query)["section"] == ["calls"]:
+                    calls = [
+                        {**call, "attempt_no": 1, "id": key(503), "run_id": key(504)},
+                        call,
+                    ]
+                value = {"items": calls, "total_count": len(calls), "next_cursor": None}
+            elif path == "/external-services/usage":
+                assert parse_qs(url.query)["q"] in ([reservation], [task["id"]])
+                value = {"items": [usage], "total_count": 1, "next_cursor": None}
+            elif path == task_path:
+                value = task
+            elif path.endswith("/transcript"):
+                value = {
+                    "items": [
+                        {**line(i), "start_ms": i * 40000, "end_ms": i * 40000 + 20000}
+                        for i in range(95, 120)
+                    ],
+                    "next_cursor": None,
+                }
             elif path.endswith(("/stream", "/live-summary", "/timeline")):
                 route.fulfill(status=204)
                 return
@@ -218,6 +316,91 @@ def verify(browser: Browser, width: int, height: int, dark: bool = False) -> Non
     page.go_back()
     expect(dialog).to_be_visible()
     expect(link).to_be_focused()
+    # 进入校对任务详情后，「返回直播」应找回展开项、原入口和逐字稿阅读位置。
+    page.keyboard.press("Escape")
+    tabs = page.get_by_role("group", name="切换工作区")
+    transcript = tabs.get_by_role("button", name="逐字稿", exact=True)
+    transcript.click()
+    pane = page.get_by_label("逐字稿分片", exact=True)
+    passage = pane.locator(f'article[data-source-segment-ids~="{key(209)}"]').first
+    expect(passage).to_be_attached()
+    offset = passage.evaluate("""el => {
+        const pane = el.closest('[aria-label="逐字稿分片"]');
+        pane.scrollTop += el.getBoundingClientRect().top - pane.getBoundingClientRect().top + 8;
+        return pane.scrollTop;
+    }""")
+    assert offset > 100
+    trigger.click()
+    layout.click()
+    expect(layout).to_have_attribute("aria-expanded", "true")
+    link.evaluate("el => el.scrollIntoView({block:'center'})")
+    link.click()
+    row = page.get_by_test_id("tasks-page").locator(f'a[href^="{task_path}?"]')
+    expect(row).to_have_attribute(
+        "href", task_path + "?from=live&live_session_id=" + key(1)
+    )
+    row.click()
+    task_page = page.get_by_test_id("task-detail-page")
+    # 任务范围只显示明细，点击标题回到正文。
+    task_page.get_by_role("link", name="前往处理 · 用量与费用").click()
+    expect(page).to_have_url(ORIGIN + "/settings/billing?task=" + task["id"])
+    records = page.get_by_role("table", name="调用记录")
+    title = records.get_by_role("link", name="盘后复盘")
+    expect(title).to_be_in_viewport()
+    expect(records.get_by_role("link", name="定位调用")).not_to_be_focused()
+    title.click()
+    expect(task_page).to_be_visible()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    # 按单笔预留进入费用页，再定位本次尝试，关闭抽屉返回原场。
+    fee = task_page.get_by_role("button", name="查看调用信息，费用 待对账")
+    fee.click()
+    drawer = page.get_by_role("dialog", name="更多详情")
+    target_bill = drawer.locator(
+        f'a[href="/settings/billing?reservation={reservation}"]'
+    )
+    expect(target_bill).to_have_text("查看该笔预留")
+    target_bill.click()
+    expect(page).to_have_url(ORIGIN + "/settings/billing?reservation=" + reservation)
+    locate = records.get_by_role("link", name="定位调用")
+    expect(locate).to_have_attribute(
+        "href", task_path + "?from=live&live_session_id=" + key(1)
+    )
+    expect(locate).to_be_focused()
+    expect(locate).to_be_in_viewport()
+    assert locate.evaluate("""el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2))
+    }""")
+    page.keyboard.press("Enter")
+    hit = drawer.get_by_text("账单对应调用 · 第 2 次尝试", exact=False)
+    expect(hit).to_be_focused()
+    expect(hit).to_be_in_viewport()
+    expect(
+        hit.locator("..").get_by_role("link", name="查看该笔预留")
+    ).to_have_attribute("href", "/settings/billing?reservation=" + reservation)
+    page.keyboard.press("Escape")
+    expect(drawer).to_be_hidden()
+    expect(task_page.get_by_role("button", name="更多详情")).to_be_focused()
+    task_page.get_by_role("link", name="返回直播", exact=True).click()
+    expect(page).to_have_url(ORIGIN + "/live/" + key(1))
+    expect(link).to_be_focused()
+    expect(link).to_be_in_viewport()
+    expect(layout).to_have_attribute("aria-expanded", "true")
+    page.keyboard.press("Escape")
+    expect(trigger).to_be_focused()
+    expect(passage).to_be_attached()
+    expect(pane).to_have_js_property("scrollTop", offset)
+    # 主动定位本次任务产出时，应能直接阅读，不被之前的弹窗遮挡。
+    trigger.click()
+    link.click()
+    row.click()
+    task_page.get_by_role("link", name="定位分片").click()
+    expect(page).to_have_url(ORIGIN + "/live/" + key(1))
+    expect(page.get_by_role("link", name="返回任务详情")).to_be_visible()
+    expect(dialog).to_be_hidden()
+    expect(
+        pane.locator(f'article[data-source-segment-ids~="{key(219)}"]').first
+    ).to_be_in_viewport()
     assert not errors, errors
     page.close()
     print(

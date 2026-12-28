@@ -117,6 +117,8 @@ if [[ "${1:-}" == --progress-perf ]]; then
 fi
 if [[ "${1:-}" == --ai-progress ]]; then
   python -m pytest -q --tb=short -m integration \
+    tests/integration/test_task_delivery_pg.py \
+    tests/integration/test_task_slice.py \
     tests/integration/test_live_progress_reuse_pg.py \
     tests/integration/test_processing_snapshot.py \
     tests/integration/test_live_delivery_progress.py \

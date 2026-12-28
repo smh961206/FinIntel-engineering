@@ -125,6 +125,13 @@ def verify(browser, width: int, height: int) -> None:
             "total_count": 26,
         },
         "/api/v1/live-monitors": {"items": []},
+        "/api/v1/live-sessions": {
+            "items": [
+                live_origin,
+                {**live_origin, "id": "f" + live_session[1:], "platform": "bilibili"},
+            ],
+            "next_cursor": None,
+        },
         **CONFIG_STATUS_API,
     }
     errors = []
@@ -136,7 +143,7 @@ def verify(browser, width: int, height: int) -> None:
         if urlsplit(route.request.url).netloc != "tasks.invalid":
             route.abort()
             return
-        if path == "/tasks":
+        if path == "/tasks" or path.startswith("/tasks/"):
             route.fulfill(path=bundle / "index.html")
         elif path.startswith("/assets/") and (
             bundle / path[1:]
@@ -165,6 +172,10 @@ def verify(browser, width: int, height: int) -> None:
                         "attention": 1,
                         "partial": 0,
                         "completed_today": 0,
+                        "recovered": 3,
+                        "reconciling": 1,
+                        "billing_pending": 1,
+                        "delivered_pending": 0,
                     },
                 }
             )
@@ -173,7 +184,12 @@ def verify(browser, width: int, height: int) -> None:
             or "live_session_id=" in urlsplit(route.request.url).query
         ):
             params = parse_qs(urlsplit(route.request.url).query)
-            row = {**items[-1], "state": params.get("states", ["SUCCESS"])[0]}
+            row = {
+                **items[-1],
+                "state": params.get("state", params.get("states", ["SUCCESS"]))[
+                    0
+                ].split(",")[0],
+            }
             if "live_session_id" in params:
                 row["context"] = {
                     **row["context"],
@@ -223,12 +239,22 @@ def verify(browser, width: int, height: int) -> None:
     content_group = panel.get_by_role("button").filter(has_text="2 类任务")
     expect(content_group).to_contain_text("本页 6 条")
     expect(rows).to_have_count(6)
+    # 混合组保留每行的类型与短编号，场次和平台在组头只显示一次。
+    expect(rows.first.get_by_text("逐字稿校对", exact=True)).to_be_visible()
+    expect(rows.last.get_by_text("直播转写", exact=True)).to_be_visible()
+    expect(rows.first).to_contain_text("盘后复盘与下周市场展望")
+    expect(rows.first.get_by_title("盘后复盘与下周市场展望", exact=True)).to_have_count(
+        0
+    )
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"tasks-content-{width}.png")
     content_group.click()
     expect(rows).to_have_count(0)
     panel.get_by_role("button", name="按类型", exact=True).click()
     group = panel.get_by_role("button", name="逐字稿校对", exact=False)
     expect(group).to_contain_text("本页 5 条")
-    expect(group).to_contain_text("成功 2")
+    expect(group).to_contain_text("已完成 1")
+    expect(group).to_contain_text("待对账 1")
     expect(group).to_contain_text("有修改 1 条")
     expect(group).to_contain_text("失败 1")
     expect(group).to_contain_text("重试等待 1")
@@ -279,6 +305,23 @@ def verify(browser, width: int, height: int) -> None:
           return controls.every((rect, i) => i === 0 ||
             (controls[i - 1].right < rect.left && Math.abs(rect.top - controls[0].top) < 1));
         }""")
+    if width in (320, 390):
+        states = toolbar.get_by_role("group", name="状态筛选")
+        assert states.get_by_role("button").evaluate_all(
+            """items => items.length === 5 && items.every(el =>
+            el.offsetTop === items[0].offsetTop && el.clientWidth >= 44 &&
+            el.scrollWidth <= el.clientWidth + 1)"""
+        )
+        assert toolbar.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        search = toolbar.get_by_label("搜索任务")
+        kind = toolbar.get_by_label("任务类型筛选")
+        assert abs(search.bounding_box()["y"] - kind.bounding_box()["y"]) < 2
+        footer = panel.get_by_role("navigation", name="分页")
+        badge = rows.first.get_by_text("已完成", exact=True).bounding_box()
+        assert badge["y"] + badge["height"] <= footer.bounding_box()["y"]
+        if width == 390:
+            first = rows.first.bounding_box()
+            assert first["y"] + first["height"] < footer.bounding_box()["y"]
     # 临时加长列表，分别验证吸顶和矮屏退回自然滚动。
     assert toolbar.evaluate("""bar => {
       const workspace = document.getElementById("app-workspace");
@@ -312,10 +355,35 @@ def verify(browser, width: int, height: int) -> None:
         check_columns(panel.locator(".column-heading").first)
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"flat-{width}.png")
+    # 带全范围统计的平铺视图，排序与视图切换同排，历史统计按需展开。
+    api["/api/v1/tasks"]["summary"] = {
+        "active": 3,
+        "waiting": 1,
+        "attention": 2,
+        "completed_today": 17,
+        "partial": 0,
+        "recovered": 5,
+        "reconciling": 1,
+        "billing_pending": 1,
+    }
     page.reload()
     expect(panel.get_by_role("button", name="平铺")).to_have_attribute(
         "aria-pressed", "true"
     )
+    expect(panel.get_by_role("button", name="全部统计")).to_have_attribute(
+        "aria-expanded", "false"
+    )
+    expect(panel.get_by_role("heading", name="任务列表")).to_have_count(0)
+    expect(panel.get_by_label("平铺排序")).to_have_value("created")
+    assert panel.evaluate("""p => {
+        const mid = label => {
+            const box = p.querySelector('[aria-label="' + label + '"]').getBoundingClientRect();
+            return box.top + box.height / 2;
+        };
+        return Math.abs(mid("任务视图") - mid("平铺排序")) < 2 && p.scrollWidth <= p.clientWidth + 1;
+    }""")
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"task-center-{width}.png")
     panel.get_by_role("button", name="按类型").click()
     expect(group).to_have_attribute("aria-expanded", "false")
     group.click()
@@ -339,6 +407,34 @@ def verify(browser, width: int, height: int) -> None:
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("直播转写")
 
+    panel.get_by_role("button", name="选择直播").click()
+    choices = page.get_by_role("dialog", name="选择直播场次")
+    expect(choices).to_be_visible()
+    assert choices.evaluate("node => node.scrollWidth <= node.clientWidth")
+    expect(choices.get_by_role("button", name="B站", exact=False)).to_be_visible()
+    choices.get_by_label("搜索直播场次").fill("海风")
+    choices.get_by_role("button", name="抖音", exact=False).click()
+    expect(panel.get_by_role("region", name="选定的直播场次")).to_contain_text(
+        "海风说财经"
+    )
+    expect(panel.get_by_label("任务类型筛选")).to_have_value("live_segment.asr")
+    assert "picked=1" in page.url and "live_session_id=" + live_session in page.url
+    assert "from=live" not in (rows.last.get_attribute("href") or "")
+    panel.get_by_role("button", name="清除本场").click()
+    expect(panel.get_by_role("button", name="选择直播")).to_be_visible()
+    expect(panel.get_by_label("任务类型筛选")).to_have_value("live_segment.asr")
+    assert "live_session_id" not in page.url
+
+    # 旧状态只接受精确链接，常用筛选保持五项。
+    page.goto(
+        "https://tasks.invalid/tasks?live_session_id=" + live_session + "&state=partial"
+    )
+    expect(panel.get_by_role("link").filter(has_text="直播转写")).to_contain_text(
+        "待核验"
+    )
+    expect(
+        panel.get_by_role("group", name="状态筛选").get_by_role("button")
+    ).to_have_count(5)
     page.goto(
         "https://tasks.invalid/tasks?live_session_id="
         + live_session
@@ -366,9 +462,9 @@ def verify(browser, width: int, height: int) -> None:
         page.screenshot(path=Path(sys.argv[1]) / f"tasks-live-{width}.png")
     controls = panel.get_by_role("group", name="状态筛选")
     for label, status in [
-        ("部分完成", "部分完成"),
+        ("进行中", "等待登记"),
         ("已取消", "已取消"),
-        ("已完成", "成功"),
+        ("已完成", "已完成"),
     ]:
         controls.get_by_role("button", name=label, exact=True).click()
         expect(panel.get_by_role("link").filter(has_text="直播转写")).to_contain_text(
@@ -478,12 +574,18 @@ def verify(browser, width: int, height: int) -> None:
     summary = panel.get_by_role("region", name="任务状态统计")
     attention = summary.get_by_role("button").filter(has_text="需要处理")
     expect(attention).to_contain_text("1")
+    more = summary.get_by_role("button", name="全部统计")
+    expect(summary.get_by_text("已恢复", exact=True)).to_have_count(0)
+    more.press("Enter")
+    expect(summary.get_by_text("已恢复", exact=True)).to_be_visible()
     if width < 640:
-        summary.get_by_role("button", name="全部统计").click()
         expect(
             summary.get_by_role("button").filter(has_text="今日完成")
         ).to_be_visible()
-        summary.get_by_role("button", name="收起统计").click()
+    summary.get_by_role("button", name="收起统计").click()
+    expect(more).to_be_focused()
+    expect(summary.get_by_text("已恢复", exact=True)).to_have_count(0)
+    if width < 640:
         expect(summary.get_by_role("button").filter(has_text="今日完成")).to_be_hidden()
     expect(rows).to_have_count(2)
     attention.click()
@@ -496,6 +598,55 @@ def verify(browser, width: int, height: int) -> None:
     attention.click()
     expect(attention).to_have_attribute("aria-pressed", "false")
     expect(rows).to_have_count(2)
+    if width in (390, 1280):
+        # 同名长标题，按任务编号找回原行。桌面端刷新详情后重排，再从工作区标签返回。
+        long_list = [
+            {**task(1), "id": f"{i:08d}-0000-4000-8000-000000000102"} for i in range(25)
+        ]
+        for item in long_list:
+            item["context"]["content_title"] *= 6
+        target = long_list[16]
+        href = "/tasks/" + target["id"]
+        api["/api/v1/tasks"] = {
+            "items": long_list,
+            "total_count": 25,
+            "next_cursor": None,
+        }
+        api["/api/v1" + href] = target
+        api["/api/v1" + href + "/attempts"] = {
+            "items": [],
+            "next_cursor": None,
+            "total_count": 0,
+        }
+        page.goto("https://tasks.invalid/tasks?state=done")
+        view = "平铺" if width == 1280 else "按内容"
+        panel.get_by_role("button", name=view, exact=True).click()
+        if width == 390:
+            # 上一轮已收起同一内容，主动展开后再从详情返回。
+            panel.get_by_role("button").filter(has_text="本页 25 条").click()
+        expect(rows).to_have_count(25)
+        row = panel.locator(f'a[href="{href}"]')
+        row.evaluate("el => el.scrollIntoView({block:'center'})")
+        top = row.evaluate("el => el.getBoundingClientRect().top")
+        assert page.locator("#app-workspace").evaluate("el => el.scrollTop") > height
+        if width == 1280:
+            row.press("Enter")
+        else:
+            row.click()
+        detail = page.get_by_test_id("task-detail-page")
+        expect(detail).to_be_visible()
+        if width == 1280:
+            long_list.insert(8, long_list.pop(16))
+            page.reload()
+            expect(detail).to_be_visible()
+            page.get_by_role("tab", name="任务中心").click()
+        else:
+            page.go_back()
+        expect(row).to_be_focused()
+        expect(panel.get_by_role("button", name=view, exact=True)).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        assert abs(row.evaluate("el => el.getBoundingClientRect().top") - top) <= 2
     assert not errors, errors
     print(f"{width}×{height} 任务分组、平铺、展开状态及布局通过")
     context.close()

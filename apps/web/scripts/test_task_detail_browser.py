@@ -50,20 +50,31 @@ def verify(context, width, height, *, native_zoom=False):
         "回看上午的分时图，上证指数在开盘后的半个小时里波动比较大，成交量也明显放大。"
     )
     meta.update(
+        sequence=56,
         playback_start_ms=1651779,
         result_detail={
             "version_id": version,
             "text": text,
+            "correction_versions": {
+                "source_id": "6f88de2d-7870-4e02-8908-32a8aa306ea4",
+                "source_revision": 3,
+                "result_revision": 2,
+                "result_status": "human",
+            },
             "source_text": text.replace("上证指数", "上正指数").replace(
                 "成交量", "成交亮"
             ),
             "edits": [
                 {
+                    "start": text.index("上证指数"),
+                    "end": text.index("上证指数") + 4,
                     "original": "上正指数",
                     "replacement": "上证指数",
                     "reason": "指数名称校对",
                 },
                 {
+                    "start": text.index("成交量"),
+                    "end": text.index("成交量") + 3,
                     "original": "成交亮",
                     "replacement": "成交量",
                     "reason": "财经术语校对",
@@ -289,6 +300,45 @@ def verify(context, width, height, *, native_zoom=False):
         elif path == endpoint + "/trace":
             section = parse_qs(url.query)["section"][0]
             trace_reads.append(section)
+            if section == "slice":
+                route.fulfill(
+                    json={
+                        "slice_scope": {
+                            "live_session_id": live,
+                            "part_no": 1,
+                            "sequence": 56,
+                            "source_task_id": item["id"],
+                        },
+                        "items": [
+                            {
+                                "id": item["id"],
+                                "kind": item["kind"],
+                                "stage": item["kind"],
+                                "state": "SUCCESS",
+                                "match": "segment",
+                                "versions": [],
+                            },
+                            {
+                                "id": task(3)["id"],
+                                "kind": "live.analysis",
+                                "stage": "live.topics",
+                                "state": "QUEUED",
+                                "match": "input",
+                                "versions": [
+                                    {
+                                        "id": version,
+                                        "kind": "corrected",
+                                        "revision": 2,
+                                        "role": "input",
+                                    }
+                                ],
+                            },
+                        ],
+                        "total_count": 2,
+                        "next_cursor": None,
+                    }
+                )
+                return
             rows = trace[section]
             route.fulfill(
                 json={"items": rows, "next_cursor": None, "total_count": len(rows)}
@@ -325,6 +375,20 @@ def verify(context, width, height, *, native_zoom=False):
     locate = panel.locator("header").get_by_role("link", name="定位分片")
     expect(locate).to_have_attribute("href", "/live/" + live)
     expect(panel.get_by_text("第 1 次尝试")).to_be_hidden()
+    focus = panel.get_by_role("region", name="当前修改")
+    expect(panel.get_by_text("输入原稿 V3")).to_be_visible()
+    expect(panel.get_by_text("本次校对 V2")).to_be_visible()
+    expect(panel.get_by_text("当前稿已由人工修改", exact=False)).to_be_visible()
+    expect(focus.locator("del")).to_have_text("上正指数")
+    expect(focus.locator("ins")).to_have_text("上证指数")
+    expect(focus).to_contain_text("指数名称校对")
+    assert focus.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    if len(sys.argv) > 1:
+        focus.screenshot(path=Path(sys.argv[1]) / f"task-correction-{width}.png")
+    panel.get_by_role("button", name="下一处", exact=True).click()
+    expect(focus).to_contain_text("财经术语校对")
+    panel.get_by_role("button", name="上一处", exact=True).click()
+    panel.get_by_role("button", name="校对后", exact=True).click()
     expect(panel.locator('p[aria-label="校对后逐字稿"]')).to_be_visible()
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"task-default-{width}.png")
@@ -332,7 +396,12 @@ def verify(context, width, height, *, native_zoom=False):
         tab = panel.get_by_role("button", name=name, exact=True)
         expect(tab.locator('svg[aria-hidden="true"]')).to_be_visible()
     panel.get_by_role("button", name="差异对比").click()
+    panel.get_by_role("button", name="全文", exact=True).click()
     expect(panel.locator('p[aria-label="差异对比"] del')).to_have_count(2)
+    panel.locator("button[data-change]").nth(1).press("Enter")
+    expect(focus).to_contain_text("财经术语校对")
+    panel.get_by_role("button", name="上一处", exact=True).click()
+    panel.get_by_role("button", name="全文", exact=True).click()
 
     expect(panel.get_by_text("差异 1 / 2")).to_be_visible()
     panel.get_by_role("button", name="上一处", exact=True).click()
@@ -355,6 +424,8 @@ def verify(context, width, height, *, native_zoom=False):
         split = page.get_by_role("separator", name="调整对照列宽")
         other = page.get_by_role("region", name="对照视图")
         expect(other.get_by_role("button", name="退出对照")).to_be_focused()
+        expect(other.get_by_role("region", name="当前修改")).to_be_visible()
+        other.get_by_role("button", name="校对后", exact=True).click()
         expect(other.locator('p[aria-label="校对后逐字稿"]')).to_be_visible()
         page.wait_for_function(
             """() => {
@@ -412,9 +483,31 @@ def verify(context, width, height, *, native_zoom=False):
         page.screenshot(path=Path(sys.argv[1]) / f"task-detail-{width}.png")
     overview = panel.get_by_role("region", name="执行概况")
     outputs = panel.get_by_role("region", name="实际处理结果")
-    assert abs(overview.bounding_box()["width"] - outputs.bounding_box()["width"]) < 2
-    assert outputs.bounding_box()["y"] < overview.bounding_box()["y"]
+    # 退出对照后工作区会重新排版，两块必须在同一帧量取。
+    expect(outputs).to_be_visible()
+    expect(overview).to_be_visible()
+    boxes = outputs.or_(overview).evaluate_all(
+        """sections => Object.fromEntries(sections.map(section => [
+            section.getAttribute("aria-label"), section.getBoundingClientRect().toJSON()
+        ]))"""
+    )
+    result_box, overview_box = boxes["实际处理结果"], boxes["执行概况"]
+    assert abs(overview_box["width"] - result_box["width"]) < 2, boxes
+    assert result_box["y"] < overview_box["y"], boxes
     expect(panel.get_by_text("执行步骤", exact=True)).to_be_hidden()
+    # 费用待核可直接查调用，未发生失败时不显示空的异常记录入口。
+    expect(overview.get_by_role("button", name="查看异常记录")).to_have_count(0)
+    fee = overview.get_by_role("button", name="查看调用信息")
+    fee.press("Enter")
+    calls = page.get_by_role("dialog", name="更多详情").get_by_role(
+        "region", name="调用信息"
+    )
+    expect(calls).to_be_focused()
+    expect(
+        calls.get_by_role("heading", name="调用信息", exact=True)
+    ).to_be_in_viewport()
+    page.keyboard.press("Escape")
+    expect(fee).to_be_focused()
     trigger = panel.locator("header").first.get_by_role("button", name="更多详情")
     expect(trigger).to_be_visible()
     expect(trigger).to_have_attribute("aria-haspopup", "dialog")
@@ -492,7 +585,8 @@ def verify(context, width, height, *, native_zoom=False):
     expect(drawer.get_by_text("供应商请求 #fixture-initial")).to_have_count(0)
     expect(drawer.get_by_text("调用 #9faa5555", exact=False)).to_be_visible()
     assert page.evaluate(
-        "value => ![location.href, JSON.stringify(localStorage), JSON.stringify(sessionStorage)].some(text => text.includes(value))",
+        "value => ![location.href, JSON.stringify(localStorage), "
+        "JSON.stringify(sessionStorage)].some(text => text.includes(value))",
         request_id,
     )
     assert trace_reads.count("calls") == count
@@ -537,6 +631,17 @@ def verify(context, width, height, *, native_zoom=False):
     page.keyboard.press("Escape")
     expect(drawer).to_have_count(0)
     expect(trigger).to_be_focused()
+    quick = panel.get_by_role("button", name="同片追溯")
+    quick.click()
+    expect(drawer.get_by_role("region", name="关联任务")).to_be_focused()
+    expect(drawer.get_by_text("输入校对稿 V2")).to_be_visible()
+    expect(drawer.get_by_role("button", name="同片追溯")).to_be_in_viewport()
+    assert drawer.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"task-slice-{width}.png")
+    page.keyboard.press("Escape")
+    expect(drawer).to_have_count(0)
+    expect(quick).to_be_focused()
     panel.get_by_role("link", name="定位分片").click()
     expect(
         page.get_by_text("任务分片起点 00:27:31.779 暂无可用录像，未定位。")
@@ -569,6 +674,50 @@ def verify(context, width, height, *, native_zoom=False):
         expect(page).to_have_url(
             "https://tasks.invalid/live/" + meta["live_session_id"]
         )
+        item.update(attempt_no=2, missing_inputs=[])
+        attempt.update(attempt_no=2)
+        meta.update(
+            historical_state="RECOVERED",
+            recovery_task_id=version,
+            issue_history={
+                "failure_count": 2,
+                "retry_succeeded": False,
+                "groups": [
+                    {
+                        "state": "FAILED",
+                        "code": "MEDIA_MISSING",
+                        "count": 2,
+                        "first_attempt": 1,
+                        "last_attempt": 2,
+                        "first_at": "2026-12-10T01:00:00Z",
+                        "last_at": "2026-12-10T02:00:00Z",
+                    }
+                ],
+            },
+        )
+        page.goto("https://tasks.invalid" + task_path)
+        status = panel.get_by_role("region", name="任务状态")
+        expect(status).to_contain_text("历史失败已恢复")
+        expect(status).not_to_contain_text("MEDIA_MISSING")
+        expect(status.get_by_role("link", name="查看后继任务")).to_have_attribute(
+            "href", f"/tasks/{version}"
+        )
+        history_button = panel.get_by_role("button", name="查看异常记录")
+        history_button.click()
+        expect(drawer.get_by_role("region", name="执行过程")).to_be_focused()
+        history = drawer.get_by_role("region", name="异常与恢复历史")
+        expect(history).to_contain_text("MEDIA_MISSING")
+        expect(history).to_contain_text("首次 · 第 1 次尝试")
+        expect(history).to_contain_text("末次 · 第 2 次尝试")
+        assert drawer.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        if len(sys.argv) > 1:
+            history.screenshot(path=Path(sys.argv[1]) / f"task-issues-{width}.png")
+        page.keyboard.press("Escape")
+        expect(history_button).to_be_focused()
+        for key in ("historical_state", "recovery_task_id", "issue_history"):
+            meta.pop(key)
+        item.update(attempt_no=1)
+        attempt.update(attempt_no=1)
         item.update(
             state="WAITING_AUTH",
             reason="platform_authorization_required",
@@ -643,6 +792,7 @@ def verify(context, width, height, *, native_zoom=False):
             {
                 "currency": "CNY",
                 "amount": "0.053984",
+                "tokens": 165,
                 "estimated": False,
                 "pending": False,
                 "unknown": False,
@@ -678,6 +828,41 @@ def verify(context, width, height, *, native_zoom=False):
     check()
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"task-summary-{width}.png")
+
+    # 一次成功调用且账单一致，只展示一份费用。直接依赖同时是同场任务。
+    assert panel.locator("header").evaluate("""header => {
+        const result = header.querySelector('a[href^="/live/"]');
+        const more = header.querySelector('button[aria-haspopup="dialog"]');
+        return result.offsetHeight === more.offsetHeight;
+    }""")
+    trace["calls"] = [
+        {**trace["calls"][0], "amount": "0.053984", "model_id": "model-v3"}
+    ]
+    trace["versions"] = [{**trace["versions"][0], "model_id": "model-v3"}]
+    trace["relations"].append({**trace["relations"][0], "relation": "related"})
+    trigger.click()
+    expect(drawer.get_by_text("¥0.053984", exact=True)).to_have_count(1)
+    expect(drawer.get_by_text("共 1 条调用记录")).to_have_count(0)
+    expect(
+        drawer.get_by_role(
+            "button", name="展开PT-025 · 第 1 次尝试的模型、版本与冻结模板"
+        )
+    ).to_have_attribute("aria-expanded", "false")
+    links = drawer.get_by_role("region", name="关联任务").get_by_role("link")
+    expect(links).to_have_count(1)
+    expect(links).to_contain_text("上游 · 同场生成")
+    if len(sys.argv) > 1:
+        drawer.screenshot(path=Path(sys.argv[1]) / f"single-call-{width}.png")
+    execution = drawer.get_by_role("region", name="执行记录")
+    attempt_toggle = execution.get_by_role("button", name="执行成功 · 查看执行记录")
+    expect(attempt_toggle).to_have_attribute("aria-expanded", "false")
+    expect(execution.get_by_text("执行 ID", exact=True)).to_have_count(0)
+    attempt_toggle.press("Enter")
+    expect(execution.get_by_text("执行 ID", exact=True)).to_be_visible()
+    execution.get_by_role("button", name="隐藏执行记录").press("Space")
+    expect(attempt_toggle).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(trigger).to_be_focused()
 
     # 任务声明了结果版本，但 API 未能核对归属。不能借同场另一报告显示预览或覆盖。
     item.update(result_version_ids=[version], outcome=None)

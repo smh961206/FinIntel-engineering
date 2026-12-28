@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { DateRangePicker } from "../../components/ui/date-range-picker";
 import { SearchInput } from "../../components/ui/search-input";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
@@ -79,6 +80,7 @@ function Reservation({ item }: { item: ServiceUsage }) {
   return (
     <Link
       to={href}
+      data-billing-call=""
       state={origin}
       title={item.reservation_id}
       className="inline-flex min-h-8 flex-wrap items-center gap-x-1 rounded-control text-accent hover:underline focus-visible:outline-accent pointer-coarse:min-h-11"
@@ -109,7 +111,9 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
     filters: initialUsageFilters,
   });
   const [url, setUrl] = useSearchParams();
-  const origin: unknown = useLocation().state;
+  const location = useLocation();
+  const visit = location.key;
+  const origin: unknown = location.state;
   const reservation = url.get("reservation");
   const source = (reservation ?? url.get("task"))?.toLowerCase() ?? null;
   const scopeKey =
@@ -172,11 +176,44 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
   const visible = useVisibleRecords(usage);
   // q 对完整编号同时匹配任务和预留。任一页出现其他归属时，整组结果和总数都不可信。
   const field = reservation !== null ? "reservation_id" : "task_id";
+  const originalTask = reservation ? reservationTask(origin, reservation) : null;
   const mismatch =
     source !== null &&
-    visible?.pages.some((page) => page.items.some((item) => item[field]?.toLowerCase() !== source));
+    visible?.pages.some((page) =>
+      page.items.some(
+        (item) =>
+          item[field]?.toLowerCase() !== source ||
+          (originalTask &&
+            item.task_id &&
+            item.task_id.toLowerCase() !== originalTask.toLowerCase()),
+      ),
+    );
   const records = mismatch ? undefined : visible;
   const rows = records?.pages[pagination.page]?.items ?? [];
+  // 只在首次进入指定范围时显示明细。慢请求和定时刷新不能打断用户筛选。
+  const results = useRef<HTMLDivElement>(null);
+  const handled = useRef<string | null>(null);
+  const loading = usage.isFetching || usage.isPending;
+  const single = reservation !== null && rows.length === 1 && records?.pages[0]?.total_count === 1;
+  useEffect(() => {
+    if (!source || !validSource || handled.current === visit) return;
+    const stop = () => {
+      handled.current = visit;
+    };
+    if (loading) {
+      const controller = new AbortController();
+      for (const event of ["pointerdown", "keydown", "wheel", "touchstart", "focusin"])
+        window.addEventListener(event, stop, { capture: true, signal: controller.signal });
+      return () => controller.abort();
+    }
+    stop();
+    const body = results.current;
+    if (!body || usage.isError) return;
+    // 只有单笔预留可直接聚焦「定位调用」。任务范围只滚到明细。
+    const link = single ? body.querySelector<HTMLAnchorElement>("[data-billing-call]") : null;
+    link?.focus({ preventScroll: true });
+    (link ?? body.querySelector("tbody tr") ?? body).scrollIntoView({ block: "center" });
+  }, [visit, source, validSource, loading, usage.isError, single]);
   if (!validSource)
     return (
       <section aria-label="调用记录" className="surface-panel">
@@ -337,7 +374,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
         </div>
       ) : (
         records && (
-          <div className="[overflow-wrap:anywhere]">
+          <div ref={results} className="[overflow-wrap:anywhere]">
             {rows.length ? (
               <table aria-label="调用记录" className="data-table w-full text-left @max-2xl:block">
                 <thead className="column-heading bg-surface-muted text-xs text-secondary @max-2xl:sr-only">
@@ -410,9 +447,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                 title={source || clearable ? "没有匹配的调用记录" : "暂无真实外部服务费用记录。"}
                 action={
                   source ? (
-                    <TaskReturn
-                      taskId={reservation ? reservationTask(origin, reservation) : source}
-                    />
+                    <TaskReturn taskId={reservation ? originalTask : source} />
                   ) : clearable ? (
                     <Button
                       size="compact"

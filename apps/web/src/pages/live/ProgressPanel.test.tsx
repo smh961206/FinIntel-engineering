@@ -194,6 +194,23 @@ it("下播区分未核验与零覆盖，保留旧稿，交付核对后才计入�
   rerender(panel(ended));
   expect(screen.getByLabelText("本场处理概况")).toHaveTextContent("已完成 1 / 5");
 });
+it("直播进度共用任务错误短句，未登记原因不回显", async () => {
+  const failed = {
+    ...stage,
+    unrecovered_failures: 2,
+    reconciling: 0,
+    issues: [
+      { ...issue, state: "FAILED", reason: "READING_LAYOUT_INPUT_CHANGED" },
+      { ...issue, task_id: "other", state: "FAILED", reason: "private details" },
+    ],
+  };
+  render(panel({ ...session, stage_health: [failed] }));
+  if (!screen.queryByText("逐字稿版本或音频缺口已变化，旧分段未生效"))
+    await userEvent.click(screen.getByRole("button", { name: /校对/ }));
+  expect(screen.getByText("逐字稿版本或音频缺口已变化，旧分段未生效")).toBeVisible();
+  expect(screen.getByText("未恢复失败，请核对任务记录")).toBeVisible();
+  expect(screen.queryByText(/private details/)).toBeNull();
+});
 it("互斥计数扣除已恢复、已替代，待核对不重复计作失败", () => {
   expect(
     totals([

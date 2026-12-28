@@ -18,6 +18,7 @@ from finintel.db.models import (
     SourceAnchor,
     Task,
     TimelineEntry,
+    TranscriptSegment,
     VersionInput,
 )
 from finintel.db.session import Database, DatabaseSettings
@@ -396,6 +397,11 @@ async def _read_frozen_version() -> None:
             assert detail.version_id == corrected
             assert detail.text == old_text
             assert detail.source_text == original
+            assert detail.correction_versions
+            assert detail.correction_versions.source_id == raw
+            assert detail.correction_versions.source_revision == 1
+            assert detail.correction_versions.result_revision == 1
+            assert detail.correction_versions.result_status == "human"
             assert detail.edits is not None
             assert [edit.model_dump() for edit in detail.edits] == [
                 {"original": "上正指数", "replacement": "上证指数", "reason": "术语校对"}
@@ -605,5 +611,136 @@ async def _check_report_owner(kind: str) -> None:
                     ):
                         leaked.append((case, "preview"))
             assert not leaked, leaked
+    finally:
+        await database.dispose()
+
+
+def test_correction_input_identity() -> None:
+    asyncio.run(_correction_input_identity())
+
+
+async def _correction_input_identity() -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, content, _ = await create_live(database)
+        _, other, _ = await create_live(database)
+        async with database.session_factory.begin() as db:
+            raw_doc = Document(kind="raw_asr", content_id=content)
+            result_doc = Document(kind="transcript", content_id=content)
+            foreign_doc = Document(kind="raw_asr", content_id=other)
+            db.add_all([raw_doc, result_doc, foreign_doc])
+            await db.flush()
+            line = TranscriptSegment(
+                content_id=content,
+                sequence_no=0,
+                start_ms=0,
+                end_ms=3000,
+                precision="SEGMENT",
+                raw_document_id=raw_doc.id,
+                corrected_document_id=result_doc.id,
+            )
+            db.add(line)
+            await db.flush()
+            raw = DocumentVersion(
+                document_id=raw_doc.id,
+                revision=1,
+                origin="source",
+                body="😀中心，中心",
+                schema_version="raw_asr.v1",
+                input_hash="one",
+            )
+            foreign = DocumentVersion(
+                document_id=foreign_doc.id,
+                revision=1,
+                origin="source",
+                body="其它场次",
+                schema_version="raw_asr.v1",
+                input_hash="other",
+            )
+            output = DocumentVersion(
+                document_id=result_doc.id,
+                revision=1,
+                origin="ai",
+                body="😀中心，中芯",
+                schema_version="transcript-correction.v1",
+                input_hash="result",
+                payload={
+                    "segment": {
+                        "segment_ref": str(line.id),
+                        "corrected_text": "😀中心，中芯",
+                        "edits": [
+                            {
+                                "kind": "term",
+                                "original": "中心",
+                                "replacement": "中芯",
+                                "reason": "第二处是公司",
+                                "start": 4,
+                                "end": 6,
+                            }
+                        ],
+                    }
+                },
+            )
+            db.add_all([raw, foreign, output])
+            await db.flush()
+            newer = DocumentVersion(
+                document_id=raw_doc.id,
+                revision=2,
+                origin="source",
+                parent_version_id=raw.id,
+                body="新转写",
+                schema_version="raw_asr.v1",
+                input_hash="new",
+            )
+            db.add(newer)
+            await db.flush()
+            raw_doc.current_version_id = newer.id
+            result_doc.current_version_id = output.id
+            db.add(VersionInput(version_id=output.id, input_version_id=raw.id, role="raw_asr"))
+            spec = {"segment_id": str(line.id), "raw_version_id": str(raw.id)}
+
+            def make_task(values: dict[str, str]) -> Task:
+                return Task(
+                    id=uuid4(),
+                    kind="live_segment.correct",
+                    content_id=content,
+                    state="SUCCESS",
+                    idempotency_key=str(uuid4()),
+                    input_manifest={"semantic_inputs": values},
+                    result_manifest={"result_version_ids": [str(output.id)], "accepted_edits": 1},
+                )
+
+            valid = make_task(spec)
+            mismatch = make_task({**spec, "raw_version_id": str(newer.id)})
+            wrong = make_task({**spec, "segment_id": str(uuid4())})
+            db.add_all([valid, mismatch, wrong])
+            await db.flush()
+            contexts = await read_task_contexts(db, [valid, mismatch, wrong], detail=True)
+            detail = contexts[valid.id].result_detail
+            assert detail
+            assert detail.correction_versions
+            assert detail.edits
+            assert detail.correction_versions.source_id == raw.id
+            assert detail.correction_versions.result_status == "current"
+            assert detail.source_text == raw.body
+            assert detail.edits[0].start == 4
+            assert detail.edits[0].end == 6
+            assert contexts[wrong.id].result_detail is None
+            assert contexts[wrong.id].result_preview is None
+            bad = contexts[mismatch.id].result_detail
+            assert bad
+            assert bad.correction_versions
+            assert bad.correction_versions.source_id is None
+            assert bad.source_text is None
+            assert bad.edits is None
+            db.add(VersionInput(version_id=output.id, input_version_id=foreign.id, role="raw_asr"))
+            await db.flush()
+            ambiguous = (await read_task_contexts(db, [valid], detail=True))[valid.id].result_detail
+            assert ambiguous
+            assert ambiguous.correction_versions
+            assert ambiguous.correction_versions.source_id is None
+            assert ambiguous.source_text is None
+            assert ambiguous.edits is None
+            assert ambiguous.text == output.body
     finally:
         await database.dispose()

@@ -642,7 +642,12 @@ it("默认按内容区分场次和平台，按类型保留原分组，平铺保�
   const list = within(await screen.findByTestId("tasks-page"));
   const byContent = await list.findByRole("button", { name: /收盘复盘.*2 类任务.*本页 3 条/ });
   expect(list.getByRole("button", { name: "按内容" })).toHaveAttribute("aria-pressed", "true");
-  expect(list.getAllByRole("link")[1]).toHaveAttribute("href", "/tasks/other");
+  const mixed = list.getByRole("link", { name: /收盘复盘.*海风.*直播转写/ });
+  expect(mixed).toHaveAttribute("href", "/tasks/other");
+  expect(list.getAllByRole("link")[1]).toBe(mixed);
+  expect(within(mixed).getByText("直播转写")).toBeVisible();
+  expect(within(mixed).getByText("#other")).toBeVisible();
+  expect(within(mixed).queryByTitle("收盘复盘")).toBeNull();
   await user.click(byContent);
   expect(list.getAllByRole("link")).toHaveLength(2);
   await user.click(list.getByRole("button", { name: "按类型" }));
@@ -757,8 +762,16 @@ it.each([
   expect(drawer.queryByText("技术详情")).not.toBeInTheDocument();
   expect(drawer.queryByRole("tablist")).not.toBeInTheDocument();
   const history = within(drawer.getByRole("region", { name: "执行记录" }));
+  const attempt = history.getByRole("button", { name: /查看执行记录/ });
+  expect(attempt).toHaveAttribute("aria-expanded", "false");
+  expect(history.queryByText("执行 ID")).toBeNull();
+  await userEvent.click(attempt);
+  expect(attempt).toHaveAttribute("aria-expanded", "true");
   expect(history.getByText("执行 ID")).toBeVisible();
   expect(history.getByText("attempt")).toBeVisible();
+  await userEvent.click(attempt);
+  expect(history.queryByText("执行 ID")).toBeNull();
+  expect(attempt).toHaveFocus();
   expect(drawer.queryByRole("button", { name: "收起" })).not.toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByRole("dialog", { name: "更多详情" })).not.toBeInTheDocument();
@@ -1097,6 +1110,14 @@ it("任务列表和执行概况保留小额账单精度，分币种提示未结�
   expect(summary.getByText("费用")).toBeVisible();
   expect(summary.getByText("1,001 Token / —")).toBeVisible();
   expect(summary.getByText(amount)).toBeVisible();
+  expect(summary.queryByRole("button", { name: "查看异常记录" })).toBeNull();
+  const fee = summary.getByRole("button", { name: /查看调用信息/ });
+  fee.focus();
+  await userEvent.keyboard("{Enter}");
+  const calls = await screen.findByRole("region", { name: "调用信息" });
+  await waitFor(() => expect(calls).toHaveFocus());
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(fee).toHaveFocus());
   expect(summary.getByRole("link", { name: "前往处理 · 用量与费用" })).toHaveAttribute(
     "href",
     "/settings/billing?task=" + task.id,
@@ -2078,7 +2099,7 @@ it.each([
   expect(location.search).toBe("");
 });
 
-it("待核总数保留已补交，明确提示无需处理", () => {
+it("按需查看历史核验，待核总数保留已补交，明确提示无需处理", async () => {
   render(
     <TaskSummaryBar
       summary={{
@@ -2098,8 +2119,18 @@ it("待核总数保留已补交，明确提示无需处理", () => {
       onChange={() => {}}
     />,
   );
+  const user = userEvent.setup();
+  const toggle = screen.getByRole("button", { name: "全部统计" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByLabelText("历史任务核验")).toBeNull();
+  toggle.focus();
+  await user.keyboard("{Enter}");
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
   const stats = screen.getByLabelText("历史任务核验");
   for (const value of ["待核总数9", "交付待核1", "费用待核0", "已补交待核8", "其他待核0"])
     expect(stats).toHaveTextContent(value);
   expect(screen.getByText(/已补交待核仅保留/)).toBeVisible();
+  await user.keyboard(" ");
+  expect(screen.queryByLabelText("历史任务核验")).toBeNull();
+  expect(toggle).toHaveFocus();
 });

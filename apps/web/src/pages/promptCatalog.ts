@@ -9,6 +9,11 @@ export const businessTemplates = new Map<string, string | null>([
   ["PT-027", "prompt.test.partial_report"],
 ]);
 
+export const promptGroups: PromptTemplate["integration"][] = ["pilot", "offline"];
+export function inPromptCatalog(item: PromptTemplate) {
+  return businessTemplates.has(item.key) && promptGroups.includes(item.integration);
+}
+
 export function supportsProvider(task?: Pick<PromptTemplate, "integration" | "key">) {
   return task?.integration === "pilot" && !!businessTemplates.get(task.key);
 }

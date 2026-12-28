@@ -194,12 +194,23 @@ class StreamResetPayload(BaseModel):
     snapshot_url: Literal["/api/v1/snapshot"] = "/api/v1/snapshot"
 
 
+class TaskCorrectionVersions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_id: uuid.UUID | None
+    source_revision: int | None = Field(ge=1)
+    result_revision: int = Field(ge=1)
+    result_status: Literal["current", "newer", "human", "unknown"]
+
+
 class TaskCorrectionEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     original: str
     replacement: str
     reason: str
+    start: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
+    end: int | None = Field(default=None, ge=1, exclude_if=lambda v: v is None)
 
 
 class TaskResultSection(BaseModel):
@@ -216,6 +227,9 @@ class TaskResultDetail(BaseModel):
     text: str
     source_text: str | None
     edits: list[TaskCorrectionEdit] | None
+    correction_versions: TaskCorrectionVersions | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     title: str | None = None
     brief: str | None = None
     sections: list[TaskResultSection] | None = None
@@ -283,6 +297,27 @@ type ExceptionStatus = Literal[
 ]
 
 
+class TaskFailureGroup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    state: Literal["FAILED", "LOST"]
+    label: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    code: str | None = Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_]{0,79}$")
+    count: int = Field(ge=1)
+    first_attempt: int = Field(ge=1)
+    last_attempt: int = Field(ge=1)
+    first_at: AwareDatetime | None
+    last_at: AwareDatetime | None
+
+
+class TaskIssueHistory(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    failure_count: int = Field(ge=1)
+    retry_succeeded: bool
+    groups: list[TaskFailureGroup] | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
 class TaskContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -290,6 +325,8 @@ class TaskContext(BaseModel):
     exception_status: ExceptionStatus | None = None
     review_tag: str | None = None
     archived: bool = False
+    issue_history: TaskIssueHistory | None = Field(default=None, exclude_if=lambda v: v is None)
+    recovery_task_id: uuid.UUID | None = Field(default=None, exclude_if=lambda v: v is None)
     replacement_task_id: uuid.UUID | None = None
     historical_state: Literal["RECOVERED", "RECONCILING"] | None = None
     bills: list[TaskBill] = Field(default_factory=list)
@@ -383,10 +420,15 @@ class TaskSummary(BaseModel):
     completed_today: int = Field(ge=0)
 
 
+type PromptUsage = Literal["production", "review"]
 type TaskSort = Literal["created", "updated", "state", "duration", "cost"]
 
 
 class TaskPage(BaseModel):
+    prompt_usage: PromptUsage | None = Field(default=None, exclude_if=lambda value: value is None)
+    prompt_version_id: uuid.UUID | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     sort: TaskSort | None = Field(default=None, exclude_if=lambda value: value is None)
     total_count: int = Field(ge=0)
     summary: TaskSummary | None = Field(default=None, exclude_if=lambda value: value is None)

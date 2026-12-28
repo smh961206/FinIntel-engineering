@@ -4085,10 +4085,17 @@ paths:
       - name: prompt_version_id
         in: query
         required: false
-        description: 运行实际使用的提示词版本编号。与模型、费用状态同时提供时要求命中同一次运行。
+        description: 提示词版本编号，默认匹配实际关联运行。与模型、费用状态同时提供时要求命中同一次运行。
         schema:
           type: string
           format: uuid
+      - name: prompt_usage
+        in: query
+        required: false
+        description: 须指定 prompt_version_id。production 限定登记非模拟的业务运行。review 按评测冻结的基线、候选或运行匹配，叠加模型或费用时仍要求对应版本的同一运行。
+        schema:
+          $ref: '#/components/schemas/PromptUsage'
+        example: review
       - name: glossary_version_id
         in: query
         required: false
@@ -5947,7 +5954,7 @@ paths:
       operationId: getTaskTrace
       tags:
       - tasks
-      summary: 按需读取可见任务的调用、关联、冻结版本或执行时间线
+      summary: 按需读取可见任务的调用、关联、冻结版本、执行时间线或同片追溯
       parameters:
       - name: id
         in: path
@@ -5959,7 +5966,8 @@ paths:
         in: query
         required: true
         schema:
-          enum: [calls, relations, versions, timeline]
+          enum: [calls, relations, versions, timeline, slice]
+        description: slice 仅从可见直播转写或校对任务定位同一场、段和分片，按五阶段分页，包含来源任务。版本输入和结果引用分别展示。
       - name: limit
         in: query
         required: false
@@ -11358,12 +11366,46 @@ components:
         recorded_at: {type: [string, 'null'], format: date-time}
         attempt_no: {type: [integer, 'null'], minimum: 1}
         duration_ms: {type: [integer, 'null'], minimum: 0}
+    TaskSliceScope:
+      type: object
+      additionalProperties: false
+      required: [source_task_id, live_session_id, part_no, sequence]
+      properties:
+        source_task_id: {type: string, format: uuid}
+        live_session_id: {type: string, format: uuid}
+        part_no: {type: integer, minimum: 1}
+        sequence: {type: integer, minimum: 0}
+    TaskSliceVersion:
+      type: object
+      additionalProperties: false
+      required: [id, revision, kind, role]
+      properties:
+        id: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+        kind: {enum: [raw_asr, corrected]}
+        role: {enum: [output, input, citation]}
+    TaskSliceItem:
+      type: object
+      additionalProperties: false
+      required: [id, kind, stage, state, match, versions]
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string}
+        stage: {type: string}
+        state: {$ref: '#/components/schemas/Task/properties/state'}
+        match:
+          enum: [segment, window, neighbor, input, citation]
+          description: 同片任务、目标窗口、跨窗邻文、冻结输入或成果引用。窗口位置本身不能证明版本被使用。
+        versions:
+          type: array
+          items: {$ref: '#/components/schemas/TaskSliceVersion'}
     TaskTracePage:
       type: object
       additionalProperties: false
       required: [items, next_cursor, total_count]
       properties:
-        items: {type: array, items: {oneOf: [{$ref: '#/components/schemas/TaskCall'}, {$ref: '#/components/schemas/TaskRelation'}, {$ref: '#/components/schemas/TaskRun'}, {$ref: '#/components/schemas/TaskTimelinePoint'}]}}
+        slice_scope: {$ref: '#/components/schemas/TaskSliceScope'}
+        items: {type: array, items: {oneOf: [{$ref: '#/components/schemas/TaskSliceItem'}, {$ref: '#/components/schemas/TaskCall'}, {$ref: '#/components/schemas/TaskRelation'}, {$ref: '#/components/schemas/TaskRun'}, {$ref: '#/components/schemas/TaskTimelinePoint'}]}}
         next_cursor: {type: [string, 'null']}
         total_count: {type: integer}
     TaskBill:
@@ -11400,10 +11442,44 @@ components:
       properties:
         archived:
           type: boolean
+    TaskFailureGroup:
+      type: object
+      additionalProperties: false
+      required: [state, code, count, first_attempt, last_attempt, first_at, last_at]
+      properties:
+        state: {enum: [FAILED, LOST]}
+        label:
+          type: string
+          description: 仅使用已登记的调用故障分类，不返回外部响应或原始异常。
+        code: {type: [string, 'null'], pattern: '^[a-zA-Z][a-zA-Z0-9_]{0,79}$'}
+        count: {type: integer, minimum: 1}
+        first_attempt: {type: integer, minimum: 1}
+        last_attempt: {type: integer, minimum: 1}
+        first_at: {type: [string, 'null'], format: date-time}
+        last_at: {type: [string, 'null'], format: date-time}
+    TaskIssueHistory:
+      type: object
+      additionalProperties: false
+      required: [failure_count, retry_succeeded]
+      properties:
+        failure_count: {type: integer, minimum: 1}
+        retry_succeeded:
+          type: boolean
+          description: 当前任务已交付且最新尝试成功，存在更早失败尝试。不能据此推断自动或人工触发。
+        groups:
+          type: array
+          items: {$ref: '#/components/schemas/TaskFailureGroup'}
+          description: 仅详情，按同一任务内的尝试终态和安全错误码汇总，缺码逐条保留。时间取首末尝试结束记录。
     TaskContext:
       type: object
       additionalProperties: false
       properties:
+        issue_history:
+          $ref: '#/components/schemas/TaskIssueHistory'
+        recovery_task_id:
+          type: string
+          format: uuid
+          description: 仅详情，历史失败已核验恢复且场次、后继任务均可见时，返回一个可核验的后继。缺少编号时不可推测关系。
         replacement_task_id:
           type: [string, 'null']
           format: uuid
@@ -11481,6 +11557,20 @@ components:
           type: string
         text:
           type: string
+    TaskCorrectionVersions:
+      type: object
+      additionalProperties: false
+      required: [source_id, source_revision, result_revision, result_status]
+      properties:
+        source_id:
+          type: [string, 'null']
+          format: uuid
+          description: 本次结果唯一可核验的原始转写输入。不能从当前稿件补齐。
+        source_revision: {type: [integer, 'null'], minimum: 1}
+        result_revision: {type: integer, minimum: 1}
+        result_status:
+          enum: [current, newer, human, unknown]
+          description: 与本次结果同文档的当前版本。human 只在当前稿确为后续人工版本时返回。
     TaskResultDetail:
       type: object
       additionalProperties: false
@@ -11494,6 +11584,8 @@ components:
           type: string
         source_text:
           type: [string, 'null']
+        correction_versions:
+          $ref: '#/components/schemas/TaskCorrectionVersions'
         edits:
           type: [array, 'null']
           items:
@@ -11514,6 +11606,14 @@ components:
       additionalProperties: false
       required: [original, replacement, reason]
       properties:
+        start:
+          type: integer
+          minimum: 0
+          description: 仅完整重放通过的采纳记录返回原稿 Unicode 码点位置，从 0 开始。
+        end:
+          type: integer
+          minimum: 1
+          description: 原稿终点，不含该位置。
         original:
           type: string
         replacement:
@@ -12746,6 +12846,9 @@ components:
       required:
       - items
       - next_cursor
+    PromptUsage:
+      type: string
+      enum: [production, review]
     TaskSort:
       type: string
       enum: [created, updated, state, duration, cost]
@@ -12825,6 +12928,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        prompt_usage:
+          $ref: '#/components/schemas/PromptUsage'
+        prompt_version_id:
+          type: string
+          format: uuid
+          description: 按用途查询时与 prompt_usage 一同回显。
         sort:
           description: 显式请求排序时回显实际生效的排序方式。
           $ref: '#/components/schemas/TaskSort'

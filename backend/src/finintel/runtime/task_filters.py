@@ -32,7 +32,7 @@ from finintel.live_health import (
 from finintel.runtime.errors import InvalidTaskInput
 from finintel.runtime.exception_receipts import archive_marker
 from finintel.runtime.ledger_usage import registered_bill_targets
-from finintel.runtime.models import TaskSort, TaskSummary
+from finintel.runtime.models import PromptUsage, TaskSort, TaskSummary
 from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
 from finintel.runtime.task_delivery import center_state, recovered_failure_clause
 from finintel.runtime.task_reconciliation import TERMS, pending_kind
@@ -155,6 +155,7 @@ class TaskFilters:
     account_id: UUID | None = None
     model_id: str | None = None
     prompt_version_id: UUID | None = None
+    prompt_usage: PromptUsage | None = None
     glossary_version_id: UUID | None = None
     billing_state: BillingState | None = None
     sort: TaskSort | None = None
@@ -162,6 +163,8 @@ class TaskFilters:
     include_summary: bool = False
 
     def __post_init__(self) -> None:
+        if self.prompt_usage and not self.prompt_version_id:
+            raise InvalidTaskInput("按提示词用途筛选需要指定版本。")
         if self.sequence is not None and self.live_session_id is None:
             raise InvalidTaskInput("分片筛选需要指定直播场次。")
         for value in (self.created_from, self.created_before):
@@ -223,8 +226,21 @@ class TaskFilters:
                 Task.kind == "live_segment.correct",
                 inputs["glossary_versions"].contains([str(self.glossary_version_id)]),
             )
+        if self.prompt_usage:
+            review = or_(Task.kind == "prompt.test", Task.kind.like("prompt.test.%"))
+            query = query.where(review if self.prompt_usage == "review" else ~review)
         if self.model_id or self.billing_state or self.prompt_version_id:
-            query = query.where(self._run_match())
+            matched = self._run_match()
+            if self.prompt_usage == "review" and not (self.model_id or self.billing_state):
+                # 排队、回放或执行中途失败也属于评测。叠加调用条件时只认同一次运行。
+                frozen = Task.input_manifest["semantic_inputs"]
+                version = [str(self.prompt_version_id)]
+                matched = or_(
+                    frozen["baseline_ids"].contains(version),
+                    frozen["candidate_ids"].contains(version),
+                    matched,
+                )
+            query = query.where(matched)
         return query
 
     def _run_match(self) -> ColumnElement[bool]:
@@ -239,8 +255,13 @@ class TaskFilters:
             )
         else:
             run = select(AgentRun.id).join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-            if self.model_id:
+            if self.model_id or self.prompt_usage == "production":
                 run = run.join(ProviderConfig, registered_provider_join())
+            if self.prompt_usage == "production":
+                run = run.where(
+                    ProviderConfig.provider != "fake",
+                    AgentRun.model_snapshot["simulated"].as_boolean().is_not(True),
+                )
             runs = run.exists()
         runs = runs.where(TaskAttempt.task_id == Task.id)
         if self.model_id:

@@ -1827,7 +1827,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 按需读取可见任务的调用、关联、冻结版本或执行时间线 */
+        /** 按需读取可见任务的调用、关联、冻结版本、执行时间线或同片追溯 */
         get: operations["getTaskTrace"];
         put?: never;
         post?: never;
@@ -4141,8 +4141,39 @@ export interface components {
             attempt_no: number | null;
             duration_ms: number | null;
         };
+        TaskSliceScope: {
+            /** Format: uuid */
+            source_task_id: string;
+            /** Format: uuid */
+            live_session_id: string;
+            part_no: number;
+            sequence: number;
+        };
+        TaskSliceVersion: {
+            /** Format: uuid */
+            id: string;
+            revision: number;
+            /** @enum {unknown} */
+            kind: "raw_asr" | "corrected";
+            /** @enum {unknown} */
+            role: "output" | "input" | "citation";
+        };
+        TaskSliceItem: {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            stage: string;
+            state: components["schemas"]["Task"]["state"];
+            /**
+             * @description 同片任务、目标窗口、跨窗邻文、冻结输入或成果引用。窗口位置本身不能证明版本被使用。
+             * @enum {unknown}
+             */
+            match: "segment" | "window" | "neighbor" | "input" | "citation";
+            versions: components["schemas"]["TaskSliceVersion"][];
+        };
         TaskTracePage: {
-            items: (components["schemas"]["TaskCall"] | components["schemas"]["TaskRelation"] | components["schemas"]["TaskRun"] | components["schemas"]["TaskTimelinePoint"])[];
+            slice_scope?: components["schemas"]["TaskSliceScope"];
+            items: (components["schemas"]["TaskSliceItem"] | components["schemas"]["TaskCall"] | components["schemas"]["TaskRelation"] | components["schemas"]["TaskRun"] | components["schemas"]["TaskTimelinePoint"])[];
             next_cursor: string | null;
             total_count: number;
         };
@@ -4166,7 +4197,34 @@ export interface components {
         TaskExceptionReview: {
             archived: boolean;
         };
+        TaskFailureGroup: {
+            /** @enum {unknown} */
+            state: "FAILED" | "LOST";
+            /** @description 仅使用已登记的调用故障分类，不返回外部响应或原始异常。 */
+            label?: string;
+            code: string | null;
+            count: number;
+            first_attempt: number;
+            last_attempt: number;
+            /** Format: date-time */
+            first_at: string | null;
+            /** Format: date-time */
+            last_at: string | null;
+        };
+        TaskIssueHistory: {
+            failure_count: number;
+            /** @description 当前任务已交付且最新尝试成功，存在更早失败尝试。不能据此推断自动或人工触发。 */
+            retry_succeeded: boolean;
+            /** @description 仅详情，按同一任务内的尝试终态和安全错误码汇总，缺码逐条保留。时间取首末尝试结束记录。 */
+            groups?: components["schemas"]["TaskFailureGroup"][];
+        };
         TaskContext: {
+            issue_history?: components["schemas"]["TaskIssueHistory"];
+            /**
+             * Format: uuid
+             * @description 仅详情，历史失败已核验恢复且场次、后继任务均可见时，返回一个可核验的后继。缺少编号时不可推测关系。
+             */
+            recovery_task_id?: string;
             /**
              * Format: uuid
              * @description 同场同范围输入更新后，经核实已交付的可见后继任务。仅用于展示。
@@ -4225,6 +4283,20 @@ export interface components {
             heading: string;
             text: string;
         };
+        TaskCorrectionVersions: {
+            /**
+             * Format: uuid
+             * @description 本次结果唯一可核验的原始转写输入。不能从当前稿件补齐。
+             */
+            source_id: string | null;
+            source_revision: number | null;
+            result_revision: number;
+            /**
+             * @description 与本次结果同文档的当前版本。human 只在当前稿确为后续人工版本时返回。
+             * @enum {unknown}
+             */
+            result_status: "current" | "newer" | "human" | "unknown";
+        };
         TaskResultDetail: {
             /**
              * Format: uuid
@@ -4233,6 +4305,7 @@ export interface components {
             version_id: string | null;
             text: string;
             source_text: string | null;
+            correction_versions?: components["schemas"]["TaskCorrectionVersions"];
             edits: components["schemas"]["TaskCorrectionEdit"][] | null;
             /** @description 总结步骤或已发布整场总结的可展示标题。 */
             title?: string | null;
@@ -4242,6 +4315,10 @@ export interface components {
             sections?: components["schemas"]["TaskResultSection"][] | null;
         };
         TaskCorrectionEdit: {
+            /** @description 仅完整重放通过的采纳记录返回原稿 Unicode 码点位置，从 0 开始。 */
+            start?: number;
+            /** @description 原稿终点，不含该位置。 */
+            end?: number;
             original: string;
             replacement: string;
             reason: string;
@@ -4771,6 +4848,8 @@ export interface components {
             items: components["schemas"]["Report"][];
             next_cursor: string | null;
         };
+        /** @enum {string} */
+        PromptUsage: "production" | "review";
         /**
          * @description 创建时间、更新时间、状态、最近一次执行耗时、已入账人民币费用。除状态外从大到小。 状态依次为 FAILED、WAITING_AUTH、WAITING_BUDGET、RETRY_WAITING、RUNNING、QUEUED、 PENDING、WAITING_DEPENDENCY、PARTIAL_SUCCESS、SUCCESS、CANCELLED。 无耗时或费用不可比（无入账、非人民币、待结算或待对账）时置后。真实零保留。 同值按创建时间、任务编号倒序。跨请求发生状态变更或对账后应刷新列表。
          * @enum {string}
@@ -4810,6 +4889,12 @@ export interface components {
             completed_today: number;
         };
         TaskPage: {
+            prompt_usage?: components["schemas"]["PromptUsage"];
+            /**
+             * Format: uuid
+             * @description 按用途查询时与 prompt_usage 一同回显。
+             */
+            prompt_version_id?: string;
             /** @description 显式请求排序时回显实际生效的排序方式。 */
             sort?: components["schemas"]["TaskSort"];
             summary?: components["schemas"]["TaskSummary"];
@@ -8482,8 +8567,13 @@ export interface operations {
                 account_id?: string;
                 /** @description 精确匹配实际关联运行的登记模型 ID。 */
                 model_id?: string;
-                /** @description 运行实际使用的提示词版本编号。与模型、费用状态同时提供时要求命中同一次运行。 */
+                /** @description 提示词版本编号，默认匹配实际关联运行。与模型、费用状态同时提供时要求命中同一次运行。 */
                 prompt_version_id?: string;
+                /**
+                 * @description 须指定 prompt_version_id。production 限定登记非模拟的业务运行。review 按评测冻结的基线、候选或运行匹配，叠加模型或费用时仍要求对应版本的同一运行。
+                 * @example review
+                 */
+                prompt_usage?: components["schemas"]["PromptUsage"];
                 /** @description 按直播校对任务冻结的词库版本编号筛选。 */
                 glossary_version_id?: string;
                 /** @description 真实调用的费用预留状态。已结算要求存在真实用量账本记录。 */
@@ -9820,7 +9910,8 @@ export interface operations {
     getTaskTrace: {
         parameters: {
             query: {
-                section: "calls" | "relations" | "versions" | "timeline";
+                /** @description slice 仅从可见直播转写或校对任务定位同一场、段和分片，按五阶段分页，包含来源任务。版本输入和结果引用分别展示。 */
+                section: "calls" | "relations" | "versions" | "timeline" | "slice";
                 limit?: number;
                 cursor?: string;
             };

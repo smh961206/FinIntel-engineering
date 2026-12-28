@@ -112,18 +112,23 @@ def project_evidence(
         return None
     if evidence.source == "legacy" and (evidence.edits or evidence.uncertain_terms):
         return None
+    return evidence if edits_reproduce(raw, line.text, evidence.edits) else None
+
+
+def edits_reproduce(raw: str, result: str, edits: list[TranscriptCorrectionEdit]) -> bool:
+    """阅读页和历史任务都以原稿码点为坐标，整组重放成功才可定位。"""
     replay: list[str] = []
     cursor = 0
-    for edit in sorted(evidence.edits, key=lambda item: item.start):
+    for edit in sorted(edits, key=lambda item: item.start):
         if not (
             cursor <= edit.start < edit.end <= len(raw)
             and raw[edit.start : edit.end] == edit.original
         ):
-            return None
+            return False
         replay.extend((raw[cursor : edit.start], edit.replacement))
         cursor = edit.end
     replay.append(raw[cursor:])
-    return evidence if "".join(replay) == line.text else None
+    return "".join(replay) == result
 
 
 async def attach_correction_evidence(
