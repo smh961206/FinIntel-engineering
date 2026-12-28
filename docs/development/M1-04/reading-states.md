@@ -86,3 +86,10 @@
 - 直播详情与离线预览复用 LiveSummary。summaryLayout 按栏目缺失情况从至少两章已入选正文中前移独立小标题，原章节仍展示完整段落。保留独立结论、专题和补充要点。无需改动供应商、提示词、报告、存储和费用。无合格内容的短稿不强行凑齐卡片。summaryTitle 复用已有的短标题组合规则。正文、检索与复制使用同一套内容。
 - 修改前新增 3 项回归均能复现缺卡。初测中长段样例的重复短句被原有去重归为一句，改用不同分句覆盖长度边界。apps/web 目录执行单进程 Vitest 的 LiveSummary、ReadingIndicators、SummaryStatus、LiveWorkbench、LiveProcessing.partial 和 LivePage 共 258 项通过。TypeScript、四个改动文件的 ESLint、Prettier、Vite 构建通过，保留既有大分块提醒。
 - 独立 Chrome 用候选静态包读取本机已发布内容，五场在 1240 和 390 宽度均有核心结论及两张专题卡。两场反馈样本加测 320、检索及退出。核对宽栏双列和窄栏单列，未见水平溢出。另查时间轴及逐字稿入口。网络和页面错误均为 0。测试只读，未向仓库写入实场截图、凭据或原文。
+
+### 概览卡片发布与真实场次复验
+
+- 2026-12-28 北京时间 22:51:32，`203837d8` 独立发布本机 Web。基线 `a3dceda2` 已含并行发布的清理预览。两份 Git 快照分别与在用清单和复测构建的非映射文件逐项一致。合并后在 apps/web 执行 `node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/pages/live/{LiveSummary,CleanupPreview,ReadingIndicators,SummaryStatus,LiveWorkbench,LiveProcessing.partial}.test.tsx src/pages/LivePage.test.tsx` 共 260 项通过。仓库根目录 `backend/.venv/bin/python -B apps/web/scripts/test_summary_brief_browser.py <构建目录>` 390、1440 两种宽度通过。Web 文档同步无差异，规范 8 项和后端文档一致性 16 项通过。
+- 发布锁内用当前主线 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service web` 于 22:51:06、22:51:20、22:51:27、22:51:39 检查，四次均无受保护对象。仅更新 Web 只读静态目录，保留旧资源。Compose 使用 `up -d --no-deps --no-build --pull never --wait --wait-timeout 95 web`。原 Web `1df1a0deda23` 的 922 个文件、新 Web `9eefa4761870` 的 964 个文件均符合清单。HTTP 49 个本版文件、10 条路由及健康检查通过。九个实例健康，其余八个不变，录制器 `fa247c6952c8` 启动时间 22:41:48、重启 0、镜像、挂载和网络不变。
+- 部署后独立 Chrome 直接访问本机站点，入口摘要前缀 `cd8e5b527fb3`。全部五场已发布总结在 1240、390 宽度均有一栏核心结论、两张专题卡。两场反馈样本加测 320 宽度和搜索命中、退出，另在 390 宽度滚到专题区核对两张卡片均可读。检查时间轴和逐字稿可打开。未见水平溢出、页面错误或 HTTP 失败。未重新生成报告，移动真机未验。
+- 本机证据目录 `data/releases/reading-203837d8-HYtMx96T/` 包含 preflight、manifest、web.verified、verified、回退清单和挂载。无需迁移。回退须重新持锁、复核最新实例、文件及录制保护，仅对 Web 使用 web.rollback.json 指向的上版只读挂载。后续若已有变更，先核对差异。

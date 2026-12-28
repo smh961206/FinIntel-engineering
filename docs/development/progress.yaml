@@ -1645,7 +1645,7 @@ tasks:
     simplification_p1_20261228: P1-01～02、10、12 总览和直播监控按已有证据分层显示。b509d62a 已部署，实测与待验见 docs/development/ADR-326-P1.md。
     reclaim_diagnostics_20261228: 临时 PG 核实中断期间不显示已释放字节，完成后诊断仅累计一次。见 docs/development/M1-05.md。
     diagnostics_spinner_20261228: UI-042，3689ec34 已单独发布 Web。关场待复核不再触发加载，保留异常提示与原始证据。188 项测试及 Chrome 两宽合成通过，B 站正常关场已验，抖音及重传分支待验。见 docs/development/M1-02/ldx-replay-20261228.md。
-    summary_cards_20261228: UI-042，已有主题摘要时按缺栏情况前移已发布分节小标题。候选 Web 五场真实回放和 258 项回归通过，待部署复验。见 docs/development/M1-04/reading-states.md。
+    summary_cards_20261228: UI-042，203837d8 独立发布 Web。已有主题摘要时按缺栏情况前移已发布分节小标题。合并后 260 项回归和上线后五场真实回放通过，移动真机待验。见 docs/development/M1-04/reading-states.md。
     reading_states_20261228: UI-042，6c783297 独立发布 Web，三个页签区分等待和运行，失败同色、空态去重、总结等待文案精简。已部署版五场真实回放 36 个阅读画面和模拟状态 38 个画面通过，移动真机待验。见 docs/development/M1-04/reading-states.md。
     first_correction: UI-042，6c783297 已部署，原稿先到时统一逐字稿阶段提示。Web 回归与模拟在播验证通过，反馈场次下播后可读，首段到达的自然实播待验。见 docs/development/M1-04/reading-states.md。
     reading_review: UI-042，72a63dae 独立发布 Web，三页签去重、搜索与窄屏遮挡修订通过 4 场真实回放、触屏视口和合成回归。移动真机、自然实播和其他平台待验。见 docs/development/M1-04/reading-states.md。
