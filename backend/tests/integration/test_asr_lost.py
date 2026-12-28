@@ -22,6 +22,7 @@ from finintel.ai.providers import (
 )
 from finintel.db.models import (
     AgentRun,
+    AuditLog,
     MediaHold,
     RecordingRun,
     TaskAttempt,
@@ -38,6 +39,7 @@ from finintel.runtime.worker import TaskWorker
 from finintel.transcription import AudioSegment
 from finintel.transcription.persistence import ASRHandler, enqueue_asr
 from finintel.transcription.reschedule import reschedule_asr
+from finintel.transcription.resend import has_resend_approval
 
 ROOT = Path(__file__).resolve().parents[3]
 pytestmark = [
@@ -244,3 +246,39 @@ async def _check(database: Database, root: Path, stage: str) -> None:
         assert first == claim.fence
         assert second > first
         assert await db.scalar(select(MediaHold.released_at).where(MediaHold.task_id == task.id))
+
+
+def test_manual_retry_requires_text_evidence_on_same_task_and_ledger() -> None:
+    async def run() -> None:
+        database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            async with database.session() as db:
+                cases: tuple[object, ...] = (
+                    None,
+                    123,
+                    ["核对"],
+                    {},
+                    "",
+                    " \t\n",
+                    "　",
+                    "已核对原账单",
+                )
+                for evidence in cases:
+                    task_id, ledger_id = uuid4(), uuid4()
+                    db.add(
+                        AuditLog(
+                            actor="operator",
+                            operation="live.retry_approved",
+                            object_id=task_id,
+                            changes={"ledger_id": str(ledger_id), "evidence": evidence},
+                        )
+                    )
+                    await db.flush()
+                    approved = await has_resend_approval(db, task_id, ledger_id)
+                    assert approved is (isinstance(evidence, str) and bool(evidence.strip()))
+                    assert not await has_resend_approval(db, uuid4(), ledger_id)
+                    assert not await has_resend_approval(db, task_id, uuid4())
+        finally:
+            await database.dispose()
+
+    asyncio.run(run())

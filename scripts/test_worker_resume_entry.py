@@ -9,6 +9,12 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIOS = {
+    "test_asr_persistence": [
+        "test_persist_asr[rate_limited]",
+        "test_persist_asr[unknown_after_send]",
+    ],
+    "test_asr_lost": ["test_manual_retry_requires_text_evidence_on_same_task_and_ledger"],
+    "test_asr_reschedule": ["test_reschedule"],
     "test_worker_stream_pg": [
         "test_three_waves_complete_old_and_new",
         "test_overload_preserves_progress_and_drains_after_input_stops",
@@ -170,6 +176,10 @@ def test_remote_docker_is_rejected(tmp_path: Path, key: str, mode: str) -> None:
         ({"RESULT": "<skipped/>"}, 1),
         ({"STUB_STATUS": "5"}, 5),
         ({"OMIT": "test_worker_resume[before_settle]"}, 1),
+        ({"OMIT": "test_persist_asr[rate_limited]"}, 1),
+        ({"OMIT": "test_persist_asr[unknown_after_send]"}, 1),
+        ({"OMIT": "test_manual_retry_requires_text_evidence_on_same_task_and_ledger"}, 1),
+        ({"OMIT": "test_reschedule"}, 1),
         ({"OMIT": "test_recheck_after_selection_and_atomic_rollback"}, 1),
     ],
 )
@@ -187,6 +197,8 @@ def test_isolated_selection_and_teardown(
     (suite,) = (tmp_path / "pytest.log").read_text().splitlines()
     assert "test_asr_checkpoint.py" in suite
     assert "test_asr_lost.py" in suite
+    assert "test_asr_persistence.py" in suite
+    assert "test_asr_reschedule.py" in suite
     assert "test_worker_sigkill_lease_recovery" in suite
     assert "test_worker_resume.py" in suite
     assert "test_worker_dispatch_recovery_pg.py" in suite

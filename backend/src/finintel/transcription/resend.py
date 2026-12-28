@@ -1,4 +1,4 @@
-"""ASR、PT-025、PT-026 在外呼前核验本任务的费用和重发许可。"""
+"""识别、校对、分段和分析外呼前核验本任务的重发许可。"""
 
 from collections.abc import Mapping
 from uuid import UUID
@@ -16,7 +16,8 @@ async def has_resend_approval(db: AsyncSession, task_id: UUID, ledger_id: UUID) 
         AuditLog.actor == "operator",
         AuditLog.operation == "live.retry_approved",
         AuditLog.changes["ledger_id"].astext == str(ledger_id),
-        func.btrim(AuditLog.changes["evidence"].astext) != "",
+        func.jsonb_typeof(AuditLog.changes["evidence"]) == "string",
+        AuditLog.changes["evidence"].astext.regexp_match(r"\S"),
     )
     return await db.scalar(select(proof.exists())) is True
 

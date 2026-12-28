@@ -1169,7 +1169,7 @@ tasks:
     poll_history_20261228: 本机 e0a5a509 已部署。三账号更新后轮询成功，模拟双平台含最终关场，待真实新场次核对。见 docs/development/M1-05.md。
     status: in_progress
     history: docs/history/progress/M1-02.yaml
-    remaining: 已交六场基线，独立应录清单缺失，漏录率与真实开播延迟待验。12 月 27 日抖音 11:08 与 12 月 26 日 B 站 21:19 场的录制运行已全部退役，停止这两场的恢复补登、媒体核验与回放复验，保留历史证据。取得授权且录制保护通过后，优先复核 12 月 27 日抖音 10:54 与 12 月 26 日 B 站 18:58 场封存、双轨缺口和实际回放。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。双平台临时库已验 UNKNOWN 重计与新进程冷却，限频和验证交错修复未部署。扩展临时库并发、关场更正、候选部署与作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
+    remaining: 已交六场基线，独立应录清单缺失，漏录率与真实开播延迟待验。12 月 27 日抖音 11:08 与 12 月 26 日 B 站 21:19 场的录制运行已全部退役，停止这两场的恢复补登、媒体核验与回放复验，保留历史证据。取得授权且录制保护通过后，优先复核 12 月 27 日抖音 10:54 与 12 月 26 日 B 站 18:58 场封存、双轨缺口和实际回放。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。双平台临时库已验 UNKNOWN 重计与新进程冷却，限频和验证交错修复未部署。隔离 PG 已验同清单并发确认与关场后 7+1 片更正。候选部署与作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
     requirement_documents:
       - docs/adr/ADR-057.md
       - docs/adr/ADR-016.md
@@ -1252,8 +1252,9 @@ tasks:
     delivery_316: bec666b1 已合入首尾时钟、累计采样与相邻包核验。历史 1 ms、33 ms 成因未定，待实播核对，不改原始覆盖。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-03.yaml
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-318.md]
-    remaining: 11:08 场三批 HE-AAC 逐帧核验通过，待验证 Worker 上线后的新派发与历史缺口版本保护。原批次 16 与后片相差 1 ms，未补投。已有实播转写、校对与空识别恢复记录。空识别结算证据核验和检查点回放修复已通过离线回归，待核对落库及账本一致性。补齐缺少可信检查点时的人工核查及费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
+    remaining: 11:08 场三批 HE-AAC 逐帧核验通过，待验证 Worker 上线后的新派发与历史缺口版本保护。原批次 16 与后片相差 1 ms，未补投。已有实播转写、校对与空识别恢复记录。空识别结算证据核验和检查点回放修复已通过离线回归，待核对落库及账本一致性。隔离 PG 已核明确限流自动续接、未知费用阻断、人工批准及媒体保护。待真实核查缺少可信检查点时的费用对账、跨场自动校对、实体任务编排、多进程压力和 AT-004 故障恢复验收。
     evidence:
+      - docs/development/M1-03/retry-evidence-20261228.md
       - docs/development/M1-03/audio-20261228.md
       - backend/tests/test_silent_packet_gaps.py
       - docs/development/M1-03/empty-asr-candidate-20261227.md
@@ -1355,11 +1356,12 @@ tasks:
     preview_20261228: bdc8c58c 合入，首场自然实播只读跟踪待样本，详见 docs/development/M1-05.md。
     remaining: 真实媒体等价证明、读取互斥、长场与故障恢复、双平台 CAP-10、DB-08、AT-014。
   M1-06:
+    retry_evidence_20261228: 隔离 PG 复核共享凭据轮换与加载、明确拒绝和未知费用分流、人工批准依据，未切换服务。见 docs/development/M1-03/retry-evidence-20261228.md。
     status: in_progress
     history: docs/history/progress/M1-06.yaml
     requirement_documents: [docs/adr/ADR-159.md, docs/adr/ADR-160.md, docs/adr/ADR-163.md, docs/adr/ADR-179.md, docs/adr/ADR-182.md, docs/adr/ADR-302.md, docs/adr/ADR-326.md, docs/product/simplification.md]
     remaining: ADR-326 增量待验，核对后台加载证据、账单含义、来源及管理入口。已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
-    evidence: [docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
+    evidence: [docs/development/M1-03/retry-evidence-20261228.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
     topic_recovery_20261228: 38817543 合入，恢复投影与进度入口已在本机独立发布。抖音本场时间轴恢复 1 次、总结恢复 2 次，均无待处理或对账项。真实双平台登录验收仍待补。
     status: in_progress
@@ -1683,6 +1685,7 @@ tasks:
     - docs/architecture/runtime-validation.md
     evidence:
     - docs/development/M1-14.md
+    - docs/development/M1-03/retry-evidence-20261228.md
     - docs/development/M1-14-bootstrap.md
     - docs/development/M1-14-source-guard.md
     - scripts/test_worker_bootstrap_signal.py
@@ -1698,7 +1701,7 @@ tasks:
     - backend/tests/integration/test_worker_catchup_pg.py
     - backend/tests/integration/test_worker_terminal_fence.py
     - backend/tests/integration/test_worker_manifest_gap.py
-    remaining: 原 35 项 PG 证据止于 4fc668de，12 月 28 日晚独立 PG 专项 4 项通过，新增每轮到 6 件释放 4 件，停止流入后 26 件全部完成。B8、B9 仅为隔离试验。本机空闲窗口已完成三台首次交接。后续常规排空与回退、长时积压与过载、真实任务续接与费用、在录样本待核验。
+    remaining: 12 月 28 日晚续接临时 PG 45 项通过，覆盖 ASR 明确限流与未知费用。独立 PG 专项 4 项通过，新增每轮到 6 件释放 4 件，停止流入后 26 件全部完成。B8、B9 仅为隔离试验。本机空闲窗口已完成三台首次交接。后续常规排空与回退、长时积压与过载、真实任务续接与费用、在录样本待核验。
   M2-07:
     status: not_started
     evidence: []

@@ -1364,6 +1364,29 @@ class TaskRuntime:
             await uow.commit()
             return TaskView(task=task, attempt_no=claim.attempt_no)
 
+    @staticmethod
+    async def _released_before_send(session: AsyncSession, claim: ClaimedAttempt) -> bool:
+        """只接受本次唯一、已释放的直接请求，历史未决或已结算也不能自动重发。"""
+        rows = (
+            await session.execute(
+                select(
+                    UsageReservation.state,
+                    AgentRun.state,
+                    UsageReservation.tool_call_id,
+                    UsageLedger.id,
+                )
+                .select_from(reservation_runs())
+                .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+                .where(
+                    TaskAttempt.task_id == claim.task_id,
+                    (TaskAttempt.id == claim.attempt_id) | (UsageReservation.state != "released"),
+                )
+                .limit(2)
+            )
+        ).all()
+        return len(rows) == 1 and tuple(rows[0]) == ("released", "RETRYABLE_FAILURE", None, None)
+
     async def fail_attempt(
         self,
         claim: ClaimedAttempt,
@@ -1419,6 +1442,16 @@ class TaskRuntime:
                 "retryable": retryable,
                 "side_effect_state": side_effect_state,
             }
+            # 提交前的保护标记不能覆盖适配器随后确认的拒绝。先核对同一尝试的
+            # 预留与运行终态，再沿用全任务核账、次数上限和原有退避。
+            if (
+                retryable
+                and side_effect_state == "not_sent"
+                and task.result_manifest.get("side_effect_state") == "submitted"
+                and not task.result_manifest.get("workflows")
+                and await self._released_before_send(uow.session, claim)
+            ):
+                task.result_manifest = {**task.result_manifest, "side_effect_state": "not_sent"}
             safe_retry = (
                 retryable
                 and side_effect_state in SAFE_SIDE_EFFECT_STATES

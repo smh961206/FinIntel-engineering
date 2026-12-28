@@ -5,14 +5,15 @@ import io
 import os
 import wave
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 import pytest
 from live_fixture import create_live
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.budget import BudgetLimits, BudgetService
@@ -23,6 +24,7 @@ from finintel.ai.providers import (
     register_fake_provider,
 )
 from finintel.db.models import (
+    AgentRun,
     Document,
     DocumentVersion,
     DomainEvent,
@@ -31,8 +33,10 @@ from finintel.db.models import (
     RecordingRun,
     SourceAnchor,
     Task,
+    TaskAttempt,
     TranscriptSegment,
     UsageLedger,
+    UsageReservation,
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.live_media import seal_audio
@@ -181,6 +185,9 @@ async def run_case(database: Database, root: Path, mode: str) -> None:
         "success": "SUCCESS",
     }
     assert task.state == expected[mode], (result, task.result_manifest)
+    if mode in ("rate_limited", "unknown_after_send"):
+        await _check_retry(database, runtime, budgets, task, content, mode)
+        return
     async with database.session() as db:
         hold = (await db.scalars(select(MediaHold).where(MediaHold.task_id == task_id))).one()
         lines = (
@@ -191,7 +198,7 @@ async def run_case(database: Database, root: Path, mode: str) -> None:
         if mode != "success":
             assert hold.released_at is None
             assert not lines
-            assert await runtime.reconciliation_required(db, task) == (mode == "unknown_after_send")
+            assert not await runtime.reconciliation_required(db, task)
             return
         assert hold.released_at is not None
         assert len(lines) == 1
@@ -217,3 +224,74 @@ async def run_case(database: Database, root: Path, mode: str) -> None:
     assert (
         await worker.execute(task_id=task_id, dispatch_generation=1, worker_id="second")
     ).startswith("noop:")
+
+
+async def _check_retry(
+    database: Database,
+    runtime: TaskRuntime,
+    budgets: BudgetService,
+    task: Task,
+    content: UUID,
+    mode: str,
+) -> None:
+    limited = mode == "rate_limited"
+    usage = (
+        select(UsageReservation.state, UsageLedger.id)
+        .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+        .where(TaskAttempt.task_id == task.id)
+        .order_by(TaskAttempt.attempt_no)
+    )
+    hold = select(MediaHold).where(MediaHold.task_id == task.id)
+    lines = select(TranscriptSegment).where(TranscriptSegment.content_id == content)
+    async with database.session() as db:
+        assert (await db.scalars(hold)).one().released_at is None
+        assert not (await db.scalars(lines)).all()
+        assert tuple((await db.execute(usage)).one()) == (
+            "released" if limited else "unknown",
+            None,
+        )
+        assert task.result_manifest["failure"]["side_effect_state"] == (
+            "not_sent" if limited else "unknown"
+        )
+        assert await runtime.reconciliation_required(db, task) == (not limited)
+
+    # 只给调度器本例候选。真实锁、期限和核账检查不能被跳过。
+    with patch.object(runtime, "_waiting_task_ids", AsyncMock(return_value=[task.id])):
+        async with database.session_factory.begin() as db:
+            await db.execute(
+                update(Task)
+                .where(Task.id == task.id)
+                .values(available_at=func.clock_timestamp() + timedelta(hours=1))
+            )
+        assert await runtime.release_waiting_tasks() == 0
+        async with database.session_factory.begin() as db:
+            await db.execute(
+                update(Task).where(Task.id == task.id).values(available_at=func.clock_timestamp())
+            )
+        assert await runtime.release_waiting_tasks() == int(limited)
+        assert await runtime.release_waiting_tasks() == 0
+
+    if not limited:
+        assert (await runtime.get_task(task.id)).task.dispatch_generation == 1
+        return
+    providers = ProviderRegistry()
+    register_fake_provider(providers, provider=FakeProvider(FakeProviderSettings(currency="XTS")))
+    worker = TaskWorker(
+        runtime, limits=runtime.limits, handlers={"live_asr": ASRHandler(providers, budgets)}
+    )
+    assert (
+        await worker.execute(task_id=task.id, dispatch_generation=1, worker_id="old")
+    ).startswith("noop:")
+    assert (
+        await worker.execute(task_id=task.id, dispatch_generation=2, worker_id="resume")
+        == "completed:SUCCESS"
+    )
+    async with database.session() as db:
+        first, second = (await db.execute(usage)).all()
+        assert tuple(first) == ("released", None)
+        assert second[0] == "settled"
+        assert second[1] is not None
+        assert (await db.scalars(hold)).one().released_at is not None
+        assert (await db.scalars(lines)).one().content_id == content

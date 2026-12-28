@@ -151,6 +151,8 @@ if [[ "${1:-}" == --worker-resume || "${1:-}" == --worker-stream ]]; then
       tests/integration/test_worker_resume.py
       tests/integration/test_asr_checkpoint.py
       tests/integration/test_asr_lost.py
+      tests/integration/test_asr_persistence.py
+      tests/integration/test_asr_reschedule.py
       tests/integration/test_analysis_pipeline.py::test_three_summary_tasks
       tests/integration/test_analysis_pipeline.py::test_unknown_analysis_stops_resend
     )
@@ -167,6 +169,9 @@ if not cases or any(case.find(tag) is not None for case in cases for tag in ("sk
     sys.exit("Worker 续接回归没有执行或存在未通过项，请核对测试报告")
 # 标记误删可能使整组用例被 -m 静默排除，pytest 仍可退出 0。
 expected = {
+    "test_asr_persistence": {"test_persist_asr[rate_limited]", "test_persist_asr[unknown_after_send]"},
+    "test_asr_lost": {"test_manual_retry_requires_text_evidence_on_same_task_and_ledger"},
+    "test_asr_reschedule": {"test_reschedule"},
     "test_worker_resume": {
         f"test_worker_resume[{cut}]" for cut in ("claimed", "before_settle", "before_publish")
     },
