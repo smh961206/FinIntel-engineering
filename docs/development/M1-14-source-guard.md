@@ -20,3 +20,31 @@
 - `ruff check` 检查本轮 Python 文件，`mypy` 检查 22 个后端文件，`backend/.venv/bin/python -B scripts/validate_final_design.py` 完成静态设计检查。
 - 在 backend 运行 `PYTHONPATH=src:tests .venv/bin/python -B -m pytest -q tests/test_{live_closeout_unit,live_reading_schedule,whole*,task*,worker*,coverage,summary*,chapter*,reading*,ai*,deepseek*,timeline*,transcript_summary_plan,notice*,live_health,openapi_contract,real_correct*,live_guardrails}.py`，806 项通过。包括离线 HTTP 传输异常、并发收尾、过期和重复封存、旧模板保护。
 - 在独立临时 PG17 和合成媒体上运行 `python -m pytest -m integration -q tests/integration/{test_worker_terminal_fence,test_task_delivery_pg,test_live_delivery_progress,test_notice_pipeline,test_live_progress_reuse_pg,test_worker_resume}.py`，24 项通过。包括 PostgreSQL 事务写入后注入 40P01 并复核回滚、结算凭据缺失、旧租约、站内通知、只读巡检、双平台及 Worker 三个中断点。注入回滚不等于复现生产并发死锁。未用真实供应商进行压力测试。
+
+## 运行验收
+
+修复提交 `01597405`，主线合并 `12b5fed5`。2026-12-28 北京时间 18:10 至 18:14 在本机 finintel-demo 执行。合并快照的设计检查退出码 0。以当时的 API 和三个消费者各自的只读挂载为基线，按服务应用本轮差异。排除 `8582a086` 数字提前校验，四个相关旧文件按其父版本复核，未引入新数字模块。实际候选以原数字规则对应的测试校验，主线保留新规则和测试。
+
+五包分别导入成功。直接指定候选源码在离线快照运行 `python -B -m pytest -q -o pythonpath=`，API 的任务、分页来源和契约等 186 项，主 Worker 的总结续接、关场、校对和追赶等 80 项，Scheduler 站内通知 50 项，均退出 0。两份批处理包的全树摘要相同，均逐台核对运行清单。
+
+| 顺序 | 服务 | 新实例前缀 | 实际源码摘要前缀 | 验证 |
+| --- | --- | --- | --- | --- |
+| 1 | API | b1a92cd5264d | 19f950e1d7bb | 健康，复查新巡检及工作台读取 |
+| 2 | Scheduler | 73a5e2ad9acf | 0a56ffac519b | 健康，更新站内巡检 |
+| 3 | 批处理 1 | 36d5be8219dc | db5c812d696a | 运行，积压快照 0 |
+| 4 | 批处理 2 | 47531affe90f | db5c812d696a | 运行，积压快照 0 |
+| 5 | 主 Worker | 781686a551ea | 868c0b987f9a | 运行，积压快照 0 |
+
+- 并行 Web 发布释放锁后重新盘点。逐服务持锁执行 `check_live_recovery.py --service`，均无受保护对象。逐台预演、排空和核对计划，按 `--no-deps` 切换。发布目录 `data/releases/m1-source-01597405/` 的 ship.py、verify.py、verified.json、actual.json 及逐服务记录保留于本机。三台 Worker 的独立回执均为 verified。前一挂载和回退摘要通过复核，未实际回滚。
+- `backend/.venv/bin/python -B scripts/check_live_release.py` 退出 0，五个挂载与容器内容匹配，并与逐服务候选摘要核对。9 个服务健康。录制器 c7d3e4003078 保持 16:38:52 启动、重启 0 次、挂载不变。18:14:37 复查无受保护对象，切换以来模型运行和费用流水增量均为 0，未结预留 0。
+- 运行巡检退出 0。18:12 的七日窗口为 3 名博主、2 个平台、23 场、15151 条运行。2 次明确超时均属旧 90 秒总结场景，现有 180 秒场景不扩时。快照里实时和批处理无排队或运行任务，PG 客户端连接 36/100，等待锁 0。队列配置中实时转写、实时分析、批分析并发分别 8、3、2，数据库池默认 5 加溢出 5。未调整并发，空闲快照不能证明峰值容量。
+- 全局历史恢复 221、已归档 47、费用待核 0、已补交待核 8、交付待核 1。唯一需关注的是已删除场次原任务 `74fbaa62`，保留原状。七日失败列表按任务更新时间过滤，不能与全局归档数直接相减。
+- 三场通过 `read_progress`、`_current_summary`、`published_summary` 和 `require_readable` 核对，均 READY，任务编号与发布版本一致，时间轴登记缺口均为 0。以下为已有正式结果的复查，未对模型内容重新打分。
+
+| 场次 | 发布任务 | 引用数 | 提示节数 / 总节数 | 生成方式证据 |
+| --- | --- | ---: | ---: | --- |
+| 747c087f | 2199ff28 | 665 | 4 / 39 | 4 页中前 2 页为模型，后 2 页为本地摘录，含本地汇编 |
+| 697109fc | 3715a0df | 1448 | 0 / 42 | 存在本地摘录提示，缺足够分页计划证据，未推算比例 |
+| ba43894a | 3e241017 | 680 | 0 / 14 | 未见本地摘录或汇编提示，未推算比例 |
+
+真实新场多博主并发、断电、供应商中断与站内提醒实际触达尚未验收。下一步仅在正常业务发生后只读复查。旧单重发、提高模型时限和并发、增加修复轮次、补做降级内容及额外真实测试均未执行。
