@@ -957,7 +957,7 @@ export function LiveWorkbench({
           <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-clip rounded-lg">
             <ContentTabs
               aria-label="切换工作区"
-              className="reading-tabs mb-3 flex-nowrap items-center gap-4 border-b border-border bg-surface px-3"
+              className="reading-tabs mb-3 flex-nowrap items-center gap-1 border-b border-border bg-surface px-2 pt-1.5"
               onKeyDown={(event) => {
                 if (event.key === "Home") switchPanel(panels[0] ?? defaultReadingPanel);
                 else if (event.key === "End") switchPanel(panels.at(-1) ?? defaultReadingPanel);
@@ -982,13 +982,16 @@ export function LiveWorkbench({
                   }
                   aria-description={statuses[name].label}
                   title={statuses[name].detail}
-                  className="h-11 min-w-0 gap-1 whitespace-nowrap rounded-none px-1.5 text-sm after:inset-x-1.5 aria-pressed:font-semibold"
+                  className="h-11 min-w-0 flex-1 gap-1.5 whitespace-nowrap rounded-t-md rounded-b-none px-1 text-sm after:inset-x-1/4 aria-pressed:bg-accent/7 aria-pressed:font-semibold aria-pressed:hover:bg-accent/10"
                   active={panelName === name}
                   tabIndex={panelName === name ? 0 : -1}
                   onClick={() => switchPanel(name)}
                 >
+                  <TabStatus
+                    status={statuses[name]}
+                    icon={name === "总结" ? FileText : name === "时间轴" ? ListTree : AudioLines}
+                  />
                   {name}
-                  <TabStatus status={statuses[name]} />
                 </ContentTab>
               ))}
             </ContentTabs>

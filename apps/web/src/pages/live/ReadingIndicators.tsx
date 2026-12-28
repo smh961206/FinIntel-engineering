@@ -1,6 +1,14 @@
-import { CircleAlert, CircleX, Clock3, LoaderCircle } from "lucide-react";
+import {
+  CircleAlert,
+  CircleX,
+  Clock3,
+  LoaderCircle,
+  Sparkles,
+  type LucideIcon,
+} from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import { LiveHint } from "./LiveHint";
@@ -52,16 +60,30 @@ export function ReadingStages({ session }: { session: ApiSchemas["LiveSession"] 
         </span>
       }
     >
-      <span aria-hidden className={current ? tones[current.tone] : "text-muted"}>
-        {label}
-      </span>
+      {!current && summary?.tone === "success" ? (
+        <Badge aria-hidden className="border-accent/15 bg-accent/7 font-medium text-accent">
+          <Sparkles className="size-3.5" />
+          {label}
+        </Badge>
+      ) : (
+        <span aria-hidden className={current ? tones[current.tone] : "text-muted"}>
+          {label}
+        </span>
+      )}
       <span className="sr-only">{details}</span>
     </LiveHint>
   );
 }
 
-export function TabStatus({ status }: { status: ReadingStatus }) {
-  if (status.tone === "success" || status.tone === "neutral") return null;
+export function TabStatus({
+  status,
+  icon: PanelIcon,
+}: {
+  status: ReadingStatus;
+  icon: LucideIcon;
+}) {
+  if (status.tone === "success" || status.tone === "neutral")
+    return <PanelIcon aria-hidden className="shrink-0" />;
   const Icon = status.spinning
     ? LoaderCircle
     : status.tone === "accent"
@@ -73,11 +95,7 @@ export function TabStatus({ status }: { status: ReadingStatus }) {
     <Icon
       aria-hidden
       strokeWidth={2}
-      className={cn(
-        "size-3.5! shrink-0",
-        tones[status.tone],
-        status.spinning && "motion-safe:animate-spin",
-      )}
+      className={cn("shrink-0", tones[status.tone], status.spinning && "motion-safe:animate-spin")}
     />
   );
 }

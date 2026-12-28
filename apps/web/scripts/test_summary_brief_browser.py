@@ -315,6 +315,9 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     tabs = page.get_by_role("group", name="切换工作区")
     summary_tab = tabs.get_by_role("button", name="总结", exact=True)
     expect(summary_tab).to_have_attribute("aria-description", "等待处理")
+    expect(summary_tab.locator("svg")).to_have_count(1)
+    expect(summary_tab.locator(".lucide-clock-3")).to_be_visible()
+    expect(summary_tab.locator("svg")).to_have_css("width", "16px")
     expect(summary_tab.locator('[class*="animate-spin"]')).to_have_count(0)
     expect(tabs.get_by_role("button", name="时间轴", exact=True)).to_have_attribute(
         "aria-description", "可阅读"
@@ -341,6 +344,8 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     ring = processing.locator("[data-reading-placeholder] [class*=animate-spin]")
     expect(ring).to_be_visible(timeout=8000)
     expect(summary_tab).to_have_attribute("aria-description", "处理中")
+    expect(summary_tab.locator("svg")).to_have_count(1)
+    expect(summary_tab.locator("svg")).to_have_css("width", "16px")
     expect(ring).to_have_css("animation-name", "spin")
     page.emulate_media(reduced_motion="reduce")
     expect(ring).to_be_hidden()
@@ -355,7 +360,10 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(processing).to_have_count(0)
     expect(summary_tab).to_have_attribute("aria-description", "已完成", timeout=8000)
     expect(summary_tab).to_have_text("总结")
-    expect(summary_tab.locator("svg")).to_have_count(0)
+    expect(summary_tab.locator("svg")).to_have_count(1)
+    expect(summary_tab.locator(".lucide-file-text")).to_be_visible()
+    expect(summary_tab.locator("svg")).to_have_css("width", "16px")
+    expect(tabs.locator("svg")).to_have_count(3)
     if assembled:
         article = page.get_by_role("region", name="整场总结").get_by_role("article")
         expect(article.get_by_role("listitem")).to_have_text(
