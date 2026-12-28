@@ -53,12 +53,20 @@ interface Props {
   current: TaskView;
   filters: TaskFilters;
   overview: boolean;
+  pinnedPrompt?: boolean;
   // 未核实场次时不展示分片输入。null 表示已核实且不限制分片。
   sequence: number | null | undefined;
   onApply: (view: TaskView, sequence?: number | null, filters?: TaskFilters) => void;
 }
 
-export function TaskFilterViews({ current, overview, sequence, filters, onApply }: Props) {
+export function TaskFilterViews({
+  current,
+  overview,
+  sequence,
+  filters,
+  onApply,
+  pinnedPrompt = false,
+}: Props) {
   const { key } = useLocation();
   const [open, setOpen] = useState(false);
   return (
@@ -83,6 +91,7 @@ export function TaskFilterViews({ current, overview, sequence, filters, onApply 
           current={current}
           filters={filters}
           overview={overview}
+          pinnedPrompt={pinnedPrompt}
           sequence={sequence}
           onApply={(view, target, fields) => {
             onApply(view, target, fields);
@@ -94,7 +103,14 @@ export function TaskFilterViews({ current, overview, sequence, filters, onApply 
   );
 }
 
-function ViewEditor({ current, overview, sequence, filters, onApply }: Props) {
+function ViewEditor({
+  current,
+  overview,
+  sequence,
+  filters,
+  onApply,
+  pinnedPrompt = false,
+}: Props) {
   const nameInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(current);
   const [fields, setFields] = useState(filters);
@@ -172,7 +188,7 @@ function ViewEditor({ current, overview, sequence, filters, onApply }: Props) {
             </Select>
           </label>
         </div>
-        <TaskFilterFields value={fields} onChange={setFields} />
+        <TaskFilterFields pinnedPrompt={pinnedPrompt} value={fields} onChange={setFields} />
         {sequence !== undefined && (
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-sm">

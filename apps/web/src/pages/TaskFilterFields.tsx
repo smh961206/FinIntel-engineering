@@ -12,6 +12,7 @@ import { taskModels, taskBillingStates, taskPeriods, type TaskFilters } from "./
 
 type FieldProps = {
   value: TaskFilters;
+  pinnedPrompt?: boolean;
   onChange: (filters: TaskFilters) => void;
 };
 
@@ -83,7 +84,7 @@ function MonitorOptions({ value, onChange }: FieldProps) {
   );
 }
 
-export function TaskFilterFields({ value, onChange }: FieldProps) {
+export function TaskFilterFields({ value, onChange, pinnedPrompt }: FieldProps) {
   const hasDate = !!(value.created_from || value.created_to);
   const custom = value.created_from !== undefined || value.created_to !== undefined;
   const [expanded, setExpanded] = useState(
@@ -185,19 +186,21 @@ export function TaskFilterFields({ value, onChange }: FieldProps) {
                 {options(taskModels)}
               </Select>
             </label>
-            {(["prompt_version_id", "glossary_version_id"] as const).map((key) => (
-              <label key={key} className="grid min-w-0 gap-1">
-                {key === "prompt_version_id" ? "提示词版本编号" : "词库版本编号"}
-                <Input
-                  autoComplete="off"
-                  maxLength={37}
-                  value={value[key] ?? ""}
-                  placeholder="完整编号（选填）"
-                  aria-invalid={!!value[key] && !readSessionFilter(value[key])}
-                  onChange={(e) => change(key, e.target.value.trim())}
-                />
-              </label>
-            ))}
+            {(["prompt_version_id", "glossary_version_id"] as const)
+              .filter((key) => !pinnedPrompt || key !== "prompt_version_id")
+              .map((key) => (
+                <label key={key} className="grid min-w-0 gap-1">
+                  {key === "prompt_version_id" ? "提示词版本编号" : "词库版本编号"}
+                  <Input
+                    autoComplete="off"
+                    maxLength={37}
+                    value={value[key] ?? ""}
+                    placeholder="完整编号（选填）"
+                    aria-invalid={!!value[key] && !readSessionFilter(value[key])}
+                    onChange={(e) => change(key, e.target.value.trim())}
+                  />
+                </label>
+              ))}
             <p className="text-xs leading-5 text-secondary sm:col-span-2">
               账号按可见监控列表选择。模型、费用状态和提示词版本同时指定时须匹配同一次运行。
             </p>

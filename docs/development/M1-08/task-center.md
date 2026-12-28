@@ -2,7 +2,7 @@
 
 2026-12-28 · [ADR-321](../../adr/ADR-321.md) · [FR-11.1](../../product/PRD.md#fr-111-任务中心与任务详情) · [交互分册](../../design/ui-ux/tasks.md) · [D11、D12](../../product/confirmed/research.md)
 
-**全部建议已确认，第一批手选直播进入离线验证。** 复用 [M1-08](../M1-08.md) 的任务、调用与交付证据。下列批次是现有任务内的交付顺序，不新增任务、全局优先级或调度依赖。与现有功能重合的部分只验差额。本轮已授权进入开发，不含部署、真实平台或付费调用。
+**全部建议已确认，手选直播和提示词使用记录已进入离线验证。** 复用 [M1-08](../M1-08.md) 的任务、调用与交付证据。下列批次是现有任务内的交付顺序，不新增任务、全局优先级或调度依赖。与现有功能重合的部分只验差额。本轮已授权进入开发，不含部署、真实平台或付费调用。
 
 ## 核对基线
 
@@ -11,7 +11,7 @@
 | 复用项 | 现有能力 | 只补以下缺口 |
 |---|---|---|
 | [阶段归类](../../../backend/src/finintel/task_stages.py)、[交付判断](../../../backend/src/finintel/runtime/task_delivery.py) | 五阶段、历史兼容、材料和恢复核验 | 对照业务类型、原分片和可读版本。沿用 [单场进度](../M1-04/ai-progress.md) 同一快照和分母，禁止前端重算全场或合计重试 |
-| [查询](../../../backend/src/finintel/runtime/task_filters.py)、[筛选](../../../apps/web/src/pages/TaskFilterFields.tsx)、[个人视图](../../../apps/web/src/pages/taskViews.ts) | 已有场次条件、分片、版本编号、四项摘要、五项状态、三种布局和保存视图 | 主动搜索选场，版本按名选择，大类筛选，限定正式或评测。提示词与费用等须匹配同一运行。词库版本现仅限定校对输入，不能当作实际命中 |
+| [查询](../../../backend/src/finintel/runtime/task_filters.py)、[筛选](../../../apps/web/src/pages/TaskFilterFields.tsx)、[个人视图](../../../apps/web/src/pages/taskViews.ts) | 已有手选场次、分片、版本编号、提示词正式使用与评测、四项摘要、五项状态、三种布局和保存视图 | 版本按名选择，大类筛选。提示词与费用等须匹配同一运行。词库版本现仅限定校对输入，不能当作实际命中 |
 | [直播](../../../apps/web/src/pages/live/sessionTasks.ts)、[评测](../../../apps/web/src/pages/promptReviewNavigation.ts)、[账务](../../../apps/web/src/pages/billingNavigation.ts) | 已有部分来源条件、评测历史锚点及账单返回 | 精确到原句、样本侧、尝试与请求。统一来源验证和恢复，不另设工程执行日志、路由栈或第二套账本 |
 | [结果与抽屉](../../../apps/web/src/pages/TaskDetails.tsx)、[执行追溯](../../../backend/src/finintel/runtime/task_trace.py) | 结果先于概况、校对明细、评测对照、三分区定位、事件时间线、关联和账单已有实现 | 校对逐处差异、阶段特有证据、输入与版本、分时统计、关系图。保留原有直接依赖、等待授权、重试后成功与历史缺失的真实补验 |
 | [异常关注](../../../apps/web/src/pages/TaskExceptionReview.tsx)、[建议](../../../apps/web/src/pages/taskGuidance.ts) | 主线已有按条件归档和重新关注、处理导航、待对账优先 | 对齐列表、通知、直播和任务的影响及恢复说明。关注变更只影响关注统计和相关提醒，不能解除异常、清除缺口或允许重发 |
@@ -83,3 +83,21 @@
 - `python -B scripts/test_tasks_browser.py` 在保留浏览器沙箱的 Chrome 使用合成接口，六档宽度 320、390、768、1024、1280、1440 均通过，退出 0。覆盖选择器、任务行来源、状态和类型、普通及直播跳转、分片、统计与返回。Ruff 检查通过。
 - 仓库根目录执行 `PYTHONPATH=backend/src:backend/tests python -B -m pytest -q backend/tests/test_task_filters.py`，5 项通过，退出 0。仅测路由和查询构造，未连接业务库。
 - `pnpm exec vitest run src/pages/taskFilters.test.tsx src/pages/taskListScope.test.tsx src/pages/TasksPage.test.tsx src/pages/taskMetricReturn.test.tsx src/pages/taskNoticeReturn.test.tsx src/stores/closedTabPath.test.ts --maxWorkers=1` 六文件 179 项全部通过，退出 0。双工作进程首轮为 178 项通过、1 项等待既有日期弹窗「开始日期」超时，退出 1。未放宽断言和超时，串行未复现，保留并发时序风险。
+
+## 第二批 · 提示词版本使用记录
+
+2026-12-28，独立工作树同步主线 `2023ef8b`，对应 M3-01 入口与 M1-08 查询，覆盖 UI-037、UI-041、UI-044 中的版本与用途范围。沿用现有提示词目录、版本读取、任务筛选、标签状态与选场组件，未引入新的执行日志、队列、供应商或第三方依赖。
+
+- [提示词工程](../../../apps/web/src/pages/PromptsPage.tsx)从已保存版本进入。来源限定为目录或模板详情，校验模板归属、目录可见性和版本状态。返回保留版本、编辑页签和本次工作区的编译样本，已有未保存副本优先。评测历史到单条任务的返回仍走原链路。
+- [任务列表](../../../apps/web/src/pages/taskListScope.ts)可切换用途，选场取交集。清除普通筛选、清除本场和移除版本范围分别生效。非法链接、模板错配、缺回执不能静默扩大查询。地址及关闭标签记录都不携带样本和正文。
+- [列表接口](../../../openapi.yaml)新增可选 `prompt_usage`，与 `prompt_version_id` 成对请求并回显。未指定用途时保留原先的运行匹配。与现有任务查询共用可见性、游标、计数与摘要。禁止用最近 100 条评测历史或当前加载页代表全部任务。
+- [正式使用](../../../backend/src/finintel/runtime/task_filters.py)查登记服务的非模拟业务运行及其实际提示词版本，排除评测。没有可靠服务登记的历史记录不能确认正式使用。评测查冻结的基线或候选，也支持有运行证据的旧评测。两类都按任务去重。模型及费用筛选只匹配同一运行，排队和回放记录不能证明发生了付费。
+- 未部署，无数据库迁移。上线时先 API 后 Web，回退先撤下 Web 新入口，再回退 API。其他对话若同时改动契约，须合并 OpenAPI 后重新生成类型。未验真实登录数据、长场性能、真实供应商调用、实际账单、真机与完整样本侧定位。后续优先做同分片跨阶段追溯，复用当前场次和版本范围。
+
+### 第二批离线验证
+
+- 根目录 `PYTHONPATH=backend/src:backend/tests python -B -m pytest -q -p no:cacheprovider backend/tests/test_task_filters.py backend/tests/test_openapi_contract.py` 通过 13 项，退出 0。改动的后端文件 Ruff 和 mypy 均通过。
+- `bash scripts/test_m1_pipeline.sh --prompt-workspace` 在独立临时 PostgreSQL 17.12 通过 5 项，退出 0。[新增场景](../../../backend/tests/integration/test_prompt_admin.py)核对同任务多次运行、模拟与 Fake 排除、冻结基线、候选、历史评测、模型交集和摘要计数。数据均为合成，未使用在运数据库。
+- Web 在 apps/web 执行 `pnpm api:generate`、`pnpm api:check`、`pnpm build` 和改动文件 `pnpm exec eslint --max-warnings 0` 均退出 0。构建保留大文件提示。
+- `pnpm exec vitest run --maxWorkers=1 src/pages/{[pP]rompt*,[tT]ask*}.test.ts* src/stores/ src/test/webCurrent.test.ts src/test/experience.test.ts` 最终 20 个文件、323 项通过，退出 0。含[版本联查](../../../apps/web/src/pages/promptUsage.test.tsx)、旧接口、手选场次与版本独立清除、恢复预览、无效来源、评测历史与通知返回。首轮 319 项通过、4 项失败。定位到预览输入按版本隔离后，保存草稿换号误清空样本。复查保存、切换、丢弃与返回，只有同模板当前编辑保存成功时才将样本传给新草稿。其余 3 项为通知与评测页面等待超时或元素未出现，另一次单测也遇到 5 秒超时。维持原断言和时限，串行复测未复现，并发负载下仍有时序风险。
+- `python -B scripts/test_prompts_browser.py` 在保留自身沙箱的 Chrome 通过 1440、1280、820、390、320 五档屏宽，退出 0。合成接口核对从目录进入正式使用、键盘切换评测、两类空态、返回原版本、无横向溢出及原有草稿和评测操作。首轮及保存样本修复后的最终构建均通过。

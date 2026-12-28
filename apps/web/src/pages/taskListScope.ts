@@ -17,6 +17,7 @@ import {
 import type { TaskView } from "./taskViews";
 import { taskStateLabels } from "../components/taskStatus";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { readUsageScope, usageKeys, type PromptUsage } from "./promptUsage";
 import { isOverviewTaskScope } from "../stores/closedTabPath";
 import { useLayoutStore } from "../stores/layoutStore";
 import { useTabState } from "../stores/tabState";
@@ -89,6 +90,7 @@ function liveSearchKey(params: URLSearchParams) {
     String(part) +
     (metric ? "/" + metric : "");
   const scope = JSON.stringify([
+    ...(params.has("prompt_usage") ? usageKeys.map((key) => params.get(key)) : []),
     ...(params.has("picked") ? ["picked"] : []),
     legacy,
     readKind(params.get("kind")),
@@ -109,17 +111,18 @@ export function useTaskListScope() {
   }
   const today = useTaskToday();
   const parsed = readTaskFilters(params);
+  const usage = readUsageScope(params);
   const liveSessionId = readSessionFilter(params.get("live_session_id"));
   // 普通列表兼容旧类型，直播来源不能因类型或状态损坏而静默扩大范围。
   const invalidKind =
-    !!liveSessionId &&
+    (!!liveSessionId || !!usage) &&
     params.has("kind") &&
     (params.getAll("kind").length !== 1 || !readKind(params.get("kind")));
   const invalidState =
     params.getAll("state").length > 1 ||
-    (!!liveSessionId && params.has("state") && !readState(params.get("state")));
+    ((!!liveSessionId || !!usage) && params.has("state") && !readState(params.get("state")));
   const invalidUnrecovered =
-    !!liveSessionId &&
+    (!!liveSessionId || !!usage) &&
     params.has("unrecovered") &&
     (invalidState ||
       params.getAll("unrecovered").length !== 1 ||
@@ -135,7 +138,7 @@ export function useTaskListScope() {
   const hasAdvanced = Object.keys(filters).length > 0;
   const extra = new URLSearchParams(filters).toString();
   const overview = isOverviewTaskScope(params);
-  const invalidOverview = params.has("from") && !overview;
+  const invalidOverview = usage === null || (params.has("from") && !overview && !usage);
   const sequence = liveSessionId ? readSequenceFilter(params.get("sequence")) : null;
   const picked = params.has("picked");
   const invalidScope =
@@ -150,9 +153,9 @@ export function useTaskListScope() {
     (params.has("live_session_id") &&
       (!liveSessionId || params.getAll("live_session_id").length !== 1)) ||
     (params.has("sequence") && (sequence === null || params.getAll("sequence").length !== 1));
-  const scoped = invalidScope || overview || !!liveSessionId;
-  const scopeKey = overview ? "tasks.overview" : "tasks.live";
-  const live = liveSessionId ? liveSearchKey(params) : null;
+  const scoped = invalidScope || overview || !!usage || !!liveSessionId;
+  const scopeKey = usage ? "tasks.prompt" : overview ? "tasks.overview" : "tasks.live";
+  const live = liveSessionId || usage ? liveSearchKey(params) : null;
   const scope = invalidScope ? "invalid" : overview ? "overview" : (live?.scope ?? "");
   const storedState = useLayoutStore((store) => store.taskStateFilter);
   const setStoredState = useLayoutStore((store) => store.setTaskStateFilter);
@@ -169,6 +172,12 @@ export function useTaskListScope() {
     scopeKey + ".search",
     null,
   );
+  const [, setLiveSearch] = useTabState<{ scope: string; value: string } | null>(
+    "tasks.live.search",
+    null,
+  );
+  const [, setLiveGrouped] = useTabState("tasks.live.grouped", regularGrouped);
+  const [, setLiveSort] = useTabState<TaskSort>("tasks.live.sort", "created");
   const [previous, setPrevious] = useTabState<PreviousFilters | null>("tasks.previous", null);
   const [page] = useTabState("tasks.page", { scope: "", page: 0 });
   const [collapsed, setCollapsed] = useTabState<string[]>(
@@ -186,6 +195,7 @@ export function useTaskListScope() {
   // 旧标签的搜索记录缺少阶段，只有完整分页范围也相符才沿用。
   const sameLegacyPage =
     !invalidScope &&
+    !usage &&
     live &&
     scopedSearch?.scope === live.legacy &&
     typeof scopedSearch.value === "string" &&
@@ -338,7 +348,7 @@ export function useTaskListScope() {
       next.set("picked", "1");
       if (state) next.set("state", state);
       if (kind) next.set("kind", kind);
-      if (!picked) {
+      if (!picked && !usage) {
         setGrouped(regularGrouped);
         setOriginSort(regularSort);
       }
@@ -346,6 +356,11 @@ export function useTaskListScope() {
     } else {
       next.delete("live_session_id");
       next.delete("picked");
+      if (usage) {
+        setScopedSearch({ scope: liveSearchKey(next).scope, value: search });
+        setParams(next, { replace: true });
+        return;
+      }
       setStoredState(state);
       setStoredKind(kind);
       setRegularGrouped(grouped);
@@ -356,6 +371,23 @@ export function useTaskListScope() {
     setParams(next, { replace: true });
   };
 
+  function removeUsage() {
+    const next = new URLSearchParams(params);
+    for (const key of usageKeys) next.delete(key);
+    if (picked) {
+      setLiveSearch({ scope: liveSearchKey(next).scope, value: search });
+      setLiveGrouped(grouped);
+      setLiveSort(originSort);
+    } else {
+      setStoredState(state);
+      setStoredKind(kind);
+      setRegularGrouped(grouped);
+      setRegularSort(originSort);
+      setRegularSearch(search);
+    }
+    setScopedSearch(null);
+    setParams(next, { replace: true });
+  }
   const clearFilters = (mode: "ordinary" | "whole-session" | "remove-scope") => {
     if (mode === "remove-scope") {
       if (invalidFilters)
@@ -436,6 +468,9 @@ export function useTaskListScope() {
     serverQuery,
     picked,
     pickSession,
+    usage,
+    removeUsage,
+    changeUsage: (value: PromptUsage) => patchParams((next) => next.set("prompt_usage", value)),
     liveSessionId,
     overview,
     invalidOverview,

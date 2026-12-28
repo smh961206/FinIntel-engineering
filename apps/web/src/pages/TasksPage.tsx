@@ -57,6 +57,8 @@ import {
   taskStateFilters,
   taskStatesForFilter,
 } from "./taskPresentation";
+import { useUsageOrigin } from "./usePromptUsageOrigin";
+import { UsageBar } from "./PromptUsageControls";
 import { TaskSessionPicker } from "./TaskSessionPicker";
 import { TaskSummaryBar } from "./TaskSummaryBar";
 import { TaskFilterViews, TaskKindOptions } from "./TaskFilterViews";
@@ -229,6 +231,9 @@ function TaskListPage() {
     serverQuery,
     picked,
     pickSession,
+    usage,
+    changeUsage,
+    removeUsage,
     liveSessionId,
     overview,
     invalidOverview,
@@ -252,7 +257,9 @@ function TaskListPage() {
     restore,
     restoring,
   } = useTaskListScope();
-  const liveOrigin = useTaskLiveOrigin(invalidScope ? "" : liveSessionId);
+  const origin = useUsageOrigin(invalidScope ? null : usage);
+  const ready = !invalidScope && (!usage || !!origin.title);
+  const liveOrigin = useTaskLiveOrigin(ready ? liveSessionId : "");
   const exactState = taskStates.includes(state as Task["state"]);
   const healthQuery = useQuery({
     queryKey: queryKeys.health,
@@ -260,10 +267,11 @@ function TaskListPage() {
   });
   const advancedQuery = {
     ...taskFilterQuery(filters, today),
+    ...(usage ? { prompt_usage: usage.usage, prompt_version_id: usage.version } : {}),
     ...(sort === "created" ? {} : { sort }),
   };
   const tasksQuery = useInfiniteQuery({
-    enabled: !invalidScope,
+    enabled: ready,
     queryKey: [
       ...queryKeys.tasks,
       "list",
@@ -299,6 +307,8 @@ function TaskListPage() {
       });
     },
     getNextPageParam: (lastPage) =>
+      (usage &&
+        (lastPage.prompt_usage !== usage.usage || lastPage.prompt_version_id !== usage.version)) ||
       (hasAdvanced && !hasSummary(lastPage.summary)) ||
       (sort !== "created" && lastPage.sort !== sort)
         ? undefined
@@ -306,7 +316,7 @@ function TaskListPage() {
   });
   const fakeMode = healthQuery.data !== undefined && runtimeMode(healthQuery.data) === "fake";
   const pageScope = taskPageScope(
-    [state, kind, search, liveSessionId, unrecovered, sequence],
+    [state, kind, search, liveSessionId, unrecovered, sequence, ...(usage ? [scope] : [])],
     filters,
     today,
     sort,
@@ -322,8 +332,15 @@ function TaskListPage() {
   // 旧 API 会忽略未知筛选参数。没有相应范围的统计回执时，不能把整页当作已筛选结果。
   const pages = tasksQuery.data?.pages;
   const unsupportedSort = sort !== "created" && pages?.some((page) => page.sort !== sort);
+  const unsupportedUsage =
+    usage &&
+    pages?.some(
+      (page) => page.prompt_usage !== usage.usage || page.prompt_version_id !== usage.version,
+    );
   const unsupported =
-    unsupportedSort || (hasAdvanced && pages?.some((page) => !hasSummary(page.summary)));
+    unsupportedUsage ||
+    unsupportedSort ||
+    (hasAdvanced && pages?.some((page) => !hasSummary(page.summary)));
   const counts = pages?.at(-1)?.summary;
   const matches = unsupported ? [] : cursorPageItems(pages ?? [], pagination.page);
   const sections = taskSections(matches, grouped);
@@ -350,7 +367,7 @@ function TaskListPage() {
     (state && !overview) || kind || query || unrecovered || hasAdvanced,
   );
   const extraFilters = ordinaryFilters || sequence !== null;
-  const filtered = Boolean(overview || liveSessionId || extraFilters);
+  const filtered = Boolean(usage || overview || liveSessionId || extraFilters);
 
   if (invalidScope)
     return (
@@ -375,6 +392,28 @@ function TaskListPage() {
       </section>
     );
 
+  if (usage && !origin.title)
+    return (
+      <section className="surface-panel" data-testid="tasks-page">
+        {origin.pending ? (
+          <RowSkeletons label="正在核对提示词版本" layout="tasks" rows={3} />
+        ) : (
+          <>
+            <ErrorState
+              title="无法核验提示词版本"
+              description="版本不可用或与来源模板不匹配，已停止查询任务。"
+              onRetry={origin.retry}
+              retrying={origin.fetching}
+            />
+            <div className="flex justify-center pb-4">
+              <Button size="compact" onClick={removeUsage}>
+                移除版本范围
+              </Button>
+            </div>
+          </>
+        )}
+      </section>
+    );
   return (
     <div className="@container space-y-5" data-testid="tasks-page">
       <PageHeader
@@ -418,7 +457,7 @@ function TaskListPage() {
                 pagination.controls.total != null &&
                 query === serverQuery && (
                   <span className="mr-1 text-xs tabular-nums text-secondary">
-                    {extraFilters ? "筛选结果" : overview ? "进行中共" : "本场共"}{" "}
+                    {extraFilters || usage ? "筛选结果" : overview ? "进行中共" : "本场共"}{" "}
                     {pagination.controls.total} 项
                   </span>
                 )}
@@ -444,6 +483,7 @@ function TaskListPage() {
                   current={{ state: viewState(state, unrecovered), kind, grouped }}
                   filters={filters}
                   overview={overview}
+                  pinnedPrompt={!!usage}
                   sequence={
                     liveSessionId && liveOrigin.isSuccess && liveOrigin.data.id === liveSessionId
                       ? sequence
@@ -472,6 +512,14 @@ function TaskListPage() {
           <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
             本页 {matches.length} 项
           </span>
+          {usage && origin.title && (
+            <UsageBar
+              source={usage}
+              title={origin.title}
+              change={changeUsage}
+              remove={removeUsage}
+            />
+          )}
           {overview && (
             <div
               role="region"
@@ -671,9 +719,11 @@ function TaskListPage() {
           <ErrorState
             title={unsupportedSort ? "无法核验当前排序" : "无法核验当前筛选"}
             description={
-              unsupportedSort
-                ? "服务未确认排序方式。请重试或改为按创建时间排序。"
-                : "任务服务尚未返回范围统计。请重试或移除高级条件，其他范围保持不变。"
+              unsupportedUsage
+                ? "任务服务未确认提示词版本和用途，已隐藏结果。请更新服务后重试。"
+                : unsupportedSort
+                  ? "服务未确认排序方式。请重试或改为按创建时间排序。"
+                  : "任务服务尚未返回范围统计。请重试或移除高级条件，其他范围保持不变。"
             }
             onRetry={() => void tasksQuery.refetch()}
             retrying={tasksQuery.isFetching}
@@ -724,7 +774,15 @@ function TaskListPage() {
               ) : (
                 !matches.length && (
                   <EmptyState
-                    title={query ? "没有匹配的任务" : "当前筛选下没有任务"}
+                    title={
+                      usage && !extraFilters && !liveSessionId
+                        ? usage.usage === "review"
+                          ? "此版本暂无评测任务"
+                          : "此版本暂无正式使用记录"
+                        : query
+                          ? "没有匹配的任务"
+                          : "当前筛选下没有任务"
+                    }
                     action={
                       <div className="flex flex-wrap justify-center gap-2">
                         {liveSessionId && sequence !== null && (
@@ -733,7 +791,7 @@ function TaskListPage() {
                             variant="primary"
                             onClick={() => clearFilters("whole-session")}
                           >
-                            查看本场全部任务
+                            {usage ? "查看本场该版本任务" : "查看本场全部任务"}
                           </Button>
                         )}
                         {ordinaryFilters && (

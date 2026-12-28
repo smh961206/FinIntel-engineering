@@ -164,6 +164,7 @@ it("仅显示业务模板，保存独立草稿、对比和编译预览，保护�
   expect(screen.queryByText("未保存修改")).not.toBeInTheDocument();
   await user.clear(editor);
   await user.type(editor, "新的校对指令");
+  expect(screen.getByRole("button", { name: "使用记录" })).toBeDisabled();
   expect(screen.queryByRole("textbox", { name: "修改说明" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "放弃修改" })).toBeVisible();
   expect(saves).toBe(0);

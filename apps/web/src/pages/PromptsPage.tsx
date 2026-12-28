@@ -1,5 +1,7 @@
 import { isComposingKey } from "../lib/isComposingKey";
-import { businessTemplates } from "./promptCatalog";
+import { promptGroups as groups, inPromptCatalog } from "./promptCatalog";
+import { usageReturn, type PromptView as View } from "./promptUsage";
+import { UsageMenu } from "./PromptUsageControls";
 import { reviewAnchor } from "./promptReviewNavigation";
 import { chapterPhaseNames, profileLabels } from "./summaryProfiles";
 import { SegmentedControl } from "../components/ui/segmented-control";
@@ -81,7 +83,6 @@ const integrations = {
   shared: "公共规则",
   planned: "规划模板",
 } as const;
-const groups: PromptTemplate["integration"][] = ["pilot", "offline"];
 const releaseNotice =
   "草稿通过历史样本评测并经人工确认后方可发布。真实模型测试受授权和预算限制，回滚保留历史版本。";
 const panel = "surface-panel";
@@ -93,7 +94,6 @@ type Copy = {
   reason: string;
   key: string;
 };
-type View = "editor" | "compare" | "preview" | "history";
 
 function VersionSummary({
   version,
@@ -155,7 +155,10 @@ function PromptEditor({
 }) {
   const { csrfToken, isCurrentSession } = useSession();
   const client = useQueryClient();
-  const [sample, setSample] = useState<string | null>(null);
+  const [preview, setPreview] = useTabState<{ version: string; text: string } | null>(
+    "prompt-preview-input",
+    null,
+  );
   const [savedStage, setStage] = useTabState("prompt-stage", "全文");
   const stage = stageOptions.find(([name]) => name === savedStage)?.[0] ?? "全文";
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -182,6 +185,9 @@ function PromptEditor({
     enabled: !!activeId,
   });
   const version = selected.data;
+  function setSample(text: string | null) {
+    setPreview(text !== null && version ? { version: version.id, text } : null);
+  }
   const working = copy?.templateId === template.id ? copy : null;
   const [baseChoice, setBaseChoice] = useState<string | null>(null);
   const history = versions.data?.pages.flatMap((page) => page.items) ?? [];
@@ -225,6 +231,10 @@ function PromptEditor({
     onSuccess: async (result) => {
       if (!isCurrentSession()) return;
       client.setQueryData(["prompt-version", result.id], result);
+      // 保存是同一次编辑的延续。只把当前版本的预览输入交给刚保存的草稿。
+      if (preview && preview.version === activeId && result.template_id === template.id) {
+        setPreview({ version: result.id, text: preview.text });
+      }
       setCopy(null);
       setSelectedVersion(result.id);
       await Promise.all([
@@ -457,6 +467,7 @@ function PromptEditor({
                     setHistoryOpen(!historyOpen);
                   }}
                 />
+                <UsageMenu version={version} view={view} disabled={!!copy || save.isPending} />
                 {version.state === "draft" && (
                   <DiscardDraftButton
                     template={template}
@@ -743,7 +754,7 @@ function PromptEditor({
           key={version.id}
           version={version}
           working={!!working}
-          input={sample}
+          input={preview?.version === version.id ? preview.text : null}
           setSample={setSample}
         />
       </div>
@@ -945,28 +956,30 @@ export function PromptsPage() {
     "prompt-editor-view",
     copy ? "editor" : (initialView ?? "editor"),
   );
-  const requested =
-    initialView === "history" && searchParams.size === 4 ? reviewAnchor(searchParams) : null;
+  const usage = usageReturn(searchParams, templateId);
+  const requested = usage
+    ? { ...usage, task: null }
+    : initialView === "history" && searchParams.size === 4
+      ? reviewAnchor(searchParams)
+      : null;
   const restore =
     requested && !copy && (!templateId || templateId === requested.template) ? requested : null;
   const focusedReviewTask = restore?.task ?? (!requested ? searchParams.get("reviewTask") : null);
 
   // 显式定位优先于旧标签状态。用户切换时将位置交还给标签，不让历史参数锁住编辑器。
-  function leaveReview() {
+  function leaveAnchor() {
     if (!requested) return;
     if (restore) {
       setSelected(restore.template);
       setVersion(restore.version);
-      setView("history");
+      setView(usage?.view ?? "history");
     }
     setSearchParams({}, { replace: true });
   }
   const saving = useIsMutating({ mutationKey: ["prompt-draft-save"] }) > 0;
   const [discard, setDiscard] = useState<(() => void) | null>(null);
   const query = useQuery({ queryKey: templateKey, queryFn: ({ signal }) => listPrompts(signal) });
-  const items = (query.data ?? []).filter(
-    (item) => businessTemplates.has(item.key) && groups.includes(item.integration),
-  );
+  const items = (query.data ?? []).filter(inPromptCatalog);
   const current =
     items.find((item) => item.id === (templateId ?? restore?.template ?? selected)) ??
     (!templateId && !restore
@@ -987,7 +1000,7 @@ export function PromptsPage() {
     if (current?.id === item.id) setDirectoryOpen(false);
     else
       askDiscard(() => {
-        if (!templateId) leaveReview();
+        if (!templateId) leaveAnchor();
         setCopy(null);
         setDirectoryOpen(false);
         setVersion(null);
@@ -1074,7 +1087,7 @@ export function PromptsPage() {
 
       {requested && copy && (
         <p role="status" className="text-sm text-warning">
-          已保留未保存的修改。保存或放弃修改后再返回原评测记录。
+          已保留未保存的修改。保存或放弃修改后再返回{usage ? "原提示词版本" : "原评测记录"}。
         </p>
       )}
       {query.isPending ? (
@@ -1156,19 +1169,22 @@ export function PromptsPage() {
             <PromptEditor
               key={current.id}
               focused={focused}
-              view={restore ? "history" : view}
+              view={restore ? (usage?.view ?? "history") : view}
               setView={(next) => {
-                if (next !== "history") leaveReview();
+                if (usage || next !== "history") leaveAnchor();
                 setView(next);
               }}
               focusedReviewTask={focusedReviewTask}
               templates={items}
               template={current}
               copy={copy}
-              setCopy={setCopy}
+              setCopy={(draft) => {
+                if (draft && restore) leaveAnchor();
+                setCopy(draft);
+              }}
               selectedVersion={restore?.version ?? version}
               setSelectedVersion={(id) => {
-                leaveReview();
+                leaveAnchor();
                 setVersion(id);
               }}
               askDiscard={askDiscard}

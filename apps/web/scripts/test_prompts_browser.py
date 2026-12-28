@@ -170,6 +170,19 @@ def verify(browser: Browser, width: int, height: int) -> None:
             bundle / url.path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / url.path[1:])
+        elif url.path == "/api/v1/tasks":
+            params = parse_qs(url.query)
+            assert params["prompt_version_id"] == [VERSION]
+            assert params["prompt_usage"] in (["production"], ["review"])
+            route.fulfill(
+                json={
+                    "items": [],
+                    "total_count": 0,
+                    "next_cursor": None,
+                    "prompt_version_id": VERSION,
+                    "prompt_usage": params["prompt_usage"][0],
+                }
+            )
         elif url.path == "/api/v1/prompts":
             route.fulfill(
                 json={
@@ -367,6 +380,16 @@ def verify(browser: Browser, width: int, height: int) -> None:
         page.get_by_text("AI 模板、审阅草稿、版本与编译预览", exact=True)
     ).to_be_visible()
     editor = page.get_by_role("textbox", name="模板正文")
+    expect(editor).to_have_value(original["body"])
+    page.get_by_role("button", name="使用记录").click()
+    page.get_by_role("link", name=re.compile("^正式使用")).click()
+    expect(page.get_by_text("此版本暂无正式使用记录")).to_be_visible()
+    bar = page.get_by_role("region", name="提示词使用记录")
+    expect(bar.get_by_text("逐字稿校对 · V1")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    bar.get_by_role("button", name="正式使用").press("ArrowRight")
+    expect(page.get_by_text("此版本暂无评测任务")).to_be_visible()
+    bar.get_by_role("link", name="返回提示词工程").click()
     expect(editor).to_have_value(original["body"])
     directory = page.get_by_role(
         "heading" if width >= 1024 else "button", name="模板目录", exact=True
