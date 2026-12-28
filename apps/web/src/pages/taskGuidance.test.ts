@@ -148,7 +148,7 @@ it("输入更新导致的自动取消显示中文原因，不暴露内部状态�
   };
   expect(taskStatusInfo(task)).toMatchObject({
     title: "任务已取消，已有执行记录仍可查看。",
-    reason: "输入已更新，本任务已被新版本替代。",
+    reason: "输入已更新，旧任务已停止执行。",
   });
   expect(JSON.stringify(taskStatusInfo(task))).not.toContain("input_superseded");
 });
@@ -210,4 +210,46 @@ it("缓存里的模拟输入缺失不能冒充已交付，也不改写普通业�
   expect(taskScopeLabel(task)).toBe("模拟场景 · 输入缺失");
   expect(taskDisplayState(task)).toBe("UNDELIVERED");
   expect(taskScopeLabel({ ...task, kind: "live.summary" })).toBe(task.context.scope);
+});
+
+it("自动取消要有服务端核验的后继，人工取消和未知费用不能转为已替代", () => {
+  const prior = failedTask("live.topics", "input_superseded");
+  const task: Task = {
+    ...prior,
+    state: "CANCELLED",
+    context: { ...prior.context, replacement_task_id: "31af97dc-067a-48c7-ae25-6e6b96df01ad" },
+  };
+  expect(taskDisplayState(task)).toBe("REPLACED");
+  expect(taskStatusInfo(task).title).toContain("新任务已交付");
+  expect(taskDisplayState({ ...task, context: prior.context })).toBe("CANCELLED");
+  expect(taskDisplayState({ ...task, reason: "cancel_requested" })).toBe("CANCELLED");
+  expect(
+    taskDisplayState({ ...task, context: { ...prior.context, replacement_task_id: task.id } }),
+  ).toBe("CANCELLED");
+  expect(
+    taskDisplayState({
+      ...task,
+      state: "FAILED",
+      context: { ...prior.context, historical_state: "RECONCILING" },
+    }),
+  ).toBe("RECONCILE");
+});
+
+it("待核对的外部响应与已结费用分开说明", () => {
+  const task = failedTask("live.summary", "PUBLICATION_FAILED");
+  task.context.historical_state = "RECONCILING";
+  task.context.bills = [
+    {
+      amount: "0.02",
+      currency: "CNY",
+      tokens: 100,
+      audio_seconds: null,
+      estimated: false,
+      pending: false,
+      unknown: false,
+    },
+  ];
+  expect(taskGuidance(task)?.advice).toContain("已登记账单有结算金额");
+  task.context.bills = task.context.bills.map((bill) => ({ ...bill, unknown: true }));
+  expect(taskGuidance(task)?.advice).not.toContain("已登记账单有结算金额");
 });

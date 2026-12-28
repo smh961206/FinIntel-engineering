@@ -209,6 +209,24 @@ async def _summary_task(
     ).first()
     if active:
         return active[0], active[1], active[2], active[3]
+
+    async def resolve(rows: Iterable[SummaryRow]) -> SummaryRow | None:
+        ordered = list(rows)
+        selected = _terminal_summary(ordered)
+        # 只有同场当前正式稿经正文、冻结输入和引用复验，才能优先于早期的对账提醒。
+        if session and selected and selected[2] == "unknown_external_side_effect":
+            for row in ordered:
+                if row[1] == RECOVERED:
+                    continue
+                if (
+                    row[1] == "SUCCESS"
+                    and row[3] == "published"
+                    and await _current_summary(db, session, content, row[0])
+                ):
+                    return row
+                break
+        return selected
+
     if (
         snapshot is not None
         and snapshot.session == session
@@ -228,7 +246,7 @@ async def _summary_task(
         if len(versions) == len(known) and all(
             key in known and known[key][0] == revision for key, revision, _, _ in versions
         ):
-            return _terminal_summary(
+            return await resolve(
                 (key, known[key][1], reason, step) for key, _, reason, step in versions
             )
     terminal = (
@@ -236,7 +254,7 @@ async def _summary_task(
         .where(*conditions)
         .order_by(*order)
     )
-    return _terminal_summary(
+    return await resolve(
         (key, state, reason, step) for key, state, reason, step in await db.execute(terminal)
     )
 

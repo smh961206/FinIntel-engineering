@@ -125,6 +125,21 @@ def blocks_text_closeout() -> ColumnElement[bool]:
     )
 
 
+def reconciliation_clause() -> ColumnElement[bool]:
+    return or_(
+        unknown_hold_clause(),
+        and_(
+            Task.state.in_(("SUCCESS", "FAILED", "PARTIAL_SUCCESS")),
+            or_(
+                ~_clear(Task),
+                func.coalesce(Task.control_reason, "").in_(
+                    ("UNKNOWN_EXTERNAL_EFFECT", "ANALYSIS_PRIOR_USAGE")
+                ),
+            ),
+        ),
+    )
+
+
 def live_task_state(contents: Sequence[UUID] | None = None) -> ColumnElement[str]:
     """只读聚合与任务中心共用交付、补救和对账核验。内部标记不写回 Task。"""
     state, recovered = (
@@ -133,17 +148,7 @@ def live_task_state(contents: Sequence[UUID] | None = None) -> ColumnElement[str
         else (delivery_state(Task), recovered_failure_clause())
     )
     return case(
-        (unknown_hold_clause(), RECONCILING),
-        (
-            and_(
-                Task.state.in_(("SUCCESS", "FAILED", "PARTIAL_SUCCESS")),
-                or_(
-                    ~_clear(Task),
-                    Task.control_reason.in_(("UNKNOWN_EXTERNAL_EFFECT", "ANALYSIS_PRIOR_USAGE")),
-                ),
-            ),
-            RECONCILING,
-        ),
+        (reconciliation_clause(), RECONCILING),
         (recovered, RECOVERED),
         else_=state,
     )

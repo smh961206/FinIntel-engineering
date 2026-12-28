@@ -276,6 +276,8 @@ CorrectionSource = Literal["model", "legacy", "simulated", "unknown"]
 class TaskContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    replacement_task_id: uuid.UUID | None = None
+    historical_state: Literal["RECOVERED", "RECONCILING"] | None = None
     bills: list[TaskBill] = Field(default_factory=list)
     content_title: str | None = None
     creator_name: str | None = None
@@ -354,6 +356,11 @@ class TaskSummary(BaseModel):
     waiting: int = Field(ge=0)
     attention: int = Field(ge=0)
     partial: int = Field(ge=0)
+    recovered: int = Field(default=0, ge=0)
+    replaced: int = Field(default=0, ge=0)
+    cancelled: int = Field(default=0, ge=0)
+    unresolved: int = Field(default=0, ge=0)
+    reconciling: int = Field(default=0, ge=0)
     completed_today: int = Field(ge=0)
 
 

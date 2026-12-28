@@ -31,6 +31,7 @@ const promptDrivenTasks = new Set([
 export function needsReconciliation(task: Task, error?: string | null) {
   const review = task.context?.review_detail;
   return (
+    task.context?.historical_state === "RECONCILING" ||
     !!review?.baseline.cost_unknown ||
     !!review?.candidate.cost_unknown ||
     Boolean(task.context?.bills?.some((bill) => bill.unknown)) ||
@@ -42,7 +43,20 @@ export function needsReconciliation(task: Task, error?: string | null) {
 // 任务中心由服务端核验交付、引用和费用后返回 SUCCESS。缓存里的预览、版本号
 // 和评测校验结果不具备同等证据，不能让列表、详情和统计产生三种判定。
 export function taskDisplayState(task: Task, error?: string | null) {
-  if (task.state === "FAILED" && task.context?.scope?.split(" · ").includes("历史失败，已恢复"))
+  if (task.context?.historical_state === "RECONCILING") return "RECONCILE";
+  if (
+    task.state === "CANCELLED" &&
+    task.reason === "input_superseded" &&
+    task.context?.replacement_task_id &&
+    task.context.replacement_task_id !== task.id &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(task.context.replacement_task_id)
+  )
+    return needsReconciliation(task, error) ? "RECONCILE" : "REPLACED";
+  if (
+    task.state === "FAILED" &&
+    (task.context?.historical_state === "RECOVERED" ||
+      task.context?.scope?.split(" · ").includes("历史失败，已恢复"))
+  )
     return needsReconciliation(task, error) ? "RECONCILE" : "RECOVERED";
   if (task.state !== "SUCCESS" && task.state !== "PARTIAL_SUCCESS") return task.state;
   if (needsReconciliation(task, error)) return "RECONCILE";
@@ -74,6 +88,20 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
   if (needsReconciliation(task, error)) {
     if (task.context?.simulated || task.kind === "ai.fake") {
       return { advice: "模拟调用结果未确认，请检查执行记录。模拟用量和费用不计入实际统计。" };
+    }
+    const bills = task.context?.bills;
+    if (
+      task.context?.historical_state === "RECONCILING" &&
+      bills?.length &&
+      bills.every(
+        (bill) =>
+          !bill.pending && !bill.unknown && !bill.estimated && typeof bill.amount === "string",
+      )
+    ) {
+      return {
+        advice: "已登记账单有结算金额，仍需核对外部调用结果和发布记录。请勿重复提交。",
+        destination: "用量与费用",
+      };
     }
     return {
       advice: "请在用量与费用的「调用记录」中逐笔核对费用。确认前请勿重复提交。",

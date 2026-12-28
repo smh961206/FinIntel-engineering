@@ -67,8 +67,35 @@ export function TaskSummaryBar({
           </Button>
         ))}
       </div>
+      {summary.recovered !== undefined && (
+        <dl
+          aria-label="历史任务核验"
+          className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs leading-5 text-secondary"
+        >
+          {(
+            [
+              ["unresolved", "未恢复失败"],
+              ["reconciling", "待对账"],
+              ["recovered", "已恢复"],
+              ["replaced", "已替代"],
+              ["cancelled", "已取消"],
+            ] as const
+          ).map(
+            ([key, label]) =>
+              summary[key] !== undefined && (
+                <div key={key} className="flex gap-1">
+                  <dt>{label}</dt>
+                  <dd className="font-medium tabular-nums">
+                    {summary[key].toLocaleString("zh-CN")}
+                  </dd>
+                </div>
+              ),
+          )}
+        </dl>
+      )}
       <p className="mt-2 text-xs leading-5 text-muted">
-        全范围统计，各项可重叠。{focus ? "再点取消。" : "点击筛选。"}
+        全范围统计，各项可重叠。{summary.recovered !== undefined && "搜索核验状态名称可查看明细。"}
+        {focus ? "再点取消。" : "点击筛选。"}
         {focus && <span className="block">{meaning[focus]}</span>}
       </p>
     </section>

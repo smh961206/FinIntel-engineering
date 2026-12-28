@@ -30,7 +30,7 @@ from finintel.db.models import (
     VersionInput,
 )
 from finintel.history import visible
-from finintel.live_health import WINDOW_SIZE
+from finintel.live_health import WINDOW_SIZE, reconciliation_clause
 from finintel.runtime.ledger_usage import (
     cost_columns,
     cost_sources,
@@ -48,6 +48,7 @@ from finintel.runtime.models import (
     TaskResultSection,
     TaskReviewDetail,
 )
+from finintel.runtime.task_replacements import read_replacements
 from finintel.search import contains, label_selected
 from finintel.summary_phases import (
     EDITIONS,
@@ -241,6 +242,12 @@ def task_scope(
         part, window = _number(data.get("part_no")), _number(data.get("window"))
         if part is not None and window is not None:
             return f"第 {part} 段 · 逐字稿分段批次 #{window}"
+    if (
+        task.kind in ("live.summary", "live.analysis")
+        and data.get("code") == "PT-010"
+        and data.get("timeline_rebuild")
+    ):
+        return "下播后重建时间轴"
     if task.kind == "live.summary":
         recovery = (
             bool(data.get("recovered_from_task_id"))
@@ -1109,6 +1116,19 @@ async def read_task_contexts(
                 )
             )
         )
+    successors = await read_replacements(db, tasks)
+    terminal_ids = [
+        t.id for t in tasks if t.state in ("FAILED", "PARTIAL_SUCCESS", "RETRY_WAITING")
+    ]
+    uncertain = (
+        set(
+            await db.scalars(
+                select(Task.id).where(Task.id.in_(terminal_ids), reconciliation_clause())
+            )
+        )
+        if terminal_ids
+        else set()
+    )
     bills = await read_task_bills(db, tasks)
     text_results = await read_text_results(db, tasks, detail=detail)
     summary_results = await read_summary_results(db, tasks, detail=detail)
@@ -1147,7 +1167,9 @@ async def read_task_contexts(
                 scope = auxiliary_scope
         simulated = task.result_manifest.get("simulated")
         if (
-            subject is not None
+            task.id in uncertain
+            or task.id in successors
+            or subject is not None
             or scope is not None
             or summary is not None
             or preview is not None
@@ -1157,6 +1179,12 @@ async def read_task_contexts(
             or isinstance(simulated, bool)
         ):
             result[task.id] = TaskContext(
+                replacement_task_id=successors.get(task.id),
+                historical_state="RECONCILING"
+                if task.id in uncertain
+                else "RECOVERED"
+                if recovered and task.id in recovered
+                else None,
                 bills=bills.get(task.id, []),
                 content_title=subject[1] if subject else None,
                 creator_name=subject[2] if subject else None,

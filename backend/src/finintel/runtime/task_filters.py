@@ -25,6 +25,7 @@ from finintel.live_health import (
     RECONCILING,
     RECOVERED,
     live_task_state,
+    reconciliation_clause,
     task_sequence_clause,
     unknown_hold_clause,
 )
@@ -33,6 +34,7 @@ from finintel.runtime.ledger_usage import registered_bill_targets
 from finintel.runtime.models import TaskSort, TaskSummary
 from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
 from finintel.runtime.task_delivery import center_state, recovered_failure_clause
+from finintel.runtime.task_replacements import replacements
 from finintel.task_stages import task_stage_clause, task_stages_clause
 
 
@@ -59,7 +61,7 @@ def live_metric_clause(term: str) -> ColumnElement[bool] | None:
 
 
 def _unrecovered() -> ColumnElement[bool]:
-    return and_(Task.state == "FAILED", ~recovered_failure_clause())
+    return and_(Task.state == "FAILED", ~reconciliation_clause(), ~recovered_failure_clause())
 
 
 def _states(states: list[TaskState]) -> ColumnElement[bool]:
@@ -201,9 +203,9 @@ def focus_clauses(now: datetime) -> dict[TaskFocus, ColumnElement[bool]]:
             ("WAITING_DEPENDENCY", "WAITING_BUDGET", "WAITING_AUTH", "RETRY_WAITING")
         ),
         "attention": or_(
-            _unrecovered(),
+            and_(Task.state == "FAILED", ~recovered_failure_clause()),
+            reconciliation_clause(),
             Task.state.in_(("WAITING_BUDGET", "WAITING_AUTH")),
-            unknown_hold_clause(),
         ),
         "partial": center_state() == "PARTIAL_SUCCESS",
         "completed_today": and_(
@@ -222,11 +224,21 @@ async def scope_counts(
     focused = query.where(clauses[filters.focus]) if filters.focus else query
     if not filters.include_summary:
         return focused, await count_matches(session, focused), None
+    replaced = Task.id.in_(select(replacements().c.prior))
+    historical = {
+        "recovered": recovered_failure_clause(),
+        "replaced": replaced,
+        "cancelled": and_(Task.state == "CANCELLED", ~replaced),
+        "unresolved": _unrecovered(),
+        "reconciling": reconciliation_clause(),
+    }
+    metrics: dict[str, ColumnElement[bool]] = dict(historical)
+    metrics.update(clauses.items())
     counts = query.with_only_columns(
         func.count().label("total"),
-        *(func.count().filter(clause).label(key) for key, clause in clauses.items()),
+        *(func.count().filter(clause).label(key) for key, clause in metrics.items()),
         maintain_column_froms=True,
     )
     row = (await session.execute(counts)).mappings().one()
-    summary = TaskSummary.model_validate({key: row[key] for key in clauses})
+    summary = TaskSummary.model_validate({key: row[key] for key in metrics})
     return focused, row[filters.focus or "total"], summary

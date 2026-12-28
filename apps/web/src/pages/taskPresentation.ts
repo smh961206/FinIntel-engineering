@@ -29,6 +29,7 @@ export const taskCenterLabels = {
   SUCCESS: "已完成",
   RECONCILE: "待对账",
   RECOVERED: "已恢复",
+  REPLACED: "已替代",
   UNDELIVERED: "未交付",
 };
 
@@ -447,7 +448,7 @@ const reasonLabels = new Map([
   ["user_paused", "用户已暂停任务"],
   ["user_resumed", "用户已恢复任务"],
   ["cancel_requested", "用户已请求取消"],
-  ["input_superseded", "输入已更新，本任务已被新版本替代。"],
+  ["input_superseded", "输入已更新，旧任务已停止执行。"],
   ["analysis_model_unavailable", "分析模型暂不可用"],
   ["platform_authorization_required", "平台需要重新验证授权"],
   ["ASR_CONFIG_CHANGED", "转写服务配置已变化"],
@@ -521,15 +522,17 @@ export function taskStatusInfo(task: Task, error?: string | null) {
       ? null
       : taskReasonLabel(task.reason);
   const title =
-    display === "RECOVERED"
-      ? "历史失败已恢复"
-      : reconcile && (retry || terminal)
-        ? "外部调用结果尚未确认，需先人工核对。"
-        : completed
-          ? "材料覆盖说明"
-          : display === "UNDELIVERED"
-            ? "任务未交付"
-            : (controlled ?? taskStateDescription(task));
+    display === "REPLACED"
+      ? "新任务已交付，旧任务已取消"
+      : display === "RECOVERED"
+        ? "历史失败已恢复"
+        : reconcile && (retry || terminal)
+          ? "外部调用结果尚未确认，需先人工核对。"
+          : completed
+            ? "材料覆盖说明"
+            : display === "UNDELIVERED"
+              ? "任务未交付"
+              : (controlled ?? taskStateDescription(task));
   return {
     terminal,
     failed,

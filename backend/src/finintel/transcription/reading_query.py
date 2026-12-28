@@ -28,10 +28,12 @@ from .reading_layout import (
     ReadingSource,
     SourceLine,
     candidates,
+    compile_selection,
     complete_sentence_offsets,
     document_id,
     input_digest,
     needs_semantic_selection,
+    system_selection,
     target_lines,
     window_boundaries,
 )
@@ -185,6 +187,7 @@ def checked_window(
     source = reading_source(
         layout, model_verified=model_verified, has_choice=needs_semantic_selection(options)
     )
+    fallback = compile_selection(options, system_selection(options))
     result = {}
     for line in target_lines(snapshot, window):
         raw = annotations.get(str(line.id))
@@ -202,13 +205,25 @@ def checked_window(
         except ValidationError:
             continue
         # 旧版曾选中逗号后的半句。只能展示当前原文可证明的句界和必选中断。
-        if not set(breaks.sentence_ends) <= allowed.get(line.id, set()):
-            continue
-        if any(
+        if not set(breaks.sentence_ends) <= allowed.get(line.id, set()) or any(
             c.required and c.segment_id == line.id and c.offset not in breaks.paragraph_ends
             for c in options
         ):
-            continue
+            # 只重建可追溯、候选范围内的旧断点。不能拿系统结果冒充模型分段。
+            known = {c.offset for c in options if c.segment_id == line.id}
+            if (
+                source not in ("model", "deterministic", "settled_fallback")
+                or not set(breaks.sentence_ends) <= known
+            ):
+                continue
+            breaks = ReadingBreaks.model_validate(
+                {
+                    **fallback[str(line.id)],
+                    "layout_version_id": layout.id,
+                    "simulated": False,
+                    "source": "deterministic",
+                }
+            )
         result[line.id] = (line, breaks)
     return result
 

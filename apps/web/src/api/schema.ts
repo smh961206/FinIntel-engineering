@@ -3858,6 +3858,16 @@ export interface components {
             unknown: boolean;
         };
         TaskContext: {
+            /**
+             * Format: uuid
+             * @description 同场同范围输入更新后，经核实已交付的可见后继任务。仅用于展示。
+             */
+            replacement_task_id?: string | null;
+            /**
+             * @description 只读历史核验状态。保留任务原始终态、执行与费用记录。
+             * @enum {unknown}
+             */
+            historical_state?: "RECOVERED" | "RECONCILING" | null;
             /** @description 按预算币种汇总外部服务账单，排除模拟调用和单纯预留。 */
             bills?: components["schemas"]["TaskBill"][];
             content_title: string | null;
@@ -4454,6 +4464,16 @@ export interface components {
             attention: number;
             /** @description 部分完成。 */
             partial: number;
+            /** @description 历史失败已恢复。 */
+            recovered?: number;
+            /** @description 已由新输入任务替代。 */
+            replaced?: number;
+            /** @description 其余取消。 */
+            cancelled?: number;
+            /** @description 未恢复失败，排除待对账。 */
+            unresolved?: number;
+            /** @description 外部结果仍需核对。 */
+            reconciling?: number;
             /** @description 状态成功且更新时间在北京时间今天内。 */
             completed_today: number;
         };

@@ -12,7 +12,7 @@ export { taskStateLabels };
 
 export function TaskCenterBadge({ task }: { task: Task }) {
   const state = taskDisplayState(task);
-  if (state === "RECOVERED")
+  if (state === "RECOVERED" || state === "REPLACED")
     return <StatusBadge tone="neutral">{taskCenterLabels[state]}</StatusBadge>;
   if (state === "UNDELIVERED")
     return <StatusBadge tone="danger">{taskCenterLabels[state]}</StatusBadge>;

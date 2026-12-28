@@ -1343,6 +1343,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
     evidence: [docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-07-gap-20261228.md, docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
+    history_projection_20261228: 历史交付核验和输入替代见 docs/development/M1-08.md。PG17 隔离回归 12 项通过，线上复验另记。
     report_owner_20261228: UI-037 已修复整场总结及阶段报告跨场预览与覆盖。隔离 PG17 原路径两项复现后 6 项通过，单测 74 项、在用 Web 包合成浏览器 6 种宽度通过。真实只读聚合 28/28 报告归属一致。11:33 本机 API 定向发布 9bd06289 的 2 个文件，容器内 299/299 一致，九服务健康，其他八实例不变。上线后 4/4 真实只读投影、匿名登录页双宽通过。登录后真实页面待验。新旧 API 包的分章续跑测试均 9 项失败，未切换 Worker。见 docs/development/M1-08.md。
     release_f0c9fa27: 同次详情读取复用交付核验、任务返回已上线。非法游标返回 500，真实长场延迟待验。
     status: in_progress

@@ -24,7 +24,7 @@ const kind = "live_segment.asr";
 const api = "*/api/v1";
 const at = "2026-12-28T00:00:00Z";
 const taskPath = "/tasks/" + taskFixture.id;
-const historyPath = "/tasks?live_session_id=" + session + "&kind=" + kind + "&metric=history";
+const historyPath = "/tasks?live_session_id=" + session + "&kind=" + kind + "&metric=recovered";
 const task = {
   ...taskFixture,
   kind,
@@ -85,7 +85,7 @@ async function openNotice(overrides: Partial<Notice> = {}) {
   return { user, dialog, follow };
 }
 
-it("已结束直播通知从进度定位历史异常，不继承普通筛选，已恢复任务可返回本场", async () => {
+it("已结束直播通知从进度定位已恢复任务，不继承普通筛选，已恢复任务可返回本场", async () => {
   const stage = {
     kind,
     stage: "直播转写",
@@ -142,7 +142,7 @@ it("已结束直播通知从进度定位历史异常，不继承普通筛选，�
   await user.click(await dialog.findByRole("link", { name: "AI 处理进度" }));
   const progress = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
   expect(location.pathname + location.search).toBe("/live/" + session);
-  const link = progress.getByRole("link", { name: "1" });
+  const link = progress.getByRole("link", { name: "已恢复 1 次" });
   expect(link).toHaveAttribute("href", historyPath);
   await user.click(link);
   const list = within(await screen.findByTestId("tasks-page"));
@@ -151,7 +151,7 @@ it("已结束直播通知从进度定位历史异常，不继承普通筛选，�
   expect(row).toHaveAttribute("href", taskPath + "?from=live&live_session_id=" + session);
   expect(list.getByLabelText("搜索任务")).toHaveValue("");
   expect(requests.map((p) => Object.fromEntries(p))).toEqual([
-    { live_session_id: session, kind, q: "直播历史异常", limit: "25", include_summary: "true" },
+    { live_session_id: session, kind, q: "直播已恢复", limit: "25", include_summary: "true" },
   ]);
   await user.click(row);
   const detail = within(await screen.findByTestId("task-detail-page"));

@@ -30,6 +30,7 @@ from sqlalchemy.sql.selectable import CTE
 
 from finintel.db.models import (
     AgentRun,
+    AuditLog,
     Content,
     Document,
     DocumentVersion,
@@ -757,6 +758,25 @@ def _recovered_tasks(confirmed: CTE, scope: ColumnElement[bool]) -> CTE:
         prior["base"] == new["base"],
         func.jsonb_array_length(_safe_array(versions)) == 1,
     )
+    # 跨摘要的旧自动分页必须已经逐条核过原文锚点和原稿、校对版本。
+    # 回执仅定位候选，仍须重新核对费用、报告交付和当前版本。
+    receipt = (
+        select(AuditLog.id)
+        .join(Document, Document.current_version_id == _uuid(AuditLog.changes["version"].astext))
+        .where(
+            AuditLog.operation == "summary.verified_legacy_page",
+            AuditLog.actor == "operator",
+            AuditLog.object_id == task.id,
+            AuditLog.changes["revision"] == func.to_jsonb(task.revision),
+            AuditLog.changes["publisher"].astext == cast(later.id, Text),
+            AuditLog.changes["version"].astext == versions[0].astext,
+            Document.content_id == task.content_id,
+            Document.kind == "report",
+            Document.state == "active",
+        )
+        .correlate(task, later)
+        .exists()
+    )
     # 先按来源、范围与输入缩小到候选对，再核验少数缺显式来源的整场报告。
     # 避免列表、通知及统计对每条任务重复关联同场历史和冻结正文。
     matches = (
@@ -785,12 +805,29 @@ def _recovered_tasks(confirmed: CTE, scope: ColumnElement[bool]) -> CTE:
             _clear(later),
             or_(
                 and_(stage.not_in(("live.summary", "live.topics")), or_(same_scope, explicit)),
-                and_(stage == "live.topics", or_(same_window, expanded_window)),
+                and_(
+                    stage == "live.topics",
+                    prior["timeline_rebuild"].astext.is_not_distinct_from(
+                        new["timeline_rebuild"].astext
+                    ),
+                    or_(same_window, expanded_window),
+                ),
                 and_(
                     stage == "live.summary",
-                    prior["digest"].astext == new["digest"].astext,
                     prior["session_id"].astext == new["session_id"].astext,
-                    prior["base"].astext.is_not_distinct_from(new["base"].astext),
+                    or_(
+                        and_(
+                            prior["digest"].astext == new["digest"].astext,
+                            prior["base"].astext.is_not_distinct_from(new["base"].astext),
+                        ),
+                        and_(
+                            prior["summary_stage"].astext.is_(None),
+                            versions[0].astext.is_not(None),
+                            prior["code"].astext == "PT-010",
+                            receipt,
+                            ~func.coalesce(explicit, False),
+                        ),
+                    ),
                 ),
             ),
         )

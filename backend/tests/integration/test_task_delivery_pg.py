@@ -17,6 +17,7 @@ from sqlalchemy.orm import aliased
 from finintel.ai.models import ASRResponse
 from finintel.db.models import (
     AgentRun,
+    AuditLog,
     BudgetPeriod,
     Content,
     Creator,
@@ -373,6 +374,30 @@ async def _check(platform: str) -> None:
                 {only_cross.id, *(s.id for s in siblings)},
             )
 
+            prior_page = add({}, state="FAILED", digest="legacy-page", page=0)
+            prior_page.created_at = failed.created_at
+            await db.flush()
+            assert await read_delivery(db, [prior_page]) == (set(), set())
+            db.add(
+                AuditLog(
+                    actor="operator",
+                    operation="summary.verified_legacy_page",
+                    object_id=prior_page.id,
+                    changes={
+                        "revision": prior_page.revision,
+                        "publisher": str(publisher.id),
+                        "version": str(version_id),
+                    },
+                )
+            )
+            await db.flush()
+            assert await read_delivery(db, [prior_page]) == (set(), set())
+            doc.current_version_id = version_id
+            await db.flush()
+            assert await read_delivery(db, [prior_page]) == (set(), {prior_page.id})
+            doc.current_version_id = newer
+            await db.flush()
+            assert await read_delivery(db, [prior_page]) == (set(), set())
             # 已冻结版本不可更新。每项损坏都建一份独立历史版本，对照正式读取入口。
             legacy = {**coverage}
             legacy.pop("no_speech_ms")
@@ -717,6 +742,9 @@ async def _check_expanded_topics(
             "semantic_inputs": {**wrong.input_manifest["semantic_inputs"], field: str(uuid4())},
         }
         invalid.append(wrong)
+    replaced = topic("CANCELLED", "old-window")
+    replaced.control_reason = "input_superseded"
+    replaced.result_manifest = {"superseded": True}
     done, agent = await run("SUCCESS")
     checks = [valid, other_flow, *invalid]
     assert await read_delivery(db, checks) == (set(), set())
@@ -768,3 +796,67 @@ async def _check_expanded_topics(
     assert row.reconciling == 1
     assert valid.state == "FAILED"
     assert not db.dirty
+    from finintel.runtime.task_replacements import read_replacements
+
+    assert await read_replacements(db, [replaced]) == {replaced.id: done.id}
+    done.result_manifest = {**done.result_manifest, "manual_reconciliation_required": True}
+    await db.flush()
+    assert await read_replacements(db, [replaced]) == {}
+    done.result_manifest = {"result_version_ids": [str(version.id)]}
+    replaced.control_reason = "cancel_requested"
+    await db.flush()
+    assert await read_replacements(db, [replaced]) == {}
+
+
+def test_historical_run_receipt_pg() -> None:
+    asyncio.run(_historical_run_receipt())
+
+
+async def _historical_run_receipt() -> None:
+    from finintel.runtime.terminal_runs import close_runs
+
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    run_id = uuid4()
+    when = datetime.now(UTC) - timedelta(hours=1)
+    try:
+        async with database.session() as db, db.begin():
+            task = Task(
+                kind="runtime.fake",
+                state="FAILED",
+                control_reason="INVALID_ANALYSIS",
+                idempotency_key=str(uuid4()),
+                input_manifest={},
+                result_manifest={},
+            )
+            db.add(task)
+            await db.flush()
+            attempt = TaskAttempt(
+                task_id=task.id, attempt_no=1, fence=1, state="FAILED", ended_at=when
+            )
+            db.add(attempt)
+            await db.flush()
+            db.add(
+                AgentRun(
+                    id=run_id,
+                    task_attempt_id=attempt.id,
+                    agent_kind="PT-004",
+                    state="RUNNING",
+                    created_at=when - timedelta(seconds=2),
+                    input_manifest={},
+                    model_snapshot={},
+                )
+            )
+        async with database.session() as db:
+            plan = await close_runs(db)
+            assert plan["count"] == 1
+        async with database.session() as db:
+            with pytest.raises(ValueError, match="核验计划"):
+                await close_runs(db, "wrong")
+        async with database.session() as db, db.begin():
+            assert (await close_runs(db, plan["digest"]))["applied"]
+        async with database.session() as db:
+            assert (await close_runs(db))["count"] == 0
+            assert await db.scalar(select(AgentRun.state).where(AgentRun.id == run_id)) == "FAILED"
+            assert await db.scalar(select(AuditLog.id).where(AuditLog.object_id == run_id))
+    finally:
+        await database.dispose()

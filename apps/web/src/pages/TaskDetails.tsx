@@ -212,6 +212,15 @@ function TaskStatus({ task, latest }: ExecutionProps) {
           </span>
         )}
       </div>
+      {taskDisplayState(task, error) === "REPLACED" && task.context?.replacement_task_id && (
+        <Button asChild variant="secondary" size="compact">
+          <Link
+            to={`/tasks/${task.context.replacement_task_id}${visibleSession(task) ? `?from=live&live_session_id=${visibleSession(task)}` : ""}`}
+          >
+            查看后继任务 #{task.context.replacement_task_id.slice(0, 8)}
+          </Link>
+        </Button>
+      )}
       {showProgress && (
         <div
           role="progressbar"

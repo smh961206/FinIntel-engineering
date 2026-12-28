@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, case, func, or_, select, text
+from sqlalchemy import ColumnElement, and_, case, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,6 +46,7 @@ from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
 from finintel.history import task_delete_blocker, visible
+from finintel.live_health import reconciliation_clause
 from finintel.live_policy import LIVE_TASK_KINDS
 from finintel.recording.retirement import lock_processable_session
 from finintel.runtime.config import RuntimeConfig, RuntimeLimits
@@ -77,8 +78,14 @@ from finintel.runtime.states import (
 )
 from finintel.runtime.task_context import context_search, read_task_contexts, task_display_reason
 from finintel.runtime.task_delivery import center_state, read_delivery, recovered_failure_clause
-from finintel.runtime.task_filters import TaskFilters, live_metric_clause, scope_counts
+from finintel.runtime.task_filters import (
+    TaskFilters,
+    _unrecovered,
+    live_metric_clause,
+    scope_counts,
+)
 from finintel.runtime.task_paging import latest_attempt_times, task_page
+from finintel.runtime.task_replacements import replacements
 from finintel.search import contains, label_selected, search_terms
 from finintel.task_stages import (
     task_stage,
@@ -158,6 +165,7 @@ _DELIVERY_TERMS = {
     "SUCCESS": "SUCCESS",
 }
 
+_HISTORY_TERMS = ("已替代", "已取消", "待对账", "未恢复失败")
 _RECOVERED_TERMS = ("已恢复", "历史失败，已恢复", "历史失败已恢复")
 
 TASK_CONTROL_LABELS = {
@@ -185,11 +193,25 @@ def task_search_filter(
             term.startswith('"') and term.endswith('"')
         ):
             name = term[1:-1]
-            if name.upper() in _DELIVERY_TERMS or name in _RECOVERED_TERMS or name == "输入缺失":
+            if (
+                name.upper() in _DELIVERY_TERMS
+                or name in _HISTORY_TERMS
+                or name in _RECOVERED_TERMS
+                or name == "输入缺失"
+            ):
                 clauses.append(context_search(name))
                 continue
         if state_term := _DELIVERY_TERMS.get(term.upper()):
             clauses.append(center_state() == state_term)
+            continue
+        if term in ("已替代", "已取消"):
+            replaced = Task.id.in_(select(replacements().c.prior))
+            clauses.append(
+                and_(Task.state == "CANCELLED", replaced if term == "已替代" else ~replaced)
+            )
+            continue
+        if term in ("待对账", "未恢复失败"):
+            clauses.append(reconciliation_clause() if term == "待对账" else _unrecovered())
             continue
         if term in _RECOVERED_TERMS:
             clauses.append(recovered_failure_clause())
@@ -1274,6 +1296,21 @@ class TaskRuntime:
             assert attempt is not None
             attempt.state = AttemptState.FAILED.value
             attempt.ended_at = datetime.now(UTC)
+            # 异常逃逸时只收尾本次 fence 下尚未终止的运行。未知响应仍禁止重发。
+            await uow.session.execute(
+                update(AgentRun)
+                .where(
+                    AgentRun.task_attempt_id == attempt.id,
+                    AgentRun.state == "RUNNING",
+                    AgentRun.finished_at.is_(None),
+                )
+                .values(
+                    state="UNKNOWN_EXTERNAL"
+                    if side_effect_state in ("submitted", "unknown")
+                    else "FAILED",
+                    finished_at=attempt.ended_at,
+                )
+            )
             attempt.error = {
                 "code": code,
                 "reason": reason,
