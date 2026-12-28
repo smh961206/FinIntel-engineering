@@ -38,3 +38,11 @@ M1-02、M1-05、M1-09、M1-11，UI-042、D07-09、D07-15。关联 [ADR-300](../.
 - `bash scripts/test_m1_pipeline.sh --live-recovery` 全量首次退出 1，集成阶段 162 通过、5 失败。共享库其他直播导致空闲用例让行，已补忙闲分支并定向复测。其余 4 项在改动前 7444f105 同样失败，涉及 test_late_gap_hides_crossing_breaks_without_resending_published_window、test_analysis_pipeline、test_resume_truncated_summary 两个参数。未重跑完整套件，不标全绿。
 
 下一次自然实播复核新提醒与自动补偿，重点检查关场到首次可回放间隔、跨账号开播让行及不重复登记。移动真机、全部历史媒体可读性、双平台连续场次及真实副本回收仍待验。
+
+## 21:46 下播主状态与回放可用性复验
+
+M1-11，UI-042。上一版把封存恢复结果同时放在主状态和诊断明细中，导致正常下播后仍突出“录像已恢复”。1bbcf89b 调整 sessionPresentation.ts 和 recordingProcessData.ts，让列表、详情和搜索共用下播判断，诊断与复制文本按同场索引判断回放。没有更改录制、封存规则、通知或清理保护。详见[交互说明](../../design/ui-ux/monitoring.md)。
+
+- 在 apps/web 执行上节同一组单进程 Vitest，6 个文件 240 项通过。RecordingNotice.test.tsx 覆盖双平台、正常停录与恢复登记、网络中断、待核查和同场索引的空、过期、错场、部分不可用及读取失败。修正测试数据缺少的 segment_id 后，pnpm run build 与三个改动文件的 ESLint 通过，保留分块提示。隔离 Chrome 合成视频在 1440、390 像素下封存失败和登记后播放共 4 组通过。
+- 持锁按主线检查 Web，切换前后无受保护对象。仅 --no-deps 更新 Web，49 个静态文件 HTTP 校验通过。录制器 100dbca44c3a 及其他 7 个实例不变，健康正常。无迁移，回退仅需复核门禁及基线后恢复原 Web 绑定。
+- 21:46:32 保护复查清零后，独立 Chrome 本机登录打开同一真实场次。页头「已结束」，诊断「已下播 · 有回放」，已索引 76 段，恢复登记及 FlvContinuityError 明细保留。开头解码 1088 × 1920 视频和音频通过。属于历史场次复验，不能代替下一场自然下播验证。
