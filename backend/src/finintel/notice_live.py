@@ -11,6 +11,7 @@ from sqlalchemy import ColumnElement, and_, case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.live_poll import probe_started_after
+from finintel.collection.monitor_limits import cooldown_until
 from finintel.db.models import (
     Creator,
     LiveSession,
@@ -259,12 +260,7 @@ def monitor_signals(
         )
         # 与 LivePoll.tick 的平台级门禁保持一致。房间拒绝不随身份复核关闭。
         limited = [
-            w
-            for w in accounts
-            if w.info.get("reason") == "LIMITED"
-            and w.cursor
-            and w.cursor.next_poll_at
-            and w.cursor.next_poll_at > now
+            w for w in accounts if w.cursor and (until := cooldown_until(w.cursor)) and until > now
         ]
         paused = [
             w

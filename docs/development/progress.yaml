@@ -1169,7 +1169,7 @@ tasks:
     poll_history_20261228: 本机 e0a5a509 已部署。三账号更新后轮询成功，模拟双平台含最终关场，待真实新场次核对。见 docs/development/M1-05.md。
     status: in_progress
     history: docs/history/progress/M1-02.yaml
-    remaining: 已交六场基线，独立应录清单缺失，漏录率与真实开播延迟待验。12 月 27 日抖音 11:08 与 12 月 26 日 B 站 21:19 场的录制运行已全部退役，停止这两场的恢复补登、媒体核验与回放复验，保留历史证据。取得授权且录制保护通过后，优先复核 12 月 27 日抖音 10:54 与 12 月 26 日 B 站 18:58 场封存、双轨缺口和实际回放。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。扩展临时库并发、关场更正、候选部署与作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
+    remaining: 已交六场基线，独立应录清单缺失，漏录率与真实开播延迟待验。12 月 27 日抖音 11:08 与 12 月 26 日 B 站 21:19 场的录制运行已全部退役，停止这两场的恢复补登、媒体核验与回放复验，保留历史证据。取得授权且录制保护通过后，优先复核 12 月 27 日抖音 10:54 与 12 月 26 日 B 站 18:58 场封存、双轨缺口和实际回放。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。双平台临时库已验 UNKNOWN 重计与新进程冷却，限频和验证交错修复未部署。扩展临时库并发、关场更正、候选部署与作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
     requirement_documents:
       - docs/adr/ADR-057.md
       - docs/adr/ADR-016.md
@@ -1190,6 +1190,7 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
     douyin_monitor_acceptance: 2026-12-18 为未开播观测，后续实播见 M1-02/completion-audit.md 与 M1-live-audit-20261226.md。自然触发本人验证后的原任务恢复仍待 AT-018 验收。
     evidence:
+      - docs/development/M1-02/offline-monitor-20261228.md
       - docs/development/M1-02/session-baseline-20261228.md
       - scripts/test_live_samples.py
       - scripts/check_live_recovery.py

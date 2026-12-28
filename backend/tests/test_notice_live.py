@@ -185,6 +185,21 @@ def test_recording_retry_is_same_wait_and_only_fresh_matching_media_heals(platfo
     assert "missing_since" not in memory
 
 
+def test_cooldown_expires_without_clearing_verification() -> None:
+    room = watch(reason="VERIFY")
+    assert room.cursor
+    room.cursor.cursor_data["limited_until"] = (NOW + SECOND).isoformat()
+    assert sorted(
+        s.reason for s in monitor_signals([room], {"douyin": ("VALID", NOW)}, {}, NOW)
+    ) == [
+        "MONITOR_LIMITED",
+        "MONITOR_PAUSED",
+    ]
+    assert [
+        s.reason for s in monitor_signals([room], {"douyin": ("VALID", NOW)}, {}, NOW + SECOND)
+    ] == ["MONITOR_PAUSED"]
+
+
 def test_platform_pause_does_not_clear_unrelated_room_rejection() -> None:
     room = watch(reason="PAUSED")
     cooldown = watch(reason="LIMITED")
