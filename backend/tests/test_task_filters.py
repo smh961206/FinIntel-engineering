@@ -205,7 +205,7 @@ def test_task_list_aggregates_before_cursor_and_uses_one_read_only_snapshot(
         aggregate.mappings.return_value.one.return_value = {"total": 19, **SUMMARY.model_dump()}
         aggregate.scalar_one.return_value = 2
         result.scalars.return_value.all.return_value = []
-        uow.session.execute = AsyncMock(side_effect=[aggregate, result])
+        uow.session.execute = AsyncMock(side_effect=[None, result, aggregate])
         uow.commit = AsyncMock()
         rows, after, total, summary = asyncio.run(
             runtime.query_tasks(filters, limit=1, cursor=cursor)
@@ -218,7 +218,9 @@ def test_task_list_aggregates_before_cursor_and_uses_one_read_only_snapshot(
                 "postgresql_readonly": True,
             }
         )
-        count, page = (_sql(call.args[0]) for call in uow.session.execute.await_args_list)
+        local, page_call, count_call = uow.session.execute.await_args_list
+        assert str(local.args[0]) == "SET LOCAL jit = off"
+        count, page = _sql(count_call.args[0]), _sql(page_call.args[0])
         for sql in count, page:
             assert "history.deleted.task." in sql
             assert "finintel.tasks.state IN ('WAITING_AUTH')" in sql

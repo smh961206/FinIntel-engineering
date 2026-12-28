@@ -82,15 +82,14 @@ from finintel.runtime.states import (
 from finintel.runtime.task_context import context_search, read_task_contexts, task_display_reason
 from finintel.runtime.task_delivery import (
     center_state,
-    read_delivery,
     read_detail_delivery,
     recovered_failure_clause,
 )
 from finintel.runtime.task_filters import (
     TaskFilters,
+    TaskScope,
     _unrecovered,
     live_metric_clause,
-    scope_counts,
 )
 from finintel.runtime.task_paging import latest_attempt_times, task_page
 from finintel.runtime.task_reconciliation import TERMS, pending_kind
@@ -707,6 +706,8 @@ class TaskRuntime:
             raise ValueError("task limit must be between 1 and 100")
         async with UnitOfWork(self.database.session_factory) as uow:
             await page_snapshot(uow.session)
+            # 统计和历史交付包含多层子计划。仅本次只读事务避免编译，不改变连接池默认配置。
+            await uow.session.execute(text("SET LOCAL jit = off"))
             query = filters.query()
             if (
                 search := task_search_filter(
@@ -714,12 +715,12 @@ class TaskRuntime:
                 )
             ) is not None:
                 query = query.where(search)
-            query, total, summary = await scope_counts(uow.session, query, filters)
+            scope = TaskScope(query, filters)
             rows, next_cursor = await task_page(
-                uow.session, query, filters.sort or "created", cursor, limit
+                uow.session, scope.focused, filters.sort or "created", cursor, limit
             )
             attempts = await latest_attempt_times(uow.session, [row.id for row in rows])
-            delivered, recovered = await read_delivery(uow.session, rows)
+            total, summary, delivered, recovered = await scope.counts(uow.session, rows)
             contexts = await read_task_contexts(
                 uow.session,
                 rows,

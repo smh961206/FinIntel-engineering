@@ -175,6 +175,7 @@ function topicInvalidationKeys(event: DomainEvent): readonly Prefix[] {
 export class QueryEventBridge {
   readonly #queryClient: QueryClient;
   readonly #pending = new Map<string, Prefix>();
+  readonly #trailing = new Set<Query>();
   #deferred: WeakSet<Query> | null = null;
   #flushTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -255,8 +256,31 @@ export class QueryEventBridge {
       }
       return;
     }
-    // 前缀重叠（如同一批的博主与录制事件）也只重读一次。
-    void this.#queryClient.invalidateQueries({ predicate: matches });
+    // 列表可能要逐页重读。不能让连续事件不断取消在途请求，也不能漏掉快照后的变化。
+    for (const query of this.#queryClient.getQueryCache().findAll({
+      queryKey: [...queryKeys.tasks, "list"],
+      fetchStatus: "fetching",
+      predicate: matches,
+    })) {
+      if (!query.promise || this.#trailing.has(query)) continue;
+      this.#trailing.add(query);
+      const refresh = () => {
+        if (!this.#trailing.delete(query)) return;
+        if (document.visibilityState === "hidden") {
+          (this.#deferred ??= new WeakSet()).add(query);
+          query.invalidate();
+          return;
+        }
+        void this.#queryClient.invalidateQueries(
+          { predicate: (current) => current === query },
+          { cancelRefetch: false },
+        );
+      };
+      void query.promise.then(refresh, refresh);
+    }
+    void this.#queryClient.invalidateQueries({
+      predicate: (query) => !this.#trailing.has(query) && matches(query),
+    });
   }
 
   dispose(): void {
@@ -265,6 +289,7 @@ export class QueryEventBridge {
       this.#flushTimer = null;
     }
     this.#pending.clear();
+    this.#trailing.clear();
     this.#deferred = null;
   }
 

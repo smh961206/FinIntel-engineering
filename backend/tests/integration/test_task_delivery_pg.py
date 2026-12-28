@@ -46,7 +46,7 @@ from finintel.runtime.task_delivery import (
     read_detail_delivery,
     recovered_failure_clause,
 )
-from finintel.runtime.task_filters import TaskFilters, live_metric_clause, scope_counts
+from finintel.runtime.task_filters import TaskFilters, TaskScope, live_metric_clause, scope_counts
 from finintel.runtime.task_paging import task_page
 from finintel.timeline.coverage import Coverage, verified_empty_asr
 from finintel.timeline.summary_view import published_summary
@@ -328,6 +328,11 @@ async def _check(platform: str) -> None:
             assert total == len(tasks)
             assert counts is not None
             assert counts.partial == 7
+            # 统计复用同一批证据，不能因后继在别页而遗漏，也不能返回其他页的 ID。
+            for current in (tasks, tasks[::2], tasks[1::2], []):
+                size, summary, done, restored = await TaskScope(query, filters).counts(db, current)
+                assert (size, summary) == (total, counts)
+                assert (done, restored) == await read_delivery(db, current)
             from finintel.runtime.task_filters import focus_clauses
 
             assert counts.attention == 2
