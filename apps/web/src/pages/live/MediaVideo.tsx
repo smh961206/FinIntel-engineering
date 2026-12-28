@@ -50,6 +50,8 @@ export function MediaVideo({
       video.removeEventListener("resize", measure);
     };
   }, [active, onAspect]);
+  // 起播点只在创建播放源时读取。同源 seek 已直接设置 currentTime。
+  const initialPosition = useEffectEvent(() => startSeconds);
   const failRequest = useEffectEvent(onFailure);
   // HLS 明确拒绝或过期后，浏览器还可能上报同一次加载的原生 error。
   const terminal = useRef(false);
@@ -97,9 +99,9 @@ export function MediaVideo({
           }
           const engine = new Hls(
             archiveHls
-              ? { startPosition: startSeconds }
+              ? { startPosition: initialPosition() }
               : {
-                  startPosition: follow ? -1 : startSeconds,
+                  startPosition: follow ? -1 : initialPosition(),
                   liveSyncDuration: LIVE_SYNC_SECONDS,
                   backBufferLength: 30,
                   maxBufferLength: 36,
@@ -121,7 +123,7 @@ export function MediaVideo({
       disposed = true;
       detach();
     };
-  }, [url, stream, archiveHls, follow, startSeconds, report]);
+  }, [url, stream, archiveHls, follow, report]);
   // 预载片段升为当前片时，元数据可能早已就绪。
   const activate = useEffectEvent(prepare);
   useEffect(() => {

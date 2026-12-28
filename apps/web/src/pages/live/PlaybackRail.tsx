@@ -24,6 +24,7 @@ export function PlaybackRail({
   origin = 0,
   windowStart = origin,
   position,
+  stepPosition,
   live,
   seek,
   previewBase,
@@ -38,6 +39,7 @@ export function PlaybackRail({
   origin?: number;
   windowStart?: number;
   position: number;
+  stepPosition?: () => number;
   live: boolean;
   previewBase?: string | undefined;
   captionVisible?: boolean;
@@ -326,7 +328,12 @@ export function PlaybackRail({
             seek(e.key === "End" ? end : origin);
             return;
           }
-          const target = playbackArrowTarget(e.nativeEvent, value, origin, end);
+          const target = playbackArrowTarget(
+            e.nativeEvent,
+            drag ?? stepPosition?.() ?? value,
+            origin,
+            end,
+          );
           if (target === null) return;
           e.preventDefault();
           seek(target);

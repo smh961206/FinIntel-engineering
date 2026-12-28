@@ -424,3 +424,30 @@ it("归档清单临时失败仍可回退 MP4，旧 HLS 的权限错误不影响�
   act(() => fail?.("error", { fatal: true, response: { code: 403 } }));
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("连续 HLS 在已缓冲片间来回定位复用引擎，未缓冲位置仍按目标起播", async () => {
+  render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={playback} />);
+  await waitFor(() => expect(engines).toHaveLength(1));
+  const video = screen.getByLabelText<HTMLVideoElement>("录像播放器");
+  Object.defineProperties(video, {
+    readyState: { value: 4 },
+    duration: { value: 120 },
+    paused: { value: false },
+    buffered: {
+      value: { length: 2, start: (i: number) => (i ? 60 : 0), end: (i: number) => (i ? 66 : 12) },
+    },
+  });
+  fireEvent.playing(video);
+  const rail = screen.getByLabelText("会话回放位置");
+  for (const ms of [61375, 7200, 65000]) {
+    fireEvent.change(rail, { target: { value: String(ms) } });
+    expect(screen.getByLabelText("录像播放器")).toBe(video);
+    expect(video.currentTime).toBe(ms / 1000);
+    fireEvent.seeked(video);
+    expect(screen.getByRole("button", { name: "暂停" })).toBeVisible();
+  }
+  expect(engines).toHaveLength(1);
+  fireEvent.change(rail, { target: { value: "45000" } });
+  await waitFor(() => expect(engines[1]?.options).toEqual({ startPosition: 45 }));
+  expect(screen.getByLabelText("录像播放器")).not.toBe(video);
+});
