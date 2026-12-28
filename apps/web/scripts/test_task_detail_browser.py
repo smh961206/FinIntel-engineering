@@ -55,16 +55,26 @@ def verify(context, width, height, *, native_zoom=False):
         result_detail={
             "version_id": version,
             "text": text,
+            "correction_versions": {
+                "source_id": "6f88de2d-7870-4e02-8908-32a8aa306ea4",
+                "source_revision": 3,
+                "result_revision": 2,
+                "result_status": "human",
+            },
             "source_text": text.replace("上证指数", "上正指数").replace(
                 "成交量", "成交亮"
             ),
             "edits": [
                 {
+                    "start": text.index("上证指数"),
+                    "end": text.index("上证指数") + 4,
                     "original": "上正指数",
                     "replacement": "上证指数",
                     "reason": "指数名称校对",
                 },
                 {
+                    "start": text.index("成交量"),
+                    "end": text.index("成交量") + 3,
                     "original": "成交亮",
                     "replacement": "成交量",
                     "reason": "财经术语校对",
@@ -365,6 +375,20 @@ def verify(context, width, height, *, native_zoom=False):
     locate = panel.locator("header").get_by_role("link", name="定位分片")
     expect(locate).to_have_attribute("href", "/live/" + live)
     expect(panel.get_by_text("第 1 次尝试")).to_be_hidden()
+    focus = panel.get_by_role("region", name="当前修改")
+    expect(panel.get_by_text("输入原稿 V3")).to_be_visible()
+    expect(panel.get_by_text("本次校对 V2")).to_be_visible()
+    expect(panel.get_by_text("当前稿已由人工修改", exact=False)).to_be_visible()
+    expect(focus.locator("del")).to_have_text("上正指数")
+    expect(focus.locator("ins")).to_have_text("上证指数")
+    expect(focus).to_contain_text("指数名称校对")
+    assert focus.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"task-correction-{width}.png")
+    panel.get_by_role("button", name="下一处", exact=True).click()
+    expect(focus).to_contain_text("财经术语校对")
+    panel.get_by_role("button", name="上一处", exact=True).click()
+    panel.get_by_role("button", name="校对后", exact=True).click()
     expect(panel.locator('p[aria-label="校对后逐字稿"]')).to_be_visible()
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"task-default-{width}.png")
@@ -372,6 +396,7 @@ def verify(context, width, height, *, native_zoom=False):
         tab = panel.get_by_role("button", name=name, exact=True)
         expect(tab.locator('svg[aria-hidden="true"]')).to_be_visible()
     panel.get_by_role("button", name="差异对比").click()
+    panel.get_by_role("button", name="全文", exact=True).click()
     expect(panel.locator('p[aria-label="差异对比"] del')).to_have_count(2)
 
     expect(panel.get_by_text("差异 1 / 2")).to_be_visible()
@@ -395,6 +420,8 @@ def verify(context, width, height, *, native_zoom=False):
         split = page.get_by_role("separator", name="调整对照列宽")
         other = page.get_by_role("region", name="对照视图")
         expect(other.get_by_role("button", name="退出对照")).to_be_focused()
+        expect(other.get_by_role("region", name="当前修改")).to_be_visible()
+        other.get_by_role("button", name="校对后", exact=True).click()
         expect(other.locator('p[aria-label="校对后逐字稿"]')).to_be_visible()
         page.wait_for_function(
             """() => {

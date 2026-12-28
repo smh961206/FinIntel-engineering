@@ -194,12 +194,23 @@ class StreamResetPayload(BaseModel):
     snapshot_url: Literal["/api/v1/snapshot"] = "/api/v1/snapshot"
 
 
+class TaskCorrectionVersions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_id: uuid.UUID | None
+    source_revision: int | None = Field(ge=1)
+    result_revision: int = Field(ge=1)
+    result_status: Literal["current", "newer", "human", "unknown"]
+
+
 class TaskCorrectionEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     original: str
     replacement: str
     reason: str
+    start: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
+    end: int | None = Field(default=None, ge=1, exclude_if=lambda v: v is None)
 
 
 class TaskResultSection(BaseModel):
@@ -216,6 +227,9 @@ class TaskResultDetail(BaseModel):
     text: str
     source_text: str | None
     edits: list[TaskCorrectionEdit] | None
+    correction_versions: TaskCorrectionVersions | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     title: str | None = None
     brief: str | None = None
     sections: list[TaskResultSection] | None = None

@@ -698,7 +698,9 @@ function TaskOutputs({ task }: { task: Task }) {
             {result && !structured && (
               <div className="space-y-4">
                 <TaskResultText
-                  key={result.version_id}
+                  key={
+                    (result.version_id ?? "") + "/" + (result.correction_versions?.source_id ?? "")
+                  }
                   result={result}
                   label={
                     legacy
@@ -717,6 +719,11 @@ function TaskOutputs({ task }: { task: Task }) {
                     <PanelHeading as="h3" icon={FilePenLine} className="mb-2 text-sm">
                       修改明细
                     </PanelHeading>
+                    {edits.some((edit) => edit.start == null) && (
+                      <p className="mb-2 text-xs text-secondary">
+                        历史记录未核实修改位置，以下理由仅对应所列词对。
+                      </p>
+                    )}
                     {editPage.items.map((edit, index) => (
                       <div
                         key={`${editPage.controls.page}-${index}`}

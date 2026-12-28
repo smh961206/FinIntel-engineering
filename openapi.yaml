@@ -11523,6 +11523,20 @@ components:
           type: string
         text:
           type: string
+    TaskCorrectionVersions:
+      type: object
+      additionalProperties: false
+      required: [source_id, source_revision, result_revision, result_status]
+      properties:
+        source_id:
+          type: [string, 'null']
+          format: uuid
+          description: 本次结果唯一可核验的原始转写输入。不能从当前稿件补齐。
+        source_revision: {type: [integer, 'null'], minimum: 1}
+        result_revision: {type: integer, minimum: 1}
+        result_status:
+          enum: [current, newer, human, unknown]
+          description: 与本次结果同文档的当前版本。human 只在当前稿确为后续人工版本时返回。
     TaskResultDetail:
       type: object
       additionalProperties: false
@@ -11536,6 +11550,8 @@ components:
           type: string
         source_text:
           type: [string, 'null']
+        correction_versions:
+          $ref: '#/components/schemas/TaskCorrectionVersions'
         edits:
           type: [array, 'null']
           items:
@@ -11556,6 +11572,14 @@ components:
       additionalProperties: false
       required: [original, replacement, reason]
       properties:
+        start:
+          type: integer
+          minimum: 0
+          description: 仅完整重放通过的采纳记录返回原稿 Unicode 码点位置，从 0 开始。
+        end:
+          type: integer
+          minimum: 1
+          description: 原稿终点，不含该位置。
         original:
           type: string
         replacement:

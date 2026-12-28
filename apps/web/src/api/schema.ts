@@ -4256,6 +4256,20 @@ export interface components {
             heading: string;
             text: string;
         };
+        TaskCorrectionVersions: {
+            /**
+             * Format: uuid
+             * @description 本次结果唯一可核验的原始转写输入。不能从当前稿件补齐。
+             */
+            source_id: string | null;
+            source_revision: number | null;
+            result_revision: number;
+            /**
+             * @description 与本次结果同文档的当前版本。human 只在当前稿确为后续人工版本时返回。
+             * @enum {unknown}
+             */
+            result_status: "current" | "newer" | "human" | "unknown";
+        };
         TaskResultDetail: {
             /**
              * Format: uuid
@@ -4264,6 +4278,7 @@ export interface components {
             version_id: string | null;
             text: string;
             source_text: string | null;
+            correction_versions?: components["schemas"]["TaskCorrectionVersions"];
             edits: components["schemas"]["TaskCorrectionEdit"][] | null;
             /** @description 总结步骤或已发布整场总结的可展示标题。 */
             title?: string | null;
@@ -4273,6 +4288,10 @@ export interface components {
             sections?: components["schemas"]["TaskResultSection"][] | null;
         };
         TaskCorrectionEdit: {
+            /** @description 仅完整重放通过的采纳记录返回原稿 Unicode 码点位置，从 0 开始。 */
+            start?: number;
+            /** @description 原稿终点，不含该位置。 */
+            end?: number;
             original: string;
             replacement: string;
             reason: string;
