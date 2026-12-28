@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import os
 import tempfile
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from fractions import Fraction
 from pathlib import Path
@@ -11,6 +12,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import LiveSession, MediaArtifact, MediaBlob, MediaSegment
 from finintel.db.session import Database
@@ -51,6 +53,7 @@ async def seal_audio(
     packet_start: Fraction | None = None,
     packet_end: Fraction | None = None,
     speech_plan: dict[str, object] | None = None,
+    review_guard: Callable[[AsyncSession], Awaitable[None]] | None = None,
 ) -> UUID:
     info = ASRInput.from_wav(
         audio.wav,
@@ -69,6 +72,8 @@ async def seal_audio(
         run = await lock_retained_run(db, audio.run_id)
         if not run or run.state == "FAILED":
             raise ValueError("录制批次不存在或已失败、已列入删除计划")
+        if review_guard:
+            await review_guard(db)
         live = await db.get(LiveSession, run.session_id)
         if live is None:
             raise ValueError("缺少录制场次")

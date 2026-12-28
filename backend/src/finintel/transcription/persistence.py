@@ -1,5 +1,6 @@
 """封存音频的实时 ASR 任务及事务发布。"""
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
@@ -266,6 +267,7 @@ async def enqueue_asr(
     artifact_id: UUID,
     audio: AudioSegment,
     sequence_no: int,
+    review_guard: Callable[[AsyncSession], Awaitable[None]] | None = None,
 ) -> TaskView:
     _, signature, _ = _provider(providers)
     async with runtime.database.session() as db:
@@ -282,6 +284,8 @@ async def enqueue_asr(
         # 创建事务已锁住场次。接回后场次可用，旧录制仍可能已列入删除计划。
         if await recording_is_retired(db, audio.run_id):
             raise ValueError("录制已列入删除计划，停止投递音频")
+        if review_guard:
+            await review_guard(db)
 
     draft = TaskDraft(
         kind="live_segment.asr",

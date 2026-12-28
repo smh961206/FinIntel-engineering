@@ -11,7 +11,7 @@ case "${1:-}" in
   "") [[ $# == 0 ]] || invalid_pipeline_args ;;
   --offline-transcript) [[ $# == 2 || $# == 3 ]] || invalid_pipeline_args ;;
   --local-playback) [[ $# == 3 ]] || invalid_pipeline_args ;;
-  --worker-resume|--worker-stream|--correction-isolation|--monitor-check|--live-recovery|--business-notices|\
+  --worker-resume|--worker-stream|--archive-audio|--correction-isolation|--monitor-check|--live-recovery|--business-notices|\
   --idle-cost|--idle-history|--idle-runtime|--summary-requests|--glossary|\
   --prompt-workspace|--auxiliary-display|--system-budget|--next-live-text|\
   --container-restart|--auto-restart|--container-recreate|--capacity-check|\
@@ -29,7 +29,7 @@ if [[ "${1:-}" == --worker-stream ]]; then
   db_storage=(-v /var/lib/postgresql/data)
 fi
 if [[ "${1:-}" == --worker-resume || "${1:-}" == --worker-stream ||
-    "${1:-}" == --correction-isolation || "${1:-}" == --recording-reclaim || "${1:-}" == --ai-progress || "${1:-}" == --progress-perf ]]; then
+    "${1:-}" == --archive-audio || "${1:-}" == --correction-isolation || "${1:-}" == --recording-reclaim || "${1:-}" == --ai-progress || "${1:-}" == --progress-perf ]]; then
   # 本专项只用本机临时库。禁止继承真实服务、测试选择器、凭据文件或外部 PG 选项。
   unset "${!FININTEL_@}" "${!PG@}" "${!M004_@}" "${!PYTEST_@}" LOCAL_TRANSCRIPT_SAMPLE
   export PGPASSFILE=/dev/null PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
@@ -111,6 +111,13 @@ unset POSTGRES_PASSWORD FININTEL_MAINTENANCE_DSN
 export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/finintel"
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
+if [[ "${1:-}" == --archive-audio ]]; then
+  PYTHONPATH="$PWD/tests:$PYTHONPATH" python -m pytest -q --tb=short -m integration \
+    tests/integration/test_archive_audio_pg.py \
+    tests/integration/test_timeline.py::test_timeline_transaction_does_not_block_recording_heartbeat \
+    tests/integration/test_recording_reconcile.py
+  exit 0
+fi
 if [[ "${1:-}" == --progress-perf ]]; then
   M004_PROGRESS_PERF=1 python -m pytest -s -q --tb=short -m integration \
     tests/integration/test_progress_performance.py

@@ -33,6 +33,7 @@ from .audio import AudioSegment as DecodedAudio
 from .audio import decode_spools
 from .audio_boundary import AudioBoundary, measure_boundary, sealed_audio
 from .audio_status import audio_dispatch_confirmed as audio_dispatch_confirmed
+from .audio_status import spool_confirmed
 from .diagnostics import _folder
 from .retirement import dispatchable as dispatchable
 from .retirement import lock_retained_run, recording_files_retired
@@ -449,6 +450,59 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
     )
 
 
+def _verified_clock(parts: tuple[bytes, ...]) -> PacketClock:
+    """对首次解析异常的同一组已验摘要分片只复核一次，绝不放宽边界或重发 ASR。"""
+    try:
+        return _packet_clock(parts)
+    except (ValueError, subprocess.SubprocessError):
+        return _packet_clock(parts)
+
+
+def _isolated_spool(
+    folder: Path,
+    index: int,
+    batch: list[tuple[int, int, int, str]],
+    saved: dict[str, object] | None,
+) -> tuple[tuple[bytes, ...], PacketClock, int]:
+    """一次只隔离一片物理缺失或摘要不符的内部 TS。左右须由独立时钟证实。"""
+    left: list[bytes] = []
+    right: list[bytes] = []
+    frozen = saved.get("excluded_spool") if saved else None
+    hole = frozen if type(frozen) is int else None
+    if saved and (hole is None or not index < hole < index + len(batch) - 1):
+        raise ValueError("不能改变已派发批次的封存范围")
+    for i, record in enumerate(batch, index):
+        if i == hole:
+            continue
+        try:
+            (piece,) = _read(folder, i, [record])
+        except (FileNotFoundError, ValueError):
+            if hole is not None or not index < i < index + len(batch) - 1:
+                raise
+            hole = i
+            continue
+        (left if hole is None or i < hole else right).append(piece)
+    if type(hole) is not int or not left or not right:
+        raise ValueError("未定位唯一损坏片")
+    a, b = _packet_clock(tuple(left)), _packet_clock(tuple(right))
+    parts = tuple(left + right)
+    clock = _packet_clock(parts)
+    if (
+        a.jumps
+        or b.jumps
+        or len(clock.jumps) != 1
+        or clock.jumps[0].repeated
+        or b.first <= a.end
+        or clock.jumps[0].delta != b.first - a.end
+        or clock.first != a.first
+        or clock.end != b.end
+        or abs(clock.jumps[0].cut_ms - a.pcm_span * 1000) > 1
+        or (a.codec_name, a.sample_rate, a.time_base) != (b.codec_name, b.sample_rate, b.time_base)
+    ):
+        raise ValueError("无法证明损坏片两侧的采样边界")
+    return parts, clock, hole
+
+
 def verified_frame_overlap(previous: PacketClock, current: PacketClock, gap: Fraction) -> bool:
     """跨批次仅接受单帧、摘要不同的 AAC 重叠，保留两侧原声并从前段终点接续。"""
     tolerance = Fraction(5, 1000)
@@ -509,6 +563,19 @@ async def dispatch_audio(
         )
         if not run:
             raise ValueError("录制批次不在已授权的封存范围内")
+    # 已核过的 TS 无需重新拆批。独立录像可以在同一 TS 摘要下迟到。
+    if (
+        real
+        and missing_only
+        and spool_confirmed(run.process_info)
+        and "audio_review_v1" in run.process_info
+    ):
+        from .audio_review import review_audio
+
+        if not audio_dispatch_confirmed(run.process_info):
+            return await review_audio(runtime, providers, root, run)
+        return []
+    async with runtime.database.session() as db:
         previous_query = select(RecordingRun, recording_files_retired()).where(
             RecordingRun.session_id == run.session_id,
             RecordingRun.run_no < run.run_no,
@@ -525,7 +592,7 @@ async def dispatch_audio(
         if real:
             for prior, retired in previous:
                 batches = prior.process_info.get("audio_batches") or 0
-                if not retired and batches and not audio_dispatch_confirmed(prior.process_info):
+                if not retired and batches and not spool_confirmed(prior.process_info):
                     raise ValueError("前序录制音频尚未完成登记")
         first = sum(p.process_info.get("audio_batches", 0) for p, _ in previous) if not real else 0
         # 真实录音的新批次按停顿切分。已有批次沿用原计划，不能按新阈值重切。
@@ -644,15 +711,35 @@ async def dispatch_audio(
             previous_clock = None
             previous_span = None
             continue
-        with observe_audio_read(run):
-            parts = await asyncio.to_thread(_read, folder, index, batch)
         clock = None
+        excluded = None
+        with observe_audio_read(run):
+            try:
+                if saved and "excluded_spool" in saved:
+                    parts, clock, excluded = await asyncio.to_thread(
+                        _isolated_spool, folder, index, batch, saved
+                    )
+                else:
+                    parts = await asyncio.to_thread(_read, folder, index, batch)
+            except (FileNotFoundError, ValueError):
+                if (
+                    not real
+                    or saved
+                    or not run.process_info.get("auto_identity")
+                    or len(batch) < 3
+                    or sum(item[2] for item in batch) > 128 * 1024**2
+                ):
+                    raise
+                parts, clock, excluded = await asyncio.to_thread(
+                    _isolated_spool, folder, index, batch, None
+                )
         span = None
         next_packet_end = None
         gap = None
         if real:
             try:
-                clock = await asyncio.to_thread(_packet_clock, parts)
+                if clock is None:
+                    clock = await asyncio.to_thread(_verified_clock, parts)
             except ValueError:
                 if saved:
                     raise  # 已封存部分切点，不能把未完成的后半批静默跳过。
@@ -751,6 +838,7 @@ async def dispatch_audio(
                     "version": VERSION,
                     "points": cuts,
                     **(clock.evidence() if clock else {}),
+                    **({"excluded_spool": excluded} if excluded is not None else {}),
                     "index": pos,
                     "batch": batch_id,
                     "onsets": await asyncio.to_thread(speech_edges, chunk.wav[44:]),
@@ -824,6 +912,31 @@ async def dispatch_audio(
                         **current.process_info,
                         "audio_boundary_v1": proof.model_dump(),
                     }
+                # 只为自动录制的新清单启用。历史已确认清单不因 Worker 升级而产生新任务。
+                if (
+                    real
+                    and missing_only
+                    and current.process_info.get("auto_identity")
+                    and not spool_confirmed(current.process_info)
+                    and not current.process_info.get("manual_stop")
+                ):
+                    extent = current.process_info.get(
+                        "recovered_video_end_ms", current.process_info.get("last_end_ms")
+                    )
+                    if type(extent) is int and extent > 0:
+                        pending = current.state == "INTERRUPTED" or (
+                            extent > previous_end and not proof
+                        )
+                        current.process_info = {
+                            **current.process_info,
+                            "audio_review_v1": {
+                                "manifest": dispatched_digest,
+                                "state": "PENDING" if pending else "CHECKED",
+                                "end_ms": extent,
+                                "skipped": sorted(skipped),
+                                "audio_end_ms": previous_end,
+                            },
+                        }
                 current.process_info = {
                     **current.process_info,
                     "audio_dispatch_complete": True,

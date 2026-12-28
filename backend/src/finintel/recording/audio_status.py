@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-from sqlalchemy import ColumnElement, and_, func
+from sqlalchemy import ColumnElement, and_, func, or_
 
 from finintel.db.models import RecordingRun
 
@@ -11,6 +11,7 @@ def confirmed_audio_clause() -> ColumnElement[bool]:
     """与 Python 检查使用相同的 JSON 类型，避免 PG 强制转换字符串布尔值。"""
     info = RecordingRun.process_info
     digest = info["manifest_sha256"]
+    review = info["audio_review_v1"]
     return func.coalesce(
         and_(
             func.jsonb_typeof(info["audio_dispatch_complete"]) == "boolean",
@@ -18,12 +19,44 @@ def confirmed_audio_clause() -> ColumnElement[bool]:
             func.jsonb_typeof(digest) == "string",
             digest.astext != "",
             info["audio_dispatch_sha256"] == digest,
+            or_(
+                review.is_(None),
+                and_(
+                    review["state"].astext.in_(FINAL_STATES),
+                    review["manifest"] == digest,
+                    func.jsonb_typeof(review["end_ms"]) == "number",
+                    review["end_ms"].astext.regexp_match("^[0-9]+$"),
+                    review["end_ms"]
+                    == func.coalesce(info["recovered_video_end_ms"], info["last_end_ms"]),
+                ),
+            ),
         ),
         False,
     )
 
 
+FINAL_STATES = ("CHECKED", "APPENDED", "UNVERIFIED", "FROZEN", "SUPERSEDED")
+
+
 def audio_dispatch_confirmed(process_info: Mapping[str, object]) -> bool:
+    if not spool_confirmed(process_info):
+        return False
+    if "audio_review_v1" not in process_info:
+        return True
+    review = process_info["audio_review_v1"]
+    return bool(
+        isinstance(review, dict)
+        and review.get("state") in FINAL_STATES
+        and review.get("manifest") == process_info["manifest_sha256"]
+        and type(review.get("end_ms")) is int
+        and review["end_ms"] >= 0
+        and type(process_info.get("recovered_video_end_ms", process_info.get("last_end_ms"))) is int
+        and review["end_ms"]
+        == process_info.get("recovered_video_end_ms", process_info.get("last_end_ms"))
+    )
+
+
+def spool_confirmed(process_info: Mapping[str, object]) -> bool:
     """完成标记必须对应仍在使用的清单；旧布尔值不能证明尾片已登记。"""
     digest = process_info.get("manifest_sha256")
     return (

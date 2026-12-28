@@ -32,7 +32,7 @@ from finintel.db.session import Database
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
-from .audio_status import audio_dispatch_confirmed
+from .audio_status import spool_confirmed
 from .input_journal import InputEvidence, materialize_checkpoint
 from .input_recovery import recover_input
 from .lease import LeaseConflict, Ticket, Video, _register_video, register_capture
@@ -370,12 +370,29 @@ def _same_recovery_evidence(snapshot: RecordingRun, current: RecordingRun) -> bo
         or snapshot.ended_at is None
         or "audio_dispatch_complete" in before
         or "audio_dispatch_sha256" in before
-        or not audio_dispatch_confirmed(after)
+        or not spool_confirmed(after)
     ):
         return False
     # 发布时从锁内最新值合并，不能抹掉 Worker 刚写入的完成标记。
+    expected = dict(before)
+    if "audio_review_v1" in after and "audio_review_v1" not in before:
+        review = after["audio_review_v1"]
+        if (
+            not isinstance(review, dict)
+            or type(review.get("audio_end_ms")) is not int
+            or review
+            != {
+                "state": "PENDING",
+                "end_ms": before.get("recovered_video_end_ms", before.get("last_end_ms")),
+                "manifest": before.get("manifest_sha256"),
+                "audio_end_ms": review["audio_end_ms"],
+                "skipped": before.get("audio_unverified_batches", []),
+            }
+        ):
+            return False
+        expected["audio_review_v1"] = review
     return after == {
-        **before,
+        **expected,
         "audio_dispatch_complete": True,
         "audio_dispatch_sha256": before.get("manifest_sha256"),
     }

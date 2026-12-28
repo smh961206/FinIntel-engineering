@@ -67,12 +67,12 @@ def test_recording_update_rolls_back_under_real_statement_timeout() -> None:
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("confirm_during_check", [False, True])
-def test_real_interrupted_prefix(tmp_path: Path, confirm_during_check: bool) -> None:
+@pytest.mark.parametrize("confirm_during_check", [False, True, "review"])
+def test_real_interrupted_prefix(tmp_path: Path, confirm_during_check: bool | str) -> None:
     asyncio.run(_real_interrupted_prefix(tmp_path, confirm_during_check))
 
 
-async def _real_interrupted_prefix(root: Path, confirm_during_check: bool) -> None:
+async def _real_interrupted_prefix(root: Path, confirm_during_check: bool | str) -> None:
     database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
     try:
         creator, _, session = await create_live(database)
@@ -122,6 +122,18 @@ async def _real_interrupted_prefix(root: Path, confirm_during_check: bool) -> No
                     "audio_dispatch_sha256": current.process_info["manifest_sha256"],
                 }
 
+                if confirm_during_check == "review":
+                    current.process_info = {
+                        **current.process_info,
+                        "audio_review_v1": {
+                            "manifest": current.process_info["manifest_sha256"],
+                            "state": "PENDING",
+                            "skipped": [],
+                            "audio_end_ms": 1000,
+                            "end_ms": current.process_info["last_end_ms"],
+                        },
+                    }
+
         def check(folder: Path, snapshot: RecordingRun) -> str:
             state = verify_prefix(folder, snapshot)
             if confirm_during_check:
@@ -137,6 +149,8 @@ async def _real_interrupted_prefix(root: Path, confirm_during_check: bool) -> No
                 assert run
                 assert run.process_info["audio_dispatch_complete"] is True
                 assert run.process_info["audio_dispatch_sha256"] == prefix["manifest_sha256"]
+                if confirm_during_check == "review":
+                    assert run.process_info["audio_review_v1"]["state"] == "PENDING"
             tracks = list(
                 await db.scalars(
                     select(MediaSegment)

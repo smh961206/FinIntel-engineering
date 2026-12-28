@@ -74,6 +74,12 @@ async def decode_spools(
             await process.communicate()
     if process.returncode != 0 or not pcm or len(pcm) % 2 or len(pcm) > 2 * _MAX_SAMPLES:
         raise ValueError("音频解码失败或时长超限")
+    return pcm_segment(run_id, seq, start_ms, pcm)
+
+
+def pcm_segment(run_id: UUID, seq: int, start_ms: int, pcm: bytes) -> AudioSegment:
+    if not pcm or len(pcm) % 2 or len(pcm) > 2 * _MAX_SAMPLES or seq < 0 or start_ms < 0:
+        raise ValueError("音频样本或坐标无效")
     stream = io.BytesIO()
     with wave.open(stream, "wb") as writer:
         writer.setparams((1, 2, _RATE, 0, "NONE", "not compressed"))
