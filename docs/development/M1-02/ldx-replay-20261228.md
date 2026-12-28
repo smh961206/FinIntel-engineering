@@ -46,3 +46,13 @@ M1-11，UI-042。上一版把封存恢复结果同时放在主状态和诊断明
 - 在 apps/web 执行上节同一组单进程 Vitest，6 个文件 240 项通过。RecordingNotice.test.tsx 覆盖双平台、正常停录与恢复登记、网络中断、待核查和同场索引的空、过期、错场、部分不可用及读取失败。修正测试数据缺少的 segment_id 后，pnpm run build 与三个改动文件的 ESLint 通过，保留分块提示。隔离 Chrome 合成视频在 1440、390 像素下封存失败和登记后播放共 4 组通过。
 - 持锁按主线检查 Web，切换前后无受保护对象。仅 --no-deps 更新 Web，49 个静态文件 HTTP 校验通过。录制器 100dbca44c3a 及其他 7 个实例不变，健康正常。无迁移，回退仅需复核门禁及基线后恢复原 Web 绑定。
 - 21:46:32 保护复查清零后，独立 Chrome 本机登录打开同一真实场次。页头「已结束」，诊断「已下播 · 有回放」，已索引 76 段，恢复登记及 FlvContinuityError 明细保留。开头解码 1088 × 1920 视频和音频通过。属于历史场次复验，不能代替下一场自然下播验证。
+
+## UI-042 关场后录制诊断按钮持续转圈
+
+复查 43c0548f。详情返回 CLOSED、RECOVERED、PARTIAL，回放索引有 76 段 VIDEO，media_gap_pending 为真。该字段也包含临时分片仅部分核验和延期归档，不能判断是否有任务在运行。原入口把任意待核验当作进行中，查看异常后红点消失仍一直转圈。
+
+3689ec34 修改 RecordingDiagnostics.tsx、RecordingNotice.test.tsx 与[页头规范](../../design/ui-ux/monitoring.md)。只根据启动、录制、等待重连、等待重试和封存中的运行状态显示进度。诊断详情、复制文本、异常红点、回放缺口判断及清理保护继续保留。同步核对 LivePage 的索引传递、Playback 与 confirmedGap 的保护条件，未更改服务端核验语义。
+
+在 apps/web 下，新增双平台和恢复场景断言在旧代码复现 3 项失败。修复前后的样本均包含待复核证据。合入 72a63dae 等并行变更后在 09f3f500 执行 `pnpm exec vitest run --maxWorkers=1 src/pages/live/RecordingNotice.test.tsx src/pages/LivePage.test.tsx src/test/webCurrent.test.ts src/test/experience.test.ts`，188 项通过。改动文件 ESLint 和 `pnpm run build` 通过。保留 jsdom 媒体 load 未实现和构建分块提示。隔离 Chrome 使用合成 MP4，1440、390 像素均复测封存失败与恢复登记、无常驻转圈、弹窗关闭后焦点返回，恢复场景解码通过。没有使用用户浏览器会话。
+
+等待并行发布释放锁后重新核对 Web 及录制器。22:02:58 仅用 --no-deps 切换 Web。切换前后主线 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service web` 均无受保护对象。49 个静态资源 HTTP 校验通过，健康正常，录制器 4765fc221792 和其余 7 个实例保持不变。无迁移。回退仅需持锁、复核基线及门禁后恢复原 Web 绑定。该轮真实场次核对限只读数据，未重新登录用户页面，下一场自然实播待验。
