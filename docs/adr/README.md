@@ -321,5 +321,6 @@
 | [ADR-317](ADR-317.md) | 直播详情只读短总结和校对稿，时间轴独立回放 | accepted_scope_only |
 | [ADR-318](ADR-318.md) | 封存音频在连续静音跳变两侧独立切分 | accepted_scope_only |
 | [ADR-319](ADR-319.md) | 回放字幕一键开关与倍速精简 | accepted_scope_only |
+| [ADR-320](ADR-320.md) | 单场 AI 处理进度与异常定位 | accepted_scope_only |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。
