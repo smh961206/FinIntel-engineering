@@ -1,11 +1,13 @@
+import { useTabState } from "../../stores/tabState";
+import { ProgressPanel, type ProgressView, type Inspection } from "./ProgressPanel";
 import { summaryBadge, summaryBusy, summaryTiming } from "./summaryState";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CircleAlert, CircleCheck, ListChecks, RotateCw } from "lucide-react";
+import { Clock3, CircleAlert, CircleCheck, ListChecks, RotateCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
 import {
   reprocessBusy,
-  sessionTasksActive,
+  sessionTasksRunning,
   failedGroups,
   stageFailed,
   stageName,
@@ -204,7 +206,9 @@ function StageCard({
           </div>
           {!summary && (
             <p role="status" className="mt-1 flex items-center gap-1.5 text-xs text-secondary">
-              {status.tone === "accent" && <Spinner className="size-3 shrink-0 text-accent" />}
+              {row.running > 0 && status.tone === "accent" && (
+                <Spinner className="size-3 shrink-0 text-accent" />
+              )}
               <span>{status.text}</span>
             </p>
           )}
@@ -349,7 +353,8 @@ function ProcessingOverview({
       )}
     >
       <span className={cn("grid size-8 shrink-0 place-items-center rounded-full", stepTones[tone])}>
-        {tone === "accent" ? (
+        {tone === "accent" &&
+        (rows.some((row) => row.running > 0) || progress?.summary_state === "PROCESSING") ? (
           <Spinner className="size-4 text-accent" />
         ) : tone === "success" ? (
           <CircleCheck aria-hidden className="size-4" />
@@ -373,9 +378,13 @@ export function LiveProcessing({
   defaultOpen = false,
   reportIssue,
   allowReprocess = false,
+  inspection,
+  onInspect,
 }: {
   session: ApiSchemas["LiveSession"];
   allowReprocess?: boolean;
+  inspection?: Inspection;
+  onInspect?: (open: boolean) => void;
   defaultOpen?: boolean;
   reportIssue?: string | undefined;
 }) {
@@ -387,12 +396,20 @@ export function LiveProcessing({
   const errorKey = processingErrorKey(session);
   const error = !!errorKey;
   const delay = liveDelay(session);
-  const active = sessionTasksActive(session);
+  const active = sessionTasksRunning(session);
+  const waiting = rows.some((r) => r.pending > 0) || progress?.summary_state === "WAITING";
+  const [saved, setSaved] = useTabState<ProgressView | null>("live.progress.return", null);
+  const [view, setView] = useState<ProgressView>(() =>
+    saved?.session === session.id && saved.returning
+      ? saved
+      : { session: session.id, expanded: {} },
+  );
+  const [restored, setRestored] = useState(false);
   const [seenError, setSeenError] = useState(() => seenProcessingError(session.id, errorKey));
   useEffect(() => {
     setSeenError(seenProcessingError(session.id, errorKey));
   }, [session.id, errorKey]);
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(defaultOpen || !!view.returning);
   const [editing, setEditing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [draft, setDraft] = useState<ReprocessDraft>();
@@ -400,6 +417,32 @@ export function LiveProcessing({
   const trigger = useRef<HTMLButtonElement>(null);
   const scrollTop = useRef(0);
   const busy = reprocessBusy(session);
+  const detailed = session.processing && rows.every((row) => row.counts);
+  useEffect(() => {
+    onInspect?.(open);
+  }, [open, onInspect]);
+  useLayoutEffect(() => {
+    if (!open || !view.returning || !detailed || restored) return;
+    const handle = requestAnimationFrame(() => {
+      const dialog = content.current;
+      const body = dialog?.querySelector('[data-dialog-section="body"]');
+      if (!dialog || !body) return;
+      body.scrollTop = view.scroll ?? 0;
+      const target = Array.from(dialog.querySelectorAll<HTMLElement>("[data-id]")).find(
+        (el) => el.dataset.id === view.focus && !el.closest("[hidden]"),
+      );
+      (target ?? dialog).focus({ preventScroll: true });
+      setRestored(true);
+      setSaved(null);
+    });
+    return () => cancelAnimationFrame(handle);
+  }, [open, view, detailed, restored, setSaved]);
+  function leave() {
+    setSaved(null);
+    setRestored(false);
+    setOpen(false);
+    setView({ session: session.id, expanded: {} });
+  }
 
   useLayoutEffect(() => {
     const dialog = content.current;
@@ -424,8 +467,11 @@ export function LiveProcessing({
       open={open}
       onOpenChange={(next) => {
         if (submitting) return;
-        setOpen(next);
-        if (!next) return;
+        if (!next) {
+          leave();
+          return;
+        }
+        setOpen(true);
         setEditing(false);
         setDraft(undefined);
         if (error) {
@@ -447,6 +493,8 @@ export function LiveProcessing({
                 <Spinner className="text-accent" />
               </span>
             </>
+          ) : waiting ? (
+            <Clock3 aria-hidden className="text-warning" />
           ) : (
             <ListChecks aria-hidden />
           )}
@@ -462,6 +510,19 @@ export function LiveProcessing({
       </DialogTrigger>
       <DialogContent
         ref={content}
+        onClickCapture={(e) => {
+          const a = e.target instanceof Element ? e.target.closest("a") : null;
+          if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !detailed) return;
+          setSaved({
+            ...view,
+            session: session.id,
+            returning: true,
+            scroll: e.currentTarget.querySelector('[data-dialog-section="body"]')?.scrollTop ?? 0,
+            focus: a.dataset.id ?? "",
+            previousCount: a.textContent,
+          });
+        }}
+
         variant="large"
         className={editing ? "h-[min(680px,var(--cap))]" : undefined}
       >
@@ -481,56 +542,91 @@ export function LiveProcessing({
             <DialogHeader>
               <DialogTitle icon={ListChecks}>AI 处理进度</DialogTitle>
               <DialogDescription>
-                按业务阶段查看本场 AI 处理状态、错误统计和已登记覆盖率。
+                {session.creator_name ?? session.platform_nickname ?? "本场直播"} ·{" "}
+                {session.platform === "douyin" ? "抖音" : "B站"} ·{" "}
+                {formatBeijingTime(session.started_at ?? session.detected_at)}
+                {inspection?.synced
+                  ? " · 最近同步 " + formatBeijingTime(new Date(inspection.synced).toISOString())
+                  : ""}
               </DialogDescription>
             </DialogHeader>
             <DialogBody className="space-y-4">
-              <ProcessingOverview rows={rows} progress={progress} />
-              {delay && (
-                <p
-                  role="status"
-                  className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-xs text-warning"
-                >
-                  本场 {delay}
+              {inspection?.failed && (
+                <p role="alert" className="flex items-center gap-2 text-sm text-warning">
+                  同步失败，显示上次结果，待更新。
+                  <Button size="compact" onClick={inspection.retry}>
+                    重试
+                  </Button>
                 </p>
               )}
-              {progress && <MediaCoverage progress={progress} />}
-              {rows.length || progress ? (
-                <section className="space-y-2">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h3 className="text-sm font-semibold">处理阶段与分支</h3>
-                    <span className="text-xs text-muted">点击次数或项数查看对应任务</span>
-                  </div>
-                  <ul aria-label="本场任务状态" className="space-y-2">
-                    {rows.map((row) => (
-                      <StageCard
-                        key={row.kind}
-                        sessionId={session.id}
-                        row={row}
-                        summary={row.kind === "live.summary" ? progress : undefined}
-                      />
-                    ))}
-                    {progress && !hasSummaryRow && (
-                      <SummaryOnlyCard progress={progress} sessionId={session.id} />
-                    )}
-                  </ul>
-                  <p className="text-[11px] leading-5 text-muted">
-                    已恢复表示后续任务已补齐原失败内容。待处理只统计尚未恢复的失败。待对账表示外部调用结果尚未确认，系统不会自动重发。重试只统计同一任务追加的执行次数。
-                  </p>
-                </section>
+              {restored && view.previousCount && (
+                <p className="text-xs text-secondary">
+                  上次查看「{view.previousCount}」，任务状态变化后以最新统计为准。
+                </p>
+              )}
+              {detailed && session.processing ? (
+                <ProgressPanel
+                  session={session}
+                  data={session.processing}
+                  inspection={inspection}
+                  reportIssue={reportIssue}
+                  view={view}
+                  update={setView}
+                  seek={(ms) => {
+                    if (!inspection?.seek.current) return;
+                    inspection.seek.current(ms);
+                    leave();
+                  }}
+                />
               ) : (
-                <p className="text-sm text-secondary">本场暂无处理任务。</p>
+                <>
+                  <ProcessingOverview rows={rows} progress={progress} />
+                  {delay && (
+                    <p
+                      role="status"
+                      className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-xs text-warning"
+                    >
+                      本场 {delay}
+                    </p>
+                  )}
+                  {progress && <MediaCoverage progress={progress} />}
+                  {rows.length || progress ? (
+                    <section className="space-y-2">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h3 className="text-sm font-semibold">处理阶段与分支</h3>
+                        <span className="text-xs text-muted">点击次数或项数查看对应任务</span>
+                      </div>
+                      <ul aria-label="本场任务状态" className="space-y-2">
+                        {rows.map((row) => (
+                          <StageCard
+                            key={row.kind}
+                            sessionId={session.id}
+                            row={row}
+                            summary={row.kind === "live.summary" ? progress : undefined}
+                          />
+                        ))}
+                        {progress && !hasSummaryRow && (
+                          <SummaryOnlyCard progress={progress} sessionId={session.id} />
+                        )}
+                      </ul>
+                      <p className="text-[11px] leading-5 text-muted">
+                        已恢复表示后续任务已补齐原失败内容。待处理只统计尚未恢复的失败。待对账表示外部调用结果尚未确认，系统不会自动重发。重试只统计同一任务追加的执行次数。
+                      </p>
+                    </section>
+                  ) : (
+                    <p className="text-sm text-secondary">本场暂无处理任务。</p>
+                  )}
+                </>
               )}
             </DialogBody>
             <DialogFooter className="justify-between">
-              <DialogClose asChild>
-                <Link
-                  className="inline-flex items-center rounded-md px-2 py-1.5 text-xs font-medium text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                  to={sessionTasksHref(session.id)}
-                >
-                  查看本场全部任务
-                </Link>
-              </DialogClose>
+              <Link
+                data-id="all-tasks"
+                className="inline-flex items-center rounded-md px-2 py-1.5 text-xs font-medium text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                to={sessionTasksHref(session.id)}
+              >
+                查看本场全部任务
+              </Link>
               <div className="flex flex-wrap gap-2">
                 {allowReprocess && !busy && (
                   <Button

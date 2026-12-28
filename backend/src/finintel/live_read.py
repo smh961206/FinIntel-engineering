@@ -52,6 +52,7 @@ from finintel.live_health import (
     live_task_state,
     stage_overview,
 )
+from finintel.processing_results import ProcessingSnapshot
 from finintel.recording.live_hls import published_tail
 from finintel.recording.quality import (
     RecordingQuality,
@@ -293,6 +294,8 @@ class LiveTaskGroup(BaseModel):
 
 
 class SessionDetail(SessionView):
+    processing: ProcessingSnapshot | None = None
+    processing_media: LiveAnalysisProgress | None = None
     stage_health: list[StageHealth] = Field(default_factory=list)
     task_groups: list[LiveTaskGroup] = Field(default_factory=list)
     analysis_progress: LiveAnalysisProgress | None = None
@@ -1125,7 +1128,7 @@ def build_live_router(
         )
 
     @router.get("/live-sessions/{session_id}", operation_id="getLive")
-    async def get_live(session_id: UUID) -> SessionDetail:
+    async def get_live(session_id: UUID, include_processing: bool = False) -> SessionDetail:
         async with database.session() as db:
             await page_snapshot(db)
             transaction = db.get_transaction()
@@ -1160,19 +1163,34 @@ def build_live_router(
             )
             states: dict[UUID, tuple[int, str]] = {}
             health, tasks = await stage_overview(
-                db, view.content_id, summary_states=states if needs_progress else None
+                db,
+                view.content_id,
+                summary_states=states if needs_progress else None,
+                detailed=include_processing,
             )
-            progress = None
-            if needs_progress:
+            progress = media = None
+            processing = ProcessingSnapshot() if include_processing else None
+            if needs_progress or processing is not None:
                 snapshot = (
                     SummarySnapshot(session_id, view.content_id, transaction, states)
                     if transaction is not None
                     else None
                 )
-                progress = await read_progress(db, session_id, view.content_id, snapshot=snapshot)
+                media = await read_progress(
+                    db,
+                    session_id,
+                    view.content_id,
+                    snapshot=snapshot,
+                    processing=processing,
+                    media_only=not needs_progress,
+                )
+                if needs_progress:
+                    progress = media
             view.ai_state = document_state([state for _, state, _ in tasks])
             return SessionDetail(
                 **view.model_dump(),
+                processing=processing,
+                processing_media=media if not needs_progress else None,
                 stage_health=health,
                 task_groups=_task_groups(tasks),
                 delete_blocker=blocker,

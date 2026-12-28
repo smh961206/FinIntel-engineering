@@ -80,6 +80,7 @@ interface Props {
   session: ApiSchemas["LiveSession"];
   segments: readonly Segment[];
   timeline: ApiSchemas["Timeline"] | null | undefined;
+  progressSeek?: React.Ref<(ms: number) => void> | undefined;
   taskStart?: number | null;
   taskSequence?: number | null;
   openPanel?: PanelName;
@@ -96,6 +97,7 @@ export function LiveWorkbench({
   origin,
   summary,
   summaryAction,
+  progressSeek,
   taskStart = null,
   taskSequence = null,
   openPanel,
@@ -510,6 +512,16 @@ export function LiveWorkbench({
     [pause, seek],
   );
 
+  useImperativeHandle(
+    progressSeek,
+    () => (ms: number) => {
+      if (!playback || playback.resolve(ms) !== ms || !hasVideoAt(playback, ms)) return;
+      holdTranscript("inspect");
+      setTimelineHold(true);
+      showPlayback(ms);
+    },
+    [playback, holdTranscript, showPlayback],
+  );
   useImperativeHandle(
     diagnosticPlayer,
     () => (request) => {

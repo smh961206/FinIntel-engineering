@@ -36,11 +36,72 @@ from finintel.runtime.models import TaskSort, TaskSummary
 from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
 from finintel.runtime.task_delivery import center_state, recovered_failure_clause
 from finintel.runtime.task_replacements import replacements
-from finintel.task_stages import task_stage_clause, task_stages_clause
+from finintel.task_stages import (
+    STAGE_LABELS,
+    task_stage_clause,
+    task_stage_expr,
+    task_stages_clause,
+)
+
+PROGRESS_FILTERS = {
+    "本场待登记": "PENDING",
+    "本场排队": "QUEUED",
+    "本场等前序": "WAITING_DEPENDENCY",
+    "本场等重试": "RETRY_WAITING",
+    "本场等授权": "WAITING_AUTH",
+    "本场等预算": "WAITING_BUDGET",
+    "本场已完成": "SUCCESS",
+    "本场已取消": "CANCELLED",
+    "本场待核对": "PARTIAL_SUCCESS",
+    "本场运行": "RUNNING",
+    "本场失败": "FAILED",
+    "本场对账": "RECONCILING",
+    "本场恢复": "RECOVERED",
+    "本场替代": "REPLACED",
+    "本场执行": "EXECUTIONS",
+    "本场等待": "WAITING",
+    "本场当前": "CURRENT",
+    "本场其他等待": "OTHER",
+    "本场历史失败": "HISTORY",
+    "本场追加重试": "RETRIES",
+}
+
+
+def _progress_clause(term: str) -> ColumnElement[bool]:
+    value = PROGRESS_FILTERS[term]
+    if value in ("EXECUTIONS", "RETRIES"):
+        return (
+            select(TaskAttempt.id)
+            .where(TaskAttempt.task_id == Task.id)
+            .offset(int(value == "RETRIES"))
+            .exists()
+        )
+    if value in ("WAITING", "OTHER"):
+        pending = and_(
+            Task.state.not_in((*TASK_TERMINAL_STATES, "RUNNING")),
+            unknown_hold_clause().is_not(True),
+        )
+        return (
+            pending
+            if value == "WAITING"
+            else and_(pending, Task.state.not_in(tuple(PROGRESS_FILTERS.values())))
+        )
+    if value in ("CANCELLED", "CURRENT", "REPLACED"):
+        prior = Task.id.in_(select(replacements().c.prior))
+        if value == "REPLACED":
+            return prior
+        if value == "CURRENT":
+            return and_(~prior, live_task_state() != RECOVERED)
+        return and_(Task.state == "CANCELLED", ~prior)
+    if value == "HISTORY":
+        return live_task_state().in_(("FAILED", RECOVERED))
+    return live_task_state() == value
 
 
 def live_metric_clause(term: str) -> ColumnElement[bool] | None:
     """只用于直播计数入口。普通失败筛选保留原始历史，不能反向套用直播统计。"""
+    if term in PROGRESS_FILTERS:
+        return and_(task_stage_expr().in_(STAGE_LABELS.keys()), _progress_clause(term))
     if term == "直播待对账":
         return live_task_state() == RECONCILING
     if term == "直播已恢复":

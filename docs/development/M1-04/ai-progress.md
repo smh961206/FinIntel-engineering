@@ -2,11 +2,11 @@
 
 2026-12-28 · [ADR-320](../../adr/ADR-320.md) · [需求 FR-02.4](../../product/PRD.md#fr-024-单场-ai-处理进度) · [交互设计](../../design/ui-ux/live.md#单场-ai-处理进度)
 
-**已确认范围，尚未开发。** 下表为既有任务内的交付顺序，不改变[全局优先级](../delivery-plan.md)和正式前置。P0 六项和 P1 三类统计一起验收。原型中的数字不作为数据来源、阈值或验收证据。
+**本地实现及离线验证，未部署，正式验收 NOT_RUN。** 下表为既有任务内的交付顺序，不改变[全局优先级](../delivery-plan.md)和正式前置。P0 六项和 P1 三类统计一起验收。原型中的数字不作为数据来源、阈值或验收证据。
 
 ## 复用与缺口
 
-以 `8daa3a77` 为本轮文档核对基线。保留进度、选片、费用预览在同一窗口中切换和返回的行为。开发前复查主线、在途改动及实际部署版本。
+需求确认时以 `8daa3a77` 为基线。保留进度、选片、费用预览在同一窗口中切换和返回的行为。下表保留规划时识别的缺口，当前进展见[离线记录](#离线实现与验证)。
 
 | 可复用基础 | 开发时补齐 |
 |---|---|
@@ -29,11 +29,11 @@
 | P1 分句分段统计 | M1-04、M1-11，依赖当前校对稿和有效边界 | 跨窗去重的正式句段、窗口和来源能回查。排除过期、模拟、临时排版 |
 | P1 主题统计 | M1-04、M1-11，复用当前主题版本与回放索引 | 去重主题、最新主题时间、可定位数及各类窗口可查。分析完成与引用覆盖分别验证 |
 
-后续获准开发时，从同场只读统计契约及异常样本开始。先核对 OpenAPI、DTO、生成类型与旧响应兼容，再做聚合、筛选与界面。复用同一快照，禁止按每片逐条请求、用当前页凑整场或在刷新时调用模型。需检查长场查询开销和录制隔离。UI-044 沿用 M1-13 的 D09-01 综合复核，不重复建设弹窗，不将尚未开始的 M1-13 设为 M1-04 前置。
+契约、聚合、筛选、界面按上述顺序联验。复用同一快照，禁止按每片逐条请求、用当前页凑整场或在刷新时调用模型。需检查长场查询开销和录制隔离。UI-044 沿用 M1-13 的 D09-01 综合复核，不重复建设弹窗，不将尚未开始的 M1-13 设为 M1-04 前置。
 
 ## 验收矩阵
 
-全部新增场景为 **NOT_RUN**。开发后分别记录版本、命令、退出码、脱敏样本、真实环境与未测项。任务、业务单元、历史尝试和覆盖时长分别核对。
+下表为正式验收条件。合成数据与临时库仅覆盖部分场景，实播和真机仍为 **NOT_RUN**。任务、业务单元、历史尝试和覆盖时长分别核对。
 
 | 场景 | 必须能复现和核对 | 验收归属 |
 |---|---|---|
@@ -47,6 +47,29 @@
 | 交互与恢复 | 桌面、平板、320 与 390 像素窄屏，浅深色、键盘、读屏、减少动态。自动刷新、断网重连、切场和迟到响应不串场，返回恢复展开、焦点、筛选、滚动与播放位置 | UI-005、UI-041、UI-042 |
 
 离线用固定样本、隔离 PG17、组件和浏览器回归。真实验收另核双平台长场、自然下播、实际任务和移动真机。验收记录须区分离线、合入、上线与真实通过。
+
+## 离线实现与验证
+
+2026-12-28 · M1-04、M1-11 联合 M1-03、M1-07、M1-08。范围以 FR-02.4 为准。复用既有 React Query、弹窗、任务检索、回放控制与 PG 交付核验，无外部依赖、模型调用、数据库迁移或新的队列消费。
+
+- 打开弹窗时复用 `GET /live-sessions/{session_id}?include_processing=true`，同一只读事务返回阶段与产出。关闭后恢复普通详情刷新。直播中 `processing_media` 提供媒体证据，收尾时沿用 `analysis_progress`。旧响应保留兼容界面。回放和主题复用阅读区索引，按场次、内容和主题版本核对。
+- [任务数](../../../backend/src/finintel/live_health.py)与[筛选](../../../backend/src/finintel/runtime/task_filters.py)共用阶段及交付规则。旧字段中的部分成功待核对从失败中拆出，恢复与替代只进历史。每阶段最多列八条异常，任务列表保留完整条件。仅有窗口摘要、旧基线、缺少来源证据或不可播时保留任务入口，禁止推算定位。
+- [正式产出](../../../backend/src/finintel/processing_results.py)按媒体和当前版本读取。校对建议和采纳各有样本分母。分段按部分、窗口及当前边界核算，证据不足仅报断点。主题按当前发布版本和节点核算，原文摘录单列，连续位置核对冻结输入，主题窗口按 PT-003 窗口摘要去重，旧清单缺摘要显示暂无数据。首缺口截至下一段可证实的起点或已录终点。
+- [交互](../../../apps/web/src/pages/live/ProgressPanel.tsx)将阶段、当前任务、历史和媒体计量分开。静态等待、并行异常与只读定位沿用现有入口。跨页返回保留本场展开、滚动和焦点。原窗口内的重新处理继续使用既有费用预览和确认。
+
+### 2026-12-28 离线回归
+
+以下命令最终退出码均为 0。常驻服务只做录制保护查询，未发起真实转写、模型或付费请求。
+
+| 范围 | 命令和证据 | 结果 |
+|---|---|---|
+| 详情、范围、历史和交付 | 在 backend 运行 `.venv/bin/python -B -m pytest -q tests/test_{processing_results,live_health,task_stages,task_center_search,live_delivery_scope,live_progress_reuse,summary_progress_snapshot,analysis_progress_status,task_filters,recording_read}.py` | 230 项通过。覆盖未授权、按需查询、跨窗合句、乱序缺口、空识别、等待原因及旧版兼容。TestClient 有弃用提示 |
+| 隔离 PG17 | `backend/.venv/bin/python -B scripts/check_live_recovery.py --affects-collector` 清零后运行 `bash scripts/test_m1_pipeline.sh --ai-progress`。另验 `backend/.venv/bin/python -B -m pytest -q scripts/test_worker_resume_entry.py` | 16:31 北京时间门禁未发现受保护对象，仅代表查询时状态。限 1 核、512 MB 的临时库 8 项通过，脚本回归 44 项通过。[合成场次](../../../backend/tests/integration/test_processing_snapshot.py)核对十项失败仅预览八项、校对待对账的旧基线禁止定位、一次建议零采纳及同窗失败后成功去重 |
+| 前端 | 在 apps/web 运行 `pnpm exec vitest run --maxWorkers=1 src/pages/LivePage.test.tsx src/pages/live/{LiveProcessing.partial,ProgressPanel,ReadingIndicators}.test.tsx src/pages/{taskFilters,taskMetricReturn}.test.tsx` | 174 项通过。首次多进程出现超时和旧响应总结提示回归，恢复兼容并单进程复测。另验断线重连、混合状态、缺口不可跳转、旧报告和重新处理 |
+| 浏览器 | `FININTEL_UI_BUNDLE=<本机构建目录> backend/.venv/bin/python -B apps/web/scripts/test_processing_browser.py` | 独立 Chrome、合成响应、减少动态。浅色 1440、768、390、320 和深色 1190 像素通过。验证 40 秒延迟、静态等待、窄屏、键盘、任务筛选参数与返回焦点 |
+| 静态检查 | `scripts/validate_openapi_official.py`、Ruff、mypy、ESLint、`pnpm typecheck`、`pnpm api:check`、`pnpm docs:check`、`pnpm exec vite build` | OpenAPI 3.1.1 及生成物匹配，相关源码检查通过，Web 文档 8 项通过。构建提示部分分块超过 500 kB |
+
+上线前复查目标版本和逐服务门禁。兼容顺序为 API、Web，回退按相反顺序。无需切换录制器、Worker、Scheduler 或处理媒体。待验双平台真实长场的查询成本与时延、下播后交付、任务实际命中、移动真机和读屏。按 UI-038 保留真实费用与重新处理门槛。
 
 ## 后续规划
 
