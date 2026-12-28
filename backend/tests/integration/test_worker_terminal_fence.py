@@ -176,3 +176,200 @@ async def _exercise(database: Database, agent: AgentRuntime, late: AgentRunState
     assert current.control_reason == UNKNOWN_SIDE_EFFECT_REASON
     assert current.dispatch_generation == claim.dispatch_generation
     assert not (await runtime.heartbeat(claim)).valid
+
+
+def test_summary_seal_is_atomic_and_fenced() -> None:
+    from dataclasses import replace
+    from datetime import UTC
+    from decimal import Decimal
+
+    from finintel.db.models import BudgetPeriod, Task, UsageLedger, UsageReservation
+    from finintel.runtime.errors import InvalidTaskInput, StaleFence
+    from finintel.timeline.summary_plan import SUMMARY_WORKFLOW
+
+    async def scenario(database: Database) -> None:
+        config = load_runtime_config(ROOT)
+        runtime = TaskRuntime(database, limits=config.queues.limits, config=config)
+        key = "chapter_page:0"
+        draft = replace(
+            new_task_draft(handler="live.analysis"),
+            kind="live.summary",
+            semantic_inputs={
+                "code": "PT-010",
+                "request_key": key,
+                "digest": "hash",
+                "summary_stage": "chapters",
+            },
+        )
+        task = (await runtime.create_task(draft)).task
+        claim = await runtime.claim(
+            task_id=task.id, dispatch_generation=task.dispatch_generation, worker_id="original"
+        )
+        assert isinstance(claim, ClaimedAttempt)
+        await runtime.begin_workflow_step(claim, SUMMARY_WORKFLOW, key)
+        run_id = uuid4()
+        rid = uuid4()
+        value: dict[str, object] = {
+            "digest": "hash",
+            "run_id": str(run_id),
+            "output": {"title": "离线"},
+        }
+        async with database.session_factory.begin() as db:
+            now = datetime.now(UTC)
+            periods = [
+                BudgetPeriod(
+                    kind=kind,
+                    period_start=now,
+                    period_end=now + timedelta(days=1),
+                    currency="CNY",
+                    limit_amount=Decimal("1"),
+                )
+                for kind in ("day", "month")
+            ]
+            db.add_all(periods)
+            db.add(
+                AgentRun(
+                    id=run_id,
+                    task_attempt_id=claim.attempt_id,
+                    agent_kind="PT-010",
+                    model_snapshot={
+                        "provider": "deepseek",
+                        "role": "live_analysis",
+                        "request_profile": "chapter_page",
+                    },
+                    input_manifest={},
+                    state="RUNNING",
+                )
+            )
+            await db.flush()
+            db.add(
+                UsageReservation(
+                    id=rid,
+                    agent_run_id=run_id,
+                    request_key=str(uuid4()),
+                    day_budget_id=periods[0].id,
+                    month_budget_id=periods[1].id,
+                    estimated_amount=Decimal("1"),
+                    state="settled",
+                )
+            )
+
+        async def seal(owner: ClaimedAttempt) -> None:
+            await runtime.save_workflow_checkpoint(
+                owner, SUMMARY_WORKFLOW, key, value, validated_run=(run_id, (rid,))
+            )
+
+        with pytest.raises(InvalidTaskInput):
+            await seal(claim)
+        async with database.session_factory.begin() as db:
+            assert await db.scalar(select(AgentRun.state).where(AgentRun.id == run_id)) == "RUNNING"
+            db.add(
+                UsageLedger(
+                    reservation_id=rid,
+                    entry_key=str(uuid4()),
+                    provider="deepseek",
+                    native_amount=Decimal("1"),
+                    native_currency="CNY",
+                    budget_amount=Decimal("1"),
+                    budget_currency="CNY",
+                    fx_rate=Decimal("1"),
+                    pricing_snapshot={},
+                    quality="reported",
+                    usage={
+                        "simulated": False,
+                        "real_supplier_spend": True,
+                        "finish_reason": "stop",
+                    },
+                )
+            )
+        with pytest.raises(StaleFence):
+            await seal(replace(claim, fence=claim.fence + 1))
+        await seal(claim)
+        with pytest.raises(InvalidTaskInput):
+            await seal(claim)
+        async with database.session() as db:
+            assert (
+                await db.scalar(select(AgentRun.state).where(AgentRun.id == run_id)) == "VALIDATED"
+            )
+            current = await db.get(Task, task.id)
+            assert current
+            state = current.result_manifest["workflows"][SUMMARY_WORKFLOW]
+            assert state["steps"] == {key: value}
+            assert not state["inflight"]
+            assert (
+                await db.scalar(
+                    select(func.count())
+                    .select_from(UsageLedger)
+                    .where(UsageLedger.reservation_id == rid)
+                )
+                == 1
+            )
+
+    async def run() -> None:
+        db = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            await scenario(db)
+        finally:
+            await db.dispose()
+
+    asyncio.run(run())
+
+
+def test_diagnostics_snapshot_is_read_only() -> None:
+    from finintel.runtime.live_diagnostics import snapshot
+
+    async def run() -> None:
+        db = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            async with db.session() as session, session.begin():
+                report = await snapshot(session, 7)
+                assert report["postgres"]["capacity"] > 0
+                assert await session.scalar(text("show transaction_read_only")) == "on"
+        finally:
+            await db.dispose()
+
+    asyncio.run(run())
+
+
+def test_publication_restarts_only_the_rolled_back_transaction() -> None:
+    from finintel.db.local_retry import local_transaction
+    from finintel.db.models import Task
+
+    async def run() -> None:
+        database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            config = load_runtime_config(ROOT)
+            runtime = TaskRuntime(database, limits=config.queues.limits, config=config)
+            task = (await runtime.create_task(new_task_draft())).task
+            claim = await runtime.claim(
+                task_id=task.id, dispatch_generation=task.dispatch_generation, worker_id="fixture"
+            )
+            assert isinstance(claim, ClaimedAttempt)
+            invoked = 0
+
+            async def publish(session: AsyncSession, locked: Task) -> dict[str, object]:
+                nonlocal invoked
+                invoked += 1
+                assert not locked.result_manifest.get("discard")
+                if invoked == 1:
+                    locked.result_manifest = {"discard": True}
+                    await session.flush()
+                    await session.execute(
+                        text("DO $$ BEGIN RAISE EXCEPTION USING ERRCODE='40P01'; END $$")
+                    )
+                return {"published": True}
+
+            @local_transaction
+            async def commit() -> None:
+                await runtime.complete_attempt(
+                    claim, outcome_state=TaskState.SUCCESS, publish=publish, result_manifest={}
+                )
+
+            await commit()
+            saved = await runtime.get_task(task.id)
+            assert saved.task.result_manifest["published"]
+            assert invoked == 2
+        finally:
+            await database.dispose()
+
+    asyncio.run(run())

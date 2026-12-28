@@ -10,6 +10,7 @@ from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from finintel.call_diagnostics import failure_label
 from finintel.db.models import (
     AgentRun,
     Document,
@@ -54,7 +55,7 @@ _NAMES = {stage: STAGE_LABELS[kind] for kind, stage in STAGES.items()}
 async def _billing(db: AsyncSession, now: datetime) -> list[Signal]:
     # 每个预留一行，不连接日月预算或把范围限于当前可见的场次、最近一次尝试。
     query = (
-        select(UsageReservation.id, UsageReservation.state, Task.id)
+        select(UsageReservation.id, UsageReservation.state, Task.id, TaskAttempt.error)
         .select_from(UsageReservation)
         .outerjoin(ToolCall, ToolCall.id == UsageReservation.tool_call_id)
         .outerjoin(
@@ -79,7 +80,8 @@ async def _billing(db: AsyncSession, now: datetime) -> list[Signal]:
         )
     )
     signals = []
-    for reservation, state, task in await db.execute(query):
+    for reservation, state, task, error in await db.execute(query):
+        label = failure_label(error)
         unknown = state == "unknown"
         signals.append(
             Signal(
@@ -87,14 +89,15 @@ async def _billing(db: AsyncSession, now: datetime) -> list[Signal]:
                 reason="BILLING_UNKNOWN" if unknown else "BILLING_UNSETTLED",
                 severity="critical" if unknown else "warning",
                 title="调用费用待对账" if unknown else "外部调用仍未结算",
-                body=(
+                body=(label + "。 " if label else "")
+                + (
                     "调用结果或费用尚未确认，请核对该笔预留与供应商账单。"
                     if unknown
                     else "调用已结束或执行租约已过期，费用仍在等待结算，请复核。"
                 ),
                 target="billing",
                 object_id=task,
-                evidence=f"{reservation}:{state}",
+                evidence=f"{reservation}:{state}:{label}" if label else f"{reservation}:{state}",
             )
         )
     return signals
@@ -589,6 +592,7 @@ async def _closeout(db: AsyncSession, now: datetime) -> list[Signal]:
                 PlatformAccount.platform,
                 stage,
                 Task.revision,
+                Task.result_manifest["failure"],
             )
             .join_from(Task, LiveSession, LiveSession.content_id == Task.content_id)
             .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
@@ -619,7 +623,7 @@ async def _closeout(db: AsyncSession, now: datetime) -> list[Signal]:
         ).all()
     )
     signals: dict[str, Signal] = {}
-    for key, _, sid, platform, kind, revision in candidates:
+    for key, _, sid, platform, kind, revision, failure in candidates:
         if states.get(key) not in ("FAILED", "PARTIAL_SUCCESS", "SUCCESS"):
             continue
         name = f"pipeline.closeout.{sid}.{kind}"
@@ -629,7 +633,8 @@ async def _closeout(db: AsyncSession, now: datetime) -> list[Signal]:
                 reason="PIPELINE_TASK_STALLED",
                 severity="warning",
                 title=f"{STAGE_LABELS[kind]}下播核验未通过",
-                body="仍有失败或交付不完整的任务，请核对材料、任务和费用。巡检不会重发请求。",
+                body=(failure_label(failure) + "。 " if failure_label(failure) else "")
+                + "仍有失败或交付不完整的任务，请核对材料、任务和费用。巡检不会重发请求。",
                 target="task",
                 object_id=key,
                 platform=platform,

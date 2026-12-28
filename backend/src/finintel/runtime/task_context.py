@@ -8,6 +8,7 @@ from sqlalchemy import ColumnElement, Select, Text, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Subquery
 
+from finintel.call_diagnostics import failure_label
 from finintel.chapter_evidence import chapter_hashes, chapter_origin_matches, page_source
 from finintel.db.models import (
     AgentRun,
@@ -195,6 +196,14 @@ def chapter_scope(task: Task, *, delivered: bool) -> str:
         total = None
     number = f"{count}/{total}" if total else str(count)
     labels = [f"分章整理 · 已处理 {number} 页"]
+    if total and len(set(pages.values())) > 1:
+        labels.append(
+            "、".join(
+                f"{source or '模型'} {sum(v == source for v in pages.values())}/{total} 页"
+                for source in ("", "本地摘录", "本地补引")
+                if source in pages.values()
+            )
+        )
     for label in ("本地摘录", "本地补引"):
         selected = [i + 1 for i, source in pages.items() if source == label]
         if selected:
@@ -328,7 +337,10 @@ def task_display_reason(task: Task) -> str | None:
     if (
         task.kind == "live.summary"
         and code == "ANALYSIS_FAILED"
-        and reason.startswith("uncited_chapter_anchors@sections:")
+        and (
+            reason.startswith("uncited_chapter_anchors@sections:")
+            or reason == "SUMMARY_CITATIONS_MISSING"
+        )
     ):
         return "SUMMARY_CITATIONS_MISSING"
     return code
@@ -802,11 +814,22 @@ async def read_summary_results(
             continue
         title, brief, sections = parsed
         preview = _preview(brief or title or (sections[0].text if sections else ""))
+        notes = [partial_summary_scope(owned.limitations, owned.coverage)]
+        blocks = owned.data.get("sections")
+        if isinstance(blocks, list) and blocks and all(isinstance(row, dict) for row in blocks):
+            from finintel.timeline.summary_view import _UNMATCHED
+
+            withheld = sum(
+                row.get("text") == _UNMATCHED or row.get("heading") == "待核对主题"
+                for row in blocks
+            )
+            if withheld:
+                notes.append(f"{withheld}/{len(blocks)} 节仅有核对提示或待核对标题")
         results[task_id] = (
             preview,
             title,
             _summary_detail(owned.version_id, parsed) if detail else None,
-            partial_summary_scope(owned.limitations, owned.coverage),
+            " · ".join(note for note in notes if note) or None,
         )
     for task_id, parsed in parsed_outputs.items():
         task = tasks_by_id[task_id]
@@ -1150,6 +1173,8 @@ async def read_task_contexts(
         segment = segments.get(segment_id) if segment_id is not None else None
         confirmed = delivered is not None and task.id in delivered
         scope = task_scope(task, segment, delivered=confirmed)
+        if task.state == "FAILED" and (note := failure_label(task.result_manifest.get("failure"))):
+            scope = f"{scope} · {note}" if scope else note
         if recovered and task.id in recovered:
             scope = f"{scope} · 历史失败，已恢复" if scope else "历史失败，已恢复"
         session_id = subject[3] if subject and subject[3] in visible_sessions else None

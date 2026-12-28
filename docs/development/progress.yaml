@@ -1616,6 +1616,7 @@ tasks:
     evidence: []
     remaining: UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
   M1-14:
+    source_guard_20261228: 本地发布冲突退避、总结检查点和分阶段诊断。真实断电和新场验收保留，详见 docs/development/M1-14-source-guard.md。
     handoff_20261228: 14:07 本机一次性获批首升完成。原三台逐台自然退出，整组核账后主、批1、批2 依次上线 3b7977d2，控制端独立、队列注册 317 至 319，其他六台未变。18 次快照任务和费用无增量。见 docs/development/M1-14-bootstrap.md。
     bootstrap_b9: 2026-12-28 基线 66728fd9。独立 PG17.12 同名双批接管、最后取单、控制端中断和 Docker 探针复起。五件 Fake 各成功一次。首升诊断增加 --jobs，两组重放均阻断，回归 95 项通过。现场未部署。见 docs/development/M1-14-bootstrap.md。
     bootstrap_b8: 2026-12-28 基线 bdb043a9。原镜像与 373 文件旧版在独立 PG17.12 验证，主 80 秒、批 78 秒跨初次租约后自然退出。候选 3b7977d2 与回退包 f0c9fa27 均验受控排空及接续，回退后再次排空。12 件 Fake 各成功一次，六个试验进程零重启，现网 9 个实例未变。详见 docs/development/M1-14-bootstrap.md。
@@ -1634,6 +1635,7 @@ tasks:
     evidence:
     - docs/development/M1-14.md
     - docs/development/M1-14-bootstrap.md
+    - docs/development/M1-14-source-guard.md
     - scripts/test_worker_bootstrap_signal.py
     - scripts/worker_bootstrap_check.py
     - scripts/test_worker_bootstrap_check.py

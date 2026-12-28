@@ -75,6 +75,24 @@ class _Reply(BaseModel):
     usage: _Usage
 
 
+def response_error_code(error: Exception) -> str:
+    if isinstance(error, httpx.ReadTimeout):
+        return "CHAT_READ_TIMEOUT"
+    if isinstance(error, httpx.WriteTimeout):
+        return "CHAT_WRITE_TIMEOUT"
+    if isinstance(error, httpx.RemoteProtocolError):
+        return "CHAT_PROTOCOL_ERROR"
+    if isinstance(error, httpx.NetworkError):
+        return "CHAT_NETWORK_ERROR"
+    if isinstance(error, ValidationError):
+        return (
+            "CHAT_INVALID_JSON"
+            if any(e["type"] == "json_invalid" for e in error.errors(include_input=False))
+            else "CHAT_INVALID_SCHEMA"
+        )
+    return "CORRECTION_RESPONSE_UNKNOWN"
+
+
 class DeepSeekCorrectionProvider:
     provider_name = "deepseek"
     model_id = _MODEL
@@ -200,21 +218,31 @@ class DeepSeekCorrectionProvider:
                 body = bytearray()
                 async for chunk in response.aiter_bytes():
                     if len(body) + len(chunk) > 1024 * 1024:
-                        raise ValueError("校对响应超限")
+                        raise ProviderCallError(
+                            "CHAT_BODY_LIMIT",
+                            "响应超限",
+                            stage=FailureStage.AFTER_SEND,
+                            retryable=False,
+                            cost_unknown=True,
+                        )
                     body.extend(chunk)
                 reply = _Reply.model_validate_json(bytes(body))
                 if self.tariff is not None:
                     received_at = self._clock_utc()
-        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
             raise ProviderCallError(
-                "CORRECTION_CONNECT_FAILED",
+                "CHAT_POOL_TIMEOUT"
+                if isinstance(exc, httpx.PoolTimeout)
+                else "CHAT_CONNECT_TIMEOUT"
+                if isinstance(exc, httpx.ConnectTimeout)
+                else "CORRECTION_CONNECT_FAILED",
                 "校对连接失败",
                 stage=FailureStage.BEFORE_SEND,
-                retryable=True,
+                retryable=not isinstance(exc, httpx.PoolTimeout),
             ) from exc
         except (httpx.HTTPError, ValidationError, ValueError) as exc:
             raise ProviderCallError(
-                "CORRECTION_RESPONSE_UNKNOWN",
+                response_error_code(exc),
                 "校对响应无法确认",
                 stage=FailureStage.AFTER_SEND,
                 retryable=False,

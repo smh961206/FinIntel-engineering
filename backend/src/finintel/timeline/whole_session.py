@@ -11,6 +11,8 @@ from uuid import UUID
 
 from finintel.ai.errors import ProviderNotFound
 from finintel.ai.models import AgentOutcomeKind
+from finintel.call_diagnostics import diagnostic
+from finintel.db.local_retry import local_transaction
 from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import TaskDraft
 from finintel.runtime.states import TaskState
@@ -20,6 +22,7 @@ from . import edition
 from .analysis import AnalysisHandler, Plan
 from .final_coalesce import final_timeline_entries
 from .final_policy import FINAL_TIMELINE_POLICY
+from .final_store import current as report_current
 from .final_store import publish_report, rebuild_timeline_entries
 from .hierarchy import SummaryNode, next_transcript_node, node_count
 from .transcript_final import (
@@ -231,11 +234,17 @@ class WholeSessionRunner:
             "inflight": [],
         }
 
+    @local_transaction
     async def _authority(self) -> None:
         self.context.lease.check()
         assert self.frozen is not None
         assert self.content is not None
         async with self.stack.runtime.database.session() as db:
+            if await self.handler.allowed(db, self.session, False) != self.content:
+                raise TaskSuperseded("下播总结授权已变化")
+            _, head = await report_current(db, self.session, self.content)
+            if (head.id if head else None) != self.base:
+                raise TaskSuperseded("下播总结基线已变化")
             if await ready_coverage(db, self.session, frozen=True) != self.frozen.coverage:
                 raise TaskSuperseded("下播覆盖已变化")
 
@@ -306,7 +315,7 @@ class WholeSessionRunner:
         if result.trace.cost_unknown:
             raise WorkerExecutionError(
                 "UNKNOWN_EXTERNAL_EFFECT",
-                "内部模型调用费用未知，需先对账",
+                diagnostic(getattr(result, "reason", None), "内部模型调用费用未知，需先对账"),
                 retryable=False,
                 side_effect_state="unknown",
             )
@@ -332,7 +341,7 @@ class WholeSessionRunner:
                 raise _Truncated
             raise WorkerExecutionError(
                 "ANALYSIS_FAILED",
-                (result.reason or "分析未通过校验").strip()[:200],
+                diagnostic(result.reason, "分析未通过校验"),
                 retryable=result.kind == AgentOutcomeKind.RETRYABLE_FAILURE,
                 side_effect_state="confirmed",
             )
