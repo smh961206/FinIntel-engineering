@@ -5900,7 +5900,7 @@ paths:
       operationId: getTaskTrace
       tags:
       - tasks
-      summary: 按需读取可见任务的调用、关联、冻结版本或执行时间线
+      summary: 按需读取可见任务的调用、关联、冻结版本、执行时间线或同片追溯
       parameters:
       - name: id
         in: path
@@ -5912,7 +5912,8 @@ paths:
         in: query
         required: true
         schema:
-          enum: [calls, relations, versions, timeline]
+          enum: [calls, relations, versions, timeline, slice]
+        description: slice 仅从可见直播转写或校对任务定位同一场、段和分片，按五阶段分页，包含来源任务。版本输入和结果引用分别展示。
       - name: limit
         in: query
         required: false
@@ -11282,12 +11283,46 @@ components:
         recorded_at: {type: [string, 'null'], format: date-time}
         attempt_no: {type: [integer, 'null'], minimum: 1}
         duration_ms: {type: [integer, 'null'], minimum: 0}
+    TaskSliceScope:
+      type: object
+      additionalProperties: false
+      required: [source_task_id, live_session_id, part_no, sequence]
+      properties:
+        source_task_id: {type: string, format: uuid}
+        live_session_id: {type: string, format: uuid}
+        part_no: {type: integer, minimum: 1}
+        sequence: {type: integer, minimum: 0}
+    TaskSliceVersion:
+      type: object
+      additionalProperties: false
+      required: [id, revision, kind, role]
+      properties:
+        id: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+        kind: {enum: [raw_asr, corrected]}
+        role: {enum: [output, input, citation]}
+    TaskSliceItem:
+      type: object
+      additionalProperties: false
+      required: [id, kind, stage, state, match, versions]
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string}
+        stage: {type: string}
+        state: {$ref: '#/components/schemas/Task/properties/state'}
+        match:
+          enum: [segment, window, neighbor, input, citation]
+          description: 同片任务、目标窗口、跨窗邻文、冻结输入或成果引用。窗口位置本身不能证明版本被使用。
+        versions:
+          type: array
+          items: {$ref: '#/components/schemas/TaskSliceVersion'}
     TaskTracePage:
       type: object
       additionalProperties: false
       required: [items, next_cursor, total_count]
       properties:
-        items: {type: array, items: {oneOf: [{$ref: '#/components/schemas/TaskCall'}, {$ref: '#/components/schemas/TaskRelation'}, {$ref: '#/components/schemas/TaskRun'}, {$ref: '#/components/schemas/TaskTimelinePoint'}]}}
+        slice_scope: {$ref: '#/components/schemas/TaskSliceScope'}
+        items: {type: array, items: {oneOf: [{$ref: '#/components/schemas/TaskSliceItem'}, {$ref: '#/components/schemas/TaskCall'}, {$ref: '#/components/schemas/TaskRelation'}, {$ref: '#/components/schemas/TaskRun'}, {$ref: '#/components/schemas/TaskTimelinePoint'}]}}
         next_cursor: {type: [string, 'null']}
         total_count: {type: integer}
     TaskBill:

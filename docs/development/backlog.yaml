@@ -571,7 +571,7 @@ tasks:
 - id: M1-08
   task_center_321:
     status: in_progress
-    offline_scope: Web 任务列表手选直播与现有版本、状态、类型及关键词组合，实际跨页与工程来源待验。
+    offline_scope: 手选直播、提示词正式使用与评测筛选、从转写或校对分片核对五阶段任务。真实跨页、工程来源和历史版本待验。
     plan: docs/development/M1-08/task-center.md
     acceptance: UI-037 诊断与证据，UI-041 由 M1-10 统验 D12，UI-042 和 UI-044 分别回归直播和工程。
     batches: [选场及版本筛选与返回, 分类详情和统一异常, 证据补足与复杂关系]

@@ -112,6 +112,7 @@ export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
 if [[ "${1:-}" == --ai-progress ]]; then
   python -m pytest -q --tb=short -m integration \
+    tests/integration/test_task_slice.py \
     tests/integration/test_processing_snapshot.py \
     tests/integration/test_live_delivery_progress.py \
     tests/integration/test_coverage_db.py

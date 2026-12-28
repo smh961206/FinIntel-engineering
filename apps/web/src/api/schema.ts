@@ -1809,7 +1809,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 按需读取可见任务的调用、关联、冻结版本或执行时间线 */
+        /** 按需读取可见任务的调用、关联、冻结版本、执行时间线或同片追溯 */
         get: operations["getTaskTrace"];
         put?: never;
         post?: never;
@@ -4108,8 +4108,39 @@ export interface components {
             attempt_no: number | null;
             duration_ms: number | null;
         };
+        TaskSliceScope: {
+            /** Format: uuid */
+            source_task_id: string;
+            /** Format: uuid */
+            live_session_id: string;
+            part_no: number;
+            sequence: number;
+        };
+        TaskSliceVersion: {
+            /** Format: uuid */
+            id: string;
+            revision: number;
+            /** @enum {unknown} */
+            kind: "raw_asr" | "corrected";
+            /** @enum {unknown} */
+            role: "output" | "input" | "citation";
+        };
+        TaskSliceItem: {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            stage: string;
+            state: components["schemas"]["Task"]["state"];
+            /**
+             * @description 同片任务、目标窗口、跨窗邻文、冻结输入或成果引用。窗口位置本身不能证明版本被使用。
+             * @enum {unknown}
+             */
+            match: "segment" | "window" | "neighbor" | "input" | "citation";
+            versions: components["schemas"]["TaskSliceVersion"][];
+        };
         TaskTracePage: {
-            items: (components["schemas"]["TaskCall"] | components["schemas"]["TaskRelation"] | components["schemas"]["TaskRun"] | components["schemas"]["TaskTimelinePoint"])[];
+            slice_scope?: components["schemas"]["TaskSliceScope"];
+            items: (components["schemas"]["TaskSliceItem"] | components["schemas"]["TaskCall"] | components["schemas"]["TaskRelation"] | components["schemas"]["TaskRun"] | components["schemas"]["TaskTimelinePoint"])[];
             next_cursor: string | null;
             total_count: number;
         };
@@ -9715,7 +9746,8 @@ export interface operations {
     getTaskTrace: {
         parameters: {
             query: {
-                section: "calls" | "relations" | "versions" | "timeline";
+                /** @description slice 仅从可见直播转写或校对任务定位同一场、段和分片，按五阶段分页，包含来源任务。版本输入和结果引用分别展示。 */
+                section: "calls" | "relations" | "versions" | "timeline" | "slice";
                 limit?: number;
                 cursor?: string;
             };

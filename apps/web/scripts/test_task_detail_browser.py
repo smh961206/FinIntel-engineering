@@ -50,6 +50,7 @@ def verify(context, width, height, *, native_zoom=False):
         "回看上午的分时图，上证指数在开盘后的半个小时里波动比较大，成交量也明显放大。"
     )
     meta.update(
+        sequence=56,
         playback_start_ms=1651779,
         result_detail={
             "version_id": version,
@@ -288,6 +289,45 @@ def verify(context, width, height, *, native_zoom=False):
         elif path == endpoint + "/trace":
             section = parse_qs(url.query)["section"][0]
             trace_reads.append(section)
+            if section == "slice":
+                route.fulfill(
+                    json={
+                        "slice_scope": {
+                            "live_session_id": live,
+                            "part_no": 1,
+                            "sequence": 56,
+                            "source_task_id": item["id"],
+                        },
+                        "items": [
+                            {
+                                "id": item["id"],
+                                "kind": item["kind"],
+                                "stage": item["kind"],
+                                "state": "SUCCESS",
+                                "match": "segment",
+                                "versions": [],
+                            },
+                            {
+                                "id": task(3)["id"],
+                                "kind": "live.analysis",
+                                "stage": "live.topics",
+                                "state": "QUEUED",
+                                "match": "input",
+                                "versions": [
+                                    {
+                                        "id": version,
+                                        "kind": "corrected",
+                                        "revision": 2,
+                                        "role": "input",
+                                    }
+                                ],
+                            },
+                        ],
+                        "total_count": 2,
+                        "next_cursor": None,
+                    }
+                )
+                return
             rows = trace[section]
             route.fulfill(
                 json={"items": rows, "next_cursor": None, "total_count": len(rows)}
@@ -491,7 +531,8 @@ def verify(context, width, height, *, native_zoom=False):
     expect(drawer.get_by_text("供应商请求 #fixture-initial")).to_have_count(0)
     expect(drawer.get_by_text("调用 #9faa5555", exact=False)).to_be_visible()
     assert page.evaluate(
-        "value => ![location.href, JSON.stringify(localStorage), JSON.stringify(sessionStorage)].some(text => text.includes(value))",
+        "value => ![location.href, JSON.stringify(localStorage), "
+        "JSON.stringify(sessionStorage)].some(text => text.includes(value))",
         request_id,
     )
     assert trace_reads.count("calls") == count
@@ -536,6 +577,17 @@ def verify(context, width, height, *, native_zoom=False):
     page.keyboard.press("Escape")
     expect(drawer).to_have_count(0)
     expect(trigger).to_be_focused()
+    quick = panel.get_by_role("button", name="同片追溯")
+    quick.click()
+    expect(drawer.get_by_role("region", name="关联任务")).to_be_focused()
+    expect(drawer.get_by_text("输入校对稿 V2")).to_be_visible()
+    expect(drawer.get_by_role("button", name="同片追溯")).to_be_in_viewport()
+    assert drawer.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    if len(sys.argv) > 1:
+        page.screenshot(path=Path(sys.argv[1]) / f"task-slice-{width}.png")
+    page.keyboard.press("Escape")
+    expect(drawer).to_have_count(0)
+    expect(quick).to_be_focused()
     panel.get_by_role("link", name="定位分片").click()
     expect(
         page.get_by_text("任务分片起点 00:27:31.779 暂无可用录像，未定位。")

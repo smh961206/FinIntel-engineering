@@ -20,7 +20,7 @@ TASK, OTHER = UUID(int=11), UUID(int=22)
 READS = (
     "",
     "/attempts",
-    *(f"/trace?section={s}" for s in ("timeline", "relations", "calls", "versions")),
+    *(f"/trace?section={s}" for s in ("timeline", "relations", "calls", "versions", "slice")),
 )
 
 

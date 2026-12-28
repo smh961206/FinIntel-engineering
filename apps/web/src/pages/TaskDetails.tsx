@@ -18,6 +18,8 @@ import {
   visibleSession,
 } from "./taskGuidance";
 import { focusTaskDetail } from "./useCallLookup";
+import { TaskSliceTrace } from "./TaskSliceTrace";
+import { canTraceSlice } from "./taskSliceNavigation";
 import { TaskTraceContent } from "./TaskTrace";
 import { TaskReviewResult } from "./TaskReviewResult";
 import { taskBill, taskUsage } from "./taskBill";
@@ -43,7 +45,7 @@ import {
   ArrowUpRight,
   PackageCheck,
 } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { queryKeys } from "../api/queryKeys";
 import { listAttempts, type Attempt, type Task } from "../api/tasks";
 import { RowSkeletons } from "../components/Loading";
@@ -809,7 +811,39 @@ export function TaskMoreDetailsButton() {
   );
 }
 
-export function TaskPanels({ task, requestedCall }: { task: Task; requestedCall?: string | null }) {
+function SliceSection({ task, initial }: { task: Task; initial: boolean }) {
+  const [expanded, setExpanded] = useState(initial);
+  const id = useId();
+  return (
+    <div className="mb-3 border-b border-border pb-2">
+      <Button
+        size="compact"
+        variant="ghost"
+        aria-expanded={expanded}
+        aria-controls={id}
+        onClick={() => setExpanded(!expanded)}
+        className="mb-1 text-accent"
+      >
+        <ChevronDown className={expanded ? "rotate-180" : ""} aria-hidden />
+        同片追溯
+      </Button>
+      <div id={id}>{expanded && <TaskSliceTrace task={task} />}</div>
+    </div>
+  );
+}
+
+export function TaskPanels({
+  task,
+  requestedCall,
+  openSlice,
+  restoreSliceFocus,
+}: {
+  task: Task;
+  requestedCall?: string | null;
+  openSlice: boolean;
+  restoreSliceFocus: () => void;
+}) {
+  const openedFromSlice = useRef(false);
   const prefix = useId();
   const [wide, setWide] = useState(false);
   const WidthIcon = wide ? Minimize2 : Maximize2;
@@ -825,7 +859,20 @@ export function TaskPanels({ task, requestedCall }: { task: Task; requestedCall?
       <DialogContent
         motion="right-sheet"
         className={wide ? "sm:w-[min(840px,calc(100vw-16px))]" : undefined}
-        onCloseAutoFocus={() => setWide(false)}
+        onOpenAutoFocus={(event) => {
+          openedFromSlice.current = openSlice && canTraceSlice(task);
+          if (openedFromSlice.current) {
+            event.preventDefault();
+            focusTaskDetail(document.getElementById(prefix + "关联任务"));
+          }
+        }}
+        onCloseAutoFocus={(event) => {
+          setWide(false);
+          if (openedFromSlice.current) {
+            event.preventDefault();
+            restoreSliceFocus();
+          }
+        }}
       >
         <DialogHeader className="pb-2">
           <div className="flex items-center justify-between">
@@ -896,6 +943,7 @@ export function TaskPanels({ task, requestedCall }: { task: Task; requestedCall?
             </DetailGroup>
           </DetailSection>
           <DetailSection id={prefix + "关联任务"} icon={GitFork} title="关联任务">
+            {canTraceSlice(task) && <SliceSection task={task} initial={openSlice} />}
             <TaskTraceContent id={task.id} section="relations" taskKind={task.kind} />
           </DetailSection>
         </DialogBody>

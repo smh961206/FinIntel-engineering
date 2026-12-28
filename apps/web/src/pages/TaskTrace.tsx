@@ -920,7 +920,7 @@ type TraceProps = {
 } & (
   | { section: "timeline"; phase: string; task?: ApiSchemas["Task"] }
   | { section: "calls"; task: ApiSchemas["Task"]; requestedCall?: string | null | undefined }
-  | { section: Exclude<TraceSection, "timeline" | "calls"> }
+  | { section: Exclude<TraceSection, "timeline" | "calls" | "slice"> }
 );
 
 function emptyCalls(task: ApiSchemas["Task"]) {

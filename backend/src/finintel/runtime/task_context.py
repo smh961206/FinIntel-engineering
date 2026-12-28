@@ -105,7 +105,7 @@ def _offset(ms: int) -> str:
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}{fraction}"
 
 
-def _segment_id(task: Task) -> UUID | None:
+def task_segment_id(task: Task) -> UUID | None:
     data = _mapping(task.input_manifest.get("semantic_inputs"))
     if task.kind == "live_segment.correct":
         spec = _mapping(data.get("correction")) or data
@@ -1095,7 +1095,7 @@ async def read_task_contexts(
     if content_ids:
         rows = await db.execute(context_query().where(Content.id.in_(content_ids)))
         subjects = {row[0]: row for row in rows}
-    segment_ids = {task.id: _segment_id(task) for task in tasks}
+    segment_ids = {task.id: task_segment_id(task) for task in tasks}
     ids = {value for value in segment_ids.values() if value is not None}
     segments = {}
     if ids:

@@ -20,7 +20,7 @@ import {
   SquarePlay,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { billingCall } from "./billingNavigation";
 import { Link, useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 
@@ -43,6 +43,7 @@ import { Select } from "../components/ui/select";
 import { useSession } from "../session/SessionProvider";
 import { TaskColumns, TaskIcon, TaskRows } from "./TaskRow";
 import { TaskIdentifier, TaskMoreDetailsButton, TaskPanels } from "./TaskDetails";
+import { canTraceSlice, sliceReturn, reopenSlice } from "./taskSliceNavigation";
 import { visibleSession } from "./taskGuidance";
 import { useReviewReturn } from "./promptReviewNavigation";
 import {
@@ -845,7 +846,9 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   });
   const state: unknown = useLocation().state;
   const [requestedCall, setRequestedCall] = useState(() => billingCall(state, taskId));
-  const [moreOpen, setMoreOpen] = useState(!!requestedCall);
+  const [openSlice, setOpenSlice] = useState(() => !requestedCall && reopenSlice(state, taskId));
+  const [moreOpen, setMoreOpen] = useState(!!requestedCall || openSlice);
+  const sliceTrigger = useRef<HTMLButtonElement>(null);
   const reviewReturn = useReviewReturn(detailParams, task);
   if (
     !task ||
@@ -877,6 +880,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
 
   const session = visibleSession(task);
   const review = isPromptReviewKind(task.kind);
+  const back = sliceReturn(state, task);
   const liveTitle = task.context?.content_title || (task.content_id ? "关联内容名称未获取" : null);
   const heading = review ? taskKindTitle(task) : liveTitle || taskKindTitle(task);
   const creatorName = task.context?.creator_name;
@@ -895,7 +899,10 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     <Dialog
       open={moreOpen}
       onOpenChange={(open) => {
-        if (!open) setRequestedCall(null);
+        if (!open) {
+          setRequestedCall(null);
+          setOpenSlice(false);
+        }
         setMoreOpen(open);
       }}
     >
@@ -932,6 +939,28 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                     )}
                     {liveTarget.label}
                   </Link>
+                </Button>
+              )}
+              {back && (
+                <Button asChild size="compact" variant="secondary">
+                  <Link to={back.to} state={{ openSlice: back.source }}>
+                    <ArrowLeft aria-hidden />
+                    返回分片 #{back.sequence}
+                  </Link>
+                </Button>
+              )}
+              {canTraceSlice(task) && (
+                <Button
+                  ref={sliceTrigger}
+                  size="compact"
+                  variant="secondary"
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    setOpenSlice(true);
+                    setMoreOpen(true);
+                  }}
+                >
+                  同片追溯
                 </Button>
               )}
               <TaskMoreDetailsButton />
@@ -1012,7 +1041,12 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
         <RefreshWarning query={taskQuery} label="任务详情" />
         <div className="relative">
           <RefreshLine active={taskQuery.isRefetching} />
-          <TaskPanels task={task} requestedCall={task.id === taskId ? requestedCall : null} />
+          <TaskPanels
+            task={task}
+            openSlice={openSlice}
+            restoreSliceFocus={() => sliceTrigger.current?.focus()}
+            requestedCall={task.id === taskId ? requestedCall : null}
+          />
         </div>
       </div>
     </Dialog>
