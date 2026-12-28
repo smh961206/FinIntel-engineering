@@ -103,7 +103,13 @@ def protections(sid: UUID | InstrumentedAttribute[UUID]) -> dict[str, ColumnElem
             recording_files_retired()
             | RecordingRun.ended_at.is_(None)
             | RecordingRun.state.not_in(("STOPPED", "RECONNECT_WAIT"))
-            | RecordingRun.process_info["deferred_archive"].astext.is_not(None),
+            | RecordingRun.process_info["deferred_archive"].astext.is_not(None)
+            | RecordingRun.process_info["independent_video_recovery"].astext.is_not(None)
+            | RecordingRun.process_info["video_tail_recovery"].astext.is_not(None)
+            | RecordingRun.process_info["recovered_video_end_ms"].astext.is_not(None)
+            | RecordingRun.process_info["media_validation_state"].astext.in_(
+                ("PENDING", "PARTIAL")
+            ),
         )
         .correlate(LiveSession)
         .exists(),

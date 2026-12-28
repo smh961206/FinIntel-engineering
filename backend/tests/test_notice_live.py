@@ -371,3 +371,63 @@ def test_unknown_collector_capability_preserves_alerts_and_explicit_auth_failure
     assert "auth:" in scope.unverified_prefixes
     assert handoff.data["phase"] == "checking"
     assert handoff.data["valid_after"] == (NOW + SECOND).isoformat()
+
+
+@pytest.mark.parametrize("platform", ["douyin", "bilibili"])
+@pytest.mark.parametrize("outcome", ["LIVE", "OFFLINE", "UNKNOWN", "RESUME"])
+def test_new_stall_waits_for_fresh_poll_or_bounded_timeout(platform: str, outcome: str) -> None:
+    a = watch(platform, age=13)
+    c = a.cursor
+    assert c
+    live = LiveSession(id=uuid4(), account_id=a.account, state="ACTIVE", platform_state="LIVE")
+    c.state = "LIVE"
+    c.cursor_data = {
+        "session_id": str(live.id),
+        "probe_started_at": (NOW - 14 * SECOND).isoformat(),
+    }
+    run = RecordingRun(
+        id=uuid4(),
+        session_id=live.id,
+        state="RECORDING",
+        started_at=NOW - 60 * SECOND,
+        fence=2,
+        process_info={"media_stall_at": NOW.isoformat()},
+    )
+    lease = RecordingLease(
+        account_id=a.account,
+        session_id=live.id,
+        owner_id=str(run.id),
+        fence=2,
+        expires_at=NOW + 120 * SECOND,
+    )
+    memory: dict[str, object] = {}
+
+    def check(t: int, stalled: bool = True) -> list[str]:
+        return [
+            s.reason
+            for s in recording_signals(a, live, run, lease, stalled, memory, NOW + t * SECOND)
+        ]
+
+    assert check(10) == []
+    c.last_success_at = NOW + 15 * SECOND
+    assert check(15) == []  # 停滞之前发起的慢请求
+    if outcome == "RESUME":
+        run.process_info["input_last_media_at"] = (NOW + 16 * SECOND).isoformat()
+        assert check(17, False) == check(45, False) == []
+        assert not memory.get("stalled_since")
+    elif outcome == "OFFLINE":
+        c.state = live.platform_state = "OFFLINE"
+        live.state = "SUSPECT_END"
+        assert check(18, False) == check(60, False) == []
+        live.state = "CLOSED"
+        assert check(120, False) == []
+        assert not memory.get("stall_pending")
+    elif outcome == "UNKNOWN":
+        c.state = live.platform_state = "UNKNOWN"
+        assert check(29) == []
+        assert check(30) == ["RECORDING_STALLED"]
+    else:
+        c.cursor_data["probe_started_at"] = (NOW + SECOND).isoformat()
+        assert check(16) == ["RECORDING_STALLED"]
+        live.state = "SUSPECT_END"
+        assert check(22, False) == ["RECORDING_STALLED"]

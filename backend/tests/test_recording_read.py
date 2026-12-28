@@ -906,3 +906,35 @@ def test_process_is_session_scoped_and_does_not_expose_raw_metadata() -> None:
     assert "poll_last_success_at" in query
     assert "poll_next_at" in query
     assert "relative_path" not in query
+
+
+@pytest.mark.parametrize("missing", ["", "registration", "audit", "end"])
+def test_closed_independent_recovery_requires_registration_and_matching_evidence(
+    missing: str,
+) -> None:
+    row = retryable_row()
+    row.update(
+        session_state="CLOSED",
+        ended_at=DETECTED,
+        recording_state="INTERRUPTED",
+        recording_stop_reason="FAILURE",
+        registered=missing != "registration",
+        recorded_ms=10000,
+        run_info={
+            "stop_error_stage": "FINALIZE",
+            "stop_error_type": "FlvContinuityError",
+            "media_validation_state": "PARTIAL",
+            "recovered_video_end_ms": 10000,
+            "recovered_videos": 1,
+            "independent_video_recovery": {
+                "after_end": {} if missing == "audit" else {"event_id": 123, "added_ms": 10000},
+                "videos": [{"end_ms": 999 if missing == "end" else 10000}],
+            },
+        },
+    )
+    client, db = api()
+    db.execute.return_value.mappings.return_value = [row]
+    data = client.get("/live-sessions").json()["items"][0]
+    assert data["recording_state"] == ("INTERRUPTED" if missing else "RECOVERED")
+    assert data["recording_validation_state"] == "PARTIAL"
+    assert row["recording_state"] == "INTERRUPTED"

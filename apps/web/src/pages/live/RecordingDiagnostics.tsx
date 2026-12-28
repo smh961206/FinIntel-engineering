@@ -364,9 +364,11 @@ function DiagnosticReport({
     ? "暂无缺口核验数据"
     : gap
       ? `已确认 ${q.verified_gap_count} 处缺失 · 共 ${seconds(q.verified_gap_ms)}`
-      : q.incomplete
-        ? "暂无已确认缺口"
-        : "已核验范围内未发现缺口";
+      : q.incomplete && s.recording_runs?.at(-1)?.stop_error?.stage === "FINALIZE"
+        ? "核验未完成，暂无法判断录像完整性"
+        : q.incomplete
+          ? "暂无已确认缺口"
+          : "已核验范围内未发现缺口";
   const result = q && audio.rows.length ? "录像双轨 · " + recordingResult : recordingResult;
   const note = incomplete
     ? gap

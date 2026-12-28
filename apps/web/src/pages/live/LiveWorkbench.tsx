@@ -33,6 +33,7 @@ import { advanceSubtitle, buildSubtitleTracks, type SubtitleCue } from "./subtit
 import type { SyncedBookmarks } from "./useSyncedBookmarks";
 import { Playback, type PlayerMode } from "./Playback";
 import {
+  archiveFailure,
   canReadSummary,
   defaultReadingPanel,
   readingPanels,
@@ -981,6 +982,7 @@ export function LiveWorkbench({
                   if (!transcriptHoldRef.current) resetReview();
                 }}
                 onPosition={trackPosition}
+                archiveFailed={archiveFailure(session)}
                 archivePending={
                   session.recording_state === "STOPPED" &&
                   session.recording_validation_state === "PENDING"

@@ -171,6 +171,7 @@ export function Playback({
   onLive,
   onPosition,
   recording,
+  archiveFailed = false,
   archivePending,
   liveConfirmed,
   retrying,
@@ -194,6 +195,7 @@ export function Playback({
   onLive: () => void;
   onPosition: (ms: number | null, replaying: boolean, wantsPlay: boolean, muted: boolean) => void;
   recording: boolean;
+  archiveFailed?: boolean;
   archivePending: boolean;
   liveConfirmed: boolean;
   retrying: boolean;
@@ -1116,22 +1118,26 @@ export function Playback({
                 <span className="absolute bottom-2 left-2 size-1 rounded-full bg-accent/40" />
               </div>
               <p className="text-sm font-semibold text-ink">
-                {waiting
-                  ? "正在等待续录片段"
-                  : recording
-                    ? "正在等待首批可播放的直播片段"
-                    : archivePending
-                      ? "正在登记已封存的录像"
-                      : "暂无可播放的本地视频"}
+                {archiveFailed && !indexFailure
+                  ? "录像封存失败，回放暂不可用"
+                  : waiting
+                    ? "正在等待续录片段"
+                    : recording
+                      ? "正在等待首批可播放的直播片段"
+                      : archivePending
+                        ? "正在登记已封存的录像"
+                        : "暂无可播放的本地视频"}
               </p>
               <p className="mt-1 max-w-64 text-xs leading-5 text-muted">
-                {waiting
-                  ? "直播源恢复后将自动跟随。"
-                  : recording
-                    ? "录制片段生成后，会在这里自动显示。"
-                    : archivePending
-                      ? "归档就绪后会自动显示回放。"
-                      : "当前场次暂无可回看的本地录像。"}
+                {archiveFailed && !indexFailure
+                  ? "请查看录制诊断中的封存记录。已核验并登记的片段可在这里回放。"
+                  : waiting
+                    ? "直播源恢复后将自动跟随。"
+                    : recording
+                      ? "录制片段生成后，会在这里自动显示。"
+                      : archivePending
+                        ? "归档就绪后会自动显示回放。"
+                        : "当前场次暂无可回看的本地录像。"}
               </p>
               {waiting && (
                 <Button size="compact" onClick={stopFollowing}>

@@ -3,7 +3,7 @@
 import json
 import logging
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from itertools import pairwise
@@ -125,6 +125,7 @@ def scan_media_gaps(
     origin: int,
     *,
     audio_joins: list[list[int]] | None = None,
+    check_idle: Callable[[], None] | None = None,
 ) -> tuple[Gap, ...]:
     """交集才表示音视频均未覆盖。视频低帧率或单轨节奏变化不会误报双轨断流。"""
     last: dict[str, Decimal] = {}
@@ -132,6 +133,8 @@ def scan_media_gaps(
     coverage: list[tuple[int, int]] = []
     prior_audio: list[tuple[Decimal, Decimal]] = []
     for video in videos:
+        if check_idle:
+            check_idle()
         tracks = _packet_ranges(folder / video.name)
         if audio_joins is not None and coverage:
             left, right = coverage[-1][1], video.start_ms
@@ -159,11 +162,18 @@ def scan_media_gaps(
 
 
 def media_gap_evidence(
-    folder: Path, videos: Sequence[Video], origin: int, manifest: dict[str, Any]
+    folder: Path,
+    videos: Sequence[Video],
+    origin: int,
+    manifest: dict[str, Any],
+    *,
+    check_idle: Callable[[], None] | None = None,
 ) -> tuple[Gap, ...]:
     audio_joins: list[list[int]] = []
     try:
-        gaps = scan_media_gaps(folder, videos, origin, audio_joins=audio_joins)
+        gaps = scan_media_gaps(
+            folder, videos, origin, audio_joins=audio_joins, check_idle=check_idle
+        )
     except (OSError, ValueError, KeyError, ArithmeticError, subprocess.SubprocessError) as exc:
         # 派生核验故障不能使已收到且经过原封存门禁的录像丢失。
         logger.warning("媒体缺口核验延期 type=%s", type(exc).__name__)

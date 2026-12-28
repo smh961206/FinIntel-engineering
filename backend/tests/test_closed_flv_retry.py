@@ -1,0 +1,62 @@
+from datetime import UTC, datetime
+from pathlib import Path
+from unittest.mock import Mock, patch
+from uuid import uuid4
+
+import pytest
+
+from finintel.db.models import LiveSession, RecordingRun
+from finintel.recording.flv_retry import RecordingBusy, eligible
+from finintel.recording.lease import Video
+from finintel.recording.media_discontinuity import media_gap_evidence
+from finintel.recording.supervisor import verify_closed_videos
+
+
+def test_only_interrupted_automatic_closed_flv_is_eligible() -> None:
+    now = datetime.now(UTC)
+    live = LiveSession(id=uuid4(), state="CLOSED", platform_state="OFFLINE", ended_at=now)
+    info = dict(
+        continuous=True,
+        synthetic=False,
+        auto_identity="fixture",
+        input_protocol="FLV",
+        stop_error_stage="FINALIZE",
+        stop_error_type="FlvContinuityError",
+        input_capture={"format": "flv"},
+    )
+    run = RecordingRun(session_id=live.id, state="INTERRUPTED", ended_at=now, process_info=info)
+    assert eligible(live, run)
+    for change in (
+        {"manual_stop": True},
+        {"synthetic": True},
+        {"input_protocol": "HLS"},
+        {"stop_error_type": "TimeoutExpired"},
+        {"recovered_video_end_ms": 12},
+        {"stop_error_stage": "CAPTURE"},
+        {"deferred_archive": {"kind": "source"}},
+        {"auto_identity": None},
+        {"input_capture": None},
+    ):
+        run.process_info = {**info, **change}
+        assert not eligible(live, run)
+    run.process_info = info
+    live.state = "SUSPECT_END"
+    assert not eligible(live, run)
+    live.state = "CLOSED"
+    run.session_id = uuid4()
+    assert not eligible(live, run)
+
+
+def test_new_protection_interrupts_before_decode_or_gap_probe(tmp_path: Path) -> None:
+    check = Mock(side_effect=RecordingBusy("另一个账号开播"))
+    (tmp_path / "video.csv").write_text("video-000000.mkv,0,10\n")
+    video = Video("video-000000.mkv", "digest", 1, 0, 10000)
+    with (
+        patch("finintel.recording.supervisor._sealed", return_value=[video]),
+        patch("subprocess.run") as decoder,
+    ):
+        with pytest.raises(RecordingBusy):
+            verify_closed_videos(tmp_path, 0, check_idle=check)
+        with pytest.raises(RecordingBusy):
+            media_gap_evidence(tmp_path, [video], 0, {}, check_idle=check)
+        decoder.assert_not_called()

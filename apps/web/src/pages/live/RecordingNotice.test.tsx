@@ -1173,3 +1173,77 @@ it("清理页区分共享保护和已核对的实收，不提供整场删除操�
   expect(screen.getByText(/已删除的副本合计 4.0 KiB/)).toBeVisible();
   expect(screen.queryByRole("button", { name: /删除|立即清理/ })).toBeNull();
 });
+
+it("下播封存失败与独立恢复分阶段提示，保留原错误和清理保护", async () => {
+  const user = userEvent.setup();
+  const run: ApiSchemas["RecordingRunTrace"] = {
+    run_no: 1,
+    started_at: sample.detected_at,
+    ended_at: "2026-12-18T01:17:00Z",
+    archive: "PENDING",
+    retired: false,
+    stop_reason: "FAILURE",
+    stop_error: {
+      stage: "FINALIZE",
+      exception_type: "FlvContinuityError",
+      ffmpeg_error_code: "EARLY_EXIT",
+    },
+  };
+  const failed: ApiSchemas["LiveSession"] = {
+    ...sample,
+    ended_at: "2026-12-18T01:18:00Z",
+    session_state: "CLOSED",
+    platform_state: "OFFLINE",
+    recording_state: "INTERRUPTED",
+    recording_stop_reason: "FAILURE",
+    recording_validation_state: "PENDING",
+    recorded_ms: 0,
+    recording_runs: [run],
+  };
+  const view = render(
+    <RecordingDiagnostics
+      session={failed}
+      gapPending={true}
+      playback={{ index: { session_id: sample.id, items: [] } }}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "录制诊断" }));
+  expect(screen.getByText("已结束 · 录像封存失败")).toBeVisible();
+  expect(screen.getByText("封存失败，尚无可播放片段")).toBeVisible();
+  expect(screen.queryByText("本地流已保存，正在封存")).toBeNull();
+  view.rerender(
+    <RecordingDiagnostics
+      session={{
+        ...failed,
+        recording_state: "RECOVERED",
+        recording_stop_reason: null,
+        recording_validation_state: "PARTIAL",
+        recorded_ms: 4538426,
+        recording_runs: [
+          {
+            ...run,
+            archive: "PARTIAL",
+            mkv_count: 76,
+            first_registered_at: "2026-12-18T01:25:00Z",
+          },
+        ],
+      }}
+      gapPending={true}
+      playback={{
+        index: {
+          session_id: sample.id,
+          items: [{ kind: "VIDEO", segment_id: "one", start_ms: 0, end_ms: 60000 }],
+        },
+      }}
+    />,
+  );
+  expect(screen.getByText("已结束 · 录像已恢复")).toBeVisible();
+  expect(screen.getByText("恢复录像登记")).toBeVisible();
+  expect(screen.getByText("已索引 1 段录像")).toBeVisible();
+  expect(screen.getByText("已恢复 76 片，临时分片待复核")).toBeVisible();
+  expect(screen.getByText(/受保护 · 未启用自动回收/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "复制诊断信息" }));
+  const copy = await navigator.clipboard.readText();
+  expect(copy).toContain("另有处理器记录（FFmpeg EARLY_EXIT）");
+  expect(copy).toContain("FlvContinuityError");
+});

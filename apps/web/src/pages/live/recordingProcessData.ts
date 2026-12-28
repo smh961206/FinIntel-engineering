@@ -1,7 +1,7 @@
 import type { GapPlayer } from "./confirmedGap";
 import type { ApiSchemas } from "../../api/client";
 import { formatBeijingTime, formatBytes } from "../../lib/utils";
-import { recordingStatus, sessionStatus } from "./sessionPresentation";
+import { archiveFailure, recordingStatus, sessionStatus } from "./sessionPresentation";
 import { candidateFailureLabel, reasons, stopErrorLabel } from "./recordingLabels";
 
 type Session = ApiSchemas["LiveSession"];
@@ -134,7 +134,12 @@ function events(s: Session) {
     if (run.ended_at)
       items.push({
         at: run.ended_at,
-        title: "本次运行结束",
+        title:
+          run.stop_error?.stage === "FINALIZE"
+            ? "录像封存失败"
+            : run.stop_error?.stage === "PUBLISH"
+              ? "录像清单发布失败"
+              : "本次运行结束",
         detail:
           label + " · " + (run.stop_reason ? reasons[run.stop_reason] : "未记录原因") + continued,
         warning: !!error || abnormalStop(run),
@@ -143,8 +148,13 @@ function events(s: Session) {
     if (run.first_registered_at)
       items.push({
         at: run.first_registered_at,
-        title: "首片录像登记",
-        detail: label + "运行 · MKV",
+        title:
+          run.archive === "PARTIAL" && run.stop_error && run.mkv_count
+            ? "恢复录像登记"
+            : "首片录像登记",
+        detail:
+          label + "运行 · MKV" + (run.mkv_count ? " · 共 " + String(run.mkv_count) + " 片" : ""),
+        recovery: !!run.stop_error && run.archive === "PARTIAL" && !!run.mkv_count,
       });
   }
   if (s.ended_at) items.push({ at: s.ended_at, title: "场次结束", detail: "场次记录的结束时间" });
@@ -194,7 +204,9 @@ export function captureHealth(s: Session, stale = false) {
   const state = recordingStatus(s).label;
   return {
     label: state === "UNKNOWN" ? "录制状态待确认" : state,
-    warning: ["录制中断", "录制失败", "需核查权限", "等待自动重试", "等待重连"].includes(state),
+    warning:
+      archiveFailure(s) ||
+      ["录制中断", "录制失败", "需核查权限", "等待自动重试", "等待重连"].includes(state),
   };
 }
 
@@ -274,14 +286,22 @@ export function processData(s: Session, playback: PlaybackEvidence) {
   const runs = s.recording_runs ?? [];
   const latest = runs.at(-1);
   const status = [sessionStatus(s).label, recordingStatus(s).label].filter(Boolean).join(" · ");
-  const archive = latest
-    ? "第 " + String(latest.run_no) + " 次 · " + archiveLabels[latest.archive]
-    : s.recording_validation_state === "PENDING"
-      ? "归档或核验待完成"
-      : s.recording_validation_state === "PARTIAL"
-        ? "临时分片待复核"
-        : "暂无逐次封存记录";
-  const poll = { LIVE: "直播中", OFFLINE: "未开播", UNKNOWN: "待确认" }[s.platform_state];
+  const archive = archiveFailure(s)
+    ? latest?.mkv_count
+      ? "封存异常，已有录像登记"
+      : "封存失败，待恢复"
+    : latest?.archive === "PARTIAL" && latest.mkv_count && latest.stop_error
+      ? "已恢复 " + String(latest.mkv_count) + " 片，临时分片待复核"
+      : latest
+        ? "第 " + String(latest.run_no) + " 次 · " + archiveLabels[latest.archive]
+        : s.recording_validation_state === "PENDING"
+          ? "归档或核验待完成"
+          : s.recording_validation_state === "PARTIAL"
+            ? "临时分片待复核"
+            : "暂无逐次封存记录";
+  const poll = { LIVE: "直播中", OFFLINE: s.ended_at ? "已下播" : "平台已离线", UNKNOWN: "待确认" }[
+    s.platform_state
+  ];
   const health = captureHealth(s, playback.stale);
   const stages = [
     [
@@ -301,7 +321,16 @@ export function processData(s: Session, playback: PlaybackEvidence) {
           ],
         ]
       : []),
-    ["本地回放", playbackLabel(playback)],
+    [
+      "本地回放",
+      archiveFailure(s) &&
+      playback.index &&
+      !playback.failed &&
+      !playback.index.live &&
+      !playback.index.items.length
+        ? "封存失败，尚无可播放片段"
+        : playbackLabel(playback),
+    ],
     ["外部上传", "未接入上传服务"],
     ["多格式清理", files.released ? "已回收副本 " + files.released : "受保护 · 未启用自动回收"],
   ];
