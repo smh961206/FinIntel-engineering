@@ -15,7 +15,9 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import Session
 
+from finintel.app_runtime import RuntimeContext
 from finintel.db.models import Task
+from finintel.entrypoints import scheduler as service
 from finintel.runtime import scheduler
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.queue import DispatchReport, OutboxClaim, OutboxDispatcher
@@ -97,6 +99,29 @@ def test_scheduler_entrypoint_uses_fair_selection(
         assert asyncio.run(scheduler.run_scheduler(once=True)) == 0
         assert lock.await_count == 100
         assert [call.args[1].int for call in lock.await_args_list[:2]] == [1, 301]
+
+
+def test_compose_scheduler_uses_fair_selection(db: Connection) -> None:
+    insert(db, range(1, 301), "a")
+    insert(db, range(301, 302), "b", seconds=1)
+    context = Mock(database=runtime_for(db).database, close=AsyncMock())
+    config = load_runtime_config()
+    with (
+        patch.object(RuntimeContext, "build", return_value=context),
+        patch.object(service, "runtime_config_from_environment", return_value=config),
+        patch.object(service, "require_recovery_marker"),
+        patch.object(service, "queue_database_url", return_value="fixture"),
+        patch.object(service, "ProcrastinateGateway"),
+        patch.object(service, "run_scheduler_loop") as loop,
+        patch.object(service, "patrol"),
+        patch.object(service, "write_heartbeat"),
+        patch.object(asyncio, "get_running_loop", return_value=Mock()),
+    ):
+        asyncio.run(service.run_scheduler_service())
+    assert loop.await_args is not None
+    runtime = loop.await_args.kwargs["runtime"]
+    page = asyncio.run(runtime._waiting_task_ids(limit=100))
+    assert [key.int for key in page[:2]] == [1, 301]
 
 
 def test_ordinary_page_matches_runtime_filters_and_priority(db: Connection) -> None:

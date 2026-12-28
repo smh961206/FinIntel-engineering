@@ -21,7 +21,7 @@ from finintel.runtime.bootstrap import (
 )
 from finintel.runtime.queue import OutboxDispatcher, ProcrastinateGateway
 from finintel.runtime.scheduler import run_scheduler_loop
-from finintel.runtime.service import TaskRuntime
+from finintel.runtime.worker_catchup import SchedulerRuntime
 
 
 async def run_scheduler_service() -> None:
@@ -32,7 +32,7 @@ async def run_scheduler_service() -> None:
         schema_revision=CURRENT_MIGRATION_REVISION,
         business_tables=EXPECTED_BUSINESS_TABLES,
     )
-    runtime = TaskRuntime(
+    runtime = SchedulerRuntime(
         context.database,
         limits=config.queues.limits,
         config=config,
