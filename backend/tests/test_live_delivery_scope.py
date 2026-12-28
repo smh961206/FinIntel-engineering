@@ -39,6 +39,9 @@ def test_list_and_detail_scope_both_materialized_sets() -> None:
     asyncio.run(stage_overview(db, first))
     for call, ids in zip(db.execute.await_args_list[:2], ([first, second], [first]), strict=True):
         query = call.args[0]
+        if ids == [first]:
+            assert call.args[1] == {"stage_content": first}
+            query = query.params(**call.args[1])
         sql = _sql(query)
         assert "delivery_owner.content_id IN (" in sql
         assert "finintel.tasks.state = 'FAILED' AND finintel.tasks.content_id IN (" in sql
@@ -47,7 +50,14 @@ def test_list_and_detail_scope_both_materialized_sets() -> None:
         assert "tasks_1.created_at > finintel.tasks.created_at" in sql
         assert str(first) not in sql
         values = list(query.compile(dialect=PG_DIALECT()).params.values())
-        assert values.count(ids) >= 2
+        if ids == [first]:
+            # 交付、恢复、尝试与主查询必须引用同一个绑定值。
+            assert sql.count("content_id IN (%(stage_content)s::UUID)") == 2
+            assert sql.count("content_id = %(stage_content)s::UUID") == 2
+            assert query.compile(dialect=PG_DIALECT()).params["stage_content"] == first
+            assert second not in values
+        else:
+            assert values.count(ids) >= 2
         assert [second] not in values
 
 
@@ -97,7 +107,7 @@ def test_overview_skips_full_manifest_and_segment_scan_for_healthy_rows() -> Non
     assert {key for _, _, key in tasks} == {UUID(int=1), UUID(int=2)}
     correct, summary = health
     assert (correct.retries, correct.failures, summary.state) == (1, 1, "SUCCESS")
-    query = db.execute.await_args.args[0]
+    query = db.execute.await_args.args[0].params(**db.execute.await_args.args[1])
     assert "THEN finintel.tasks.input_manifest END" in _sql(query)
 
 

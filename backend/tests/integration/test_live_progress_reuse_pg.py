@@ -43,29 +43,34 @@ def _job(content: UUID, session: UUID) -> Task:
     )
 
 
-async def _publish(database: Database, session: UUID, content: UUID, task: UUID) -> None:
+async def _publish(
+    database: Database, session: UUID, content: UUID, task: UUID, *, line_count: int = 1
+) -> None:
     now = datetime.now(UTC)
-    line = Line(
-        anchor_id=uuid4(),
-        raw_version_id=uuid4(),
-        corrected_version_id=uuid4(),
-        start_ms=0,
-        end_ms=1000,
-        precision="SEGMENT",
-        raw_text="合成原稿",
-        text="合成校对",
-    )
+    lines = [
+        Line(
+            anchor_id=uuid4(),
+            raw_version_id=uuid4(),
+            corrected_version_id=uuid4(),
+            start_ms=i * 1000,
+            end_ms=(i + 1) * 1000,
+            precision="SEGMENT",
+            raw_text="合成原稿",
+            text="合成校对",
+        )
+        for i in range(line_count)
+    ]
     frozen = summarize(
         session_id=session,
         content_id=content,
         ended_at=now,
         sealed_at=now,
-        extent=1000,
-        audio=[(0, 1000)],
-        lines=[line],
+        extent=line_count * 1000,
+        audio=[(0, line_count * 1000)],
+        lines=lines,
         gaps=[],
     )
-    block = SummaryBlock(heading="合成主题", text="合成内容", anchor_ids=(line.anchor_id,))
+    block = SummaryBlock(heading="合成主题", text="合成内容", anchor_ids=(lines[0].anchor_id,))
     view = LiveTranscriptSummary(
         session_id=session,
         content_id=content,
@@ -76,7 +81,7 @@ async def _publish(database: Database, session: UUID, content: UUID, task: UUID)
         title="合成报告",
         brief=block,
         sections=(block,),
-        citations=(line,),
+        citations=tuple(lines),
         gaps=frozen.gaps,
         transcribed_bps=frozen.transcribed_bps,
         limitations=(),

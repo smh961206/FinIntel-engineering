@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -2831,18 +2832,20 @@ const redoTask = "8416a2f2-4ef7-47e8-95f3-455ffd9d8e9a";
 async function renderReprocess(
   extra: Partial<ApiSchemas["LiveSession"]>,
   report?: ApiSchemas["LiveTranscriptSummary"],
+  onDetail?: () => void,
 ) {
   server.use(
-    http.get(directory + "/" + session.id, () =>
-      HttpResponse.json({
+    http.get(directory + "/" + session.id, () => {
+      onDetail?.();
+      return HttpResponse.json({
         ...session,
         session_state: "CLOSED",
         ended_at: "2026-12-17T00:03:00Z",
         recording_state: "STOPPED",
         ai_state: "COMPLETED",
         ...extra,
-      }),
-    ),
+      });
+    }),
     http.get(content + "/transcript", () =>
       HttpResponse.json({
         items: [first, { ...first, id: "part-2", part_no: 2 }],
@@ -3279,6 +3282,31 @@ const closedWithProgress: ApiSchemas["LiveSession"] = {
     task_id: taskFixture.id,
   },
 };
+
+it("已发布同场总结首读只查一次详情，新的报告版本重新核验", async () => {
+  const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+  const read = vi.fn();
+  const user = await renderReprocess(closedWithProgress, publishedReport, read);
+  await user.click(await screen.findByRole("button", { name: "总结" }));
+  await screen.findByRole("button", { name: "重新生成总结" });
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["live", "detail", session.id] });
+  server.use(
+    http.get(content + "/live-summary", () =>
+      HttpResponse.json({ ...publishedReport, version: "d".repeat(64) }),
+    ),
+  );
+  const source = BrowserEventSource.instances.at(-1);
+  if (!source) throw new Error("没有事件连接");
+  act(() => {
+    source.dispatchEvent(
+      new MessageEvent("stream.reset", { data: JSON.stringify({ reason: "cursor_expired" }) }),
+    );
+  });
+  await waitFor(() =>
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["live", "detail", session.id] }),
+  );
+});
 
 it("只从总结页重新生成，打开仅预览一次，取消不提交，确认绑定本次摘要", async () => {
   const bodies: unknown[] = [];

@@ -1,5 +1,6 @@
 """会话只读投影，供查询与 SSE 重建快照共用。"""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
@@ -1065,6 +1066,9 @@ def build_live_router(
     database: Database, require_session: Callable[..., Awaitable[Any]]
 ) -> APIRouter:
     router = APIRouter(tags=["live"], dependencies=[Depends(require_session)])
+    # 多标签恢复会同时重读长场。在打开事务前排队，给其他 API 留出连接。
+    # 不跨请求复用结果，排到后重新核验可见性、当前版本和任务状态。
+    detail_slots = asyncio.Semaphore(2)
 
     @router.get("/live-sessions/{session_id}/polls", operation_id="listLivePolls")
     async def list_live_polls(session_id: UUID, before: UUID | None = None) -> LivePollPage:
@@ -1129,7 +1133,7 @@ def build_live_router(
 
     @router.get("/live-sessions/{session_id}", operation_id="getLive")
     async def get_live(session_id: UUID, include_processing: bool = False) -> SessionDetail:
-        async with database.session() as db:
+        async with detail_slots, database.session() as db:
             await page_snapshot(db)
             transaction = db.get_transaction()
             rows = list((await db.execute(detail_query(session_id))).mappings())
