@@ -1168,7 +1168,8 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
-    poll_history_20261228: 本机 e0a5a509 已部署。三账号更新后轮询成功，模拟双平台含最终关场，待真实新场次核对。见 docs/development/M1-05.md。
+    replay_recovery_20261228: 抖音真实场次已独立登记 76 段，Chrome 三处解码通过。空闲补偿已上线，修复后新自然故障待验。见 docs/development/M1-02/ldx-replay-20261228.md。
+    poll_history_20261228: 本机 e0a5a509 已部署。实播关场样本 803 轮，789 次 LIVE、14 次 OFFLINE，耗时均有记录。双平台连续场次待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     status: in_progress
     history: docs/history/progress/M1-02.yaml
     remaining: 已交六场基线，独立应录清单缺失，漏录率与真实开播延迟待验。12 月 27 日抖音 11:08 与 12 月 26 日 B 站 21:19 场的录制运行已全部退役，停止这两场的恢复补登、媒体核验与回放复验，保留历史证据。取得授权且录制保护通过后，优先复核 12 月 27 日抖音 10:54 与 12 月 26 日 B 站 18:58 场封存、双轨缺口和实际回放。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。扩展临时库并发、关场更正、候选部署与作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
@@ -1350,6 +1351,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-05:
+    replay_recovery_20261228: 真实恢复样本 PARTIAL，预览可释放 0 字节，保留所有原件。生产清理关闭。见 docs/development/M1-02/ldx-replay-20261228.md。
     status: in_progress
     evidence: [docs/development/M1-05.md, backend/tests/integration/test_recording_reclaim.py]
     requirement_documents: [docs/adr/ADR-134.md, docs/adr/ADR-322.md, docs/architecture/capture-media.md, docs/product/PRD.md]
@@ -1424,6 +1426,7 @@ tasks:
       - backend/tests/integration/test_task_delivery_pg.py
       - backend/src/finintel/runtime/task_timeline.py
   M1-09:
+    replay_recovery_20261228: 下播前停滞首次提醒增加同场探测复核，本机调度器已发布。修复后自然下播告警待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     release_f0c9fa27: 94c892bc 先冻结再确认已上线。e9664980 合成 1440、390、320 像素通过，双标签保留两条新提醒，取消、过期与防重通过。通知页 CsBcgRZD 更新为 Cb0_XBVn，与验收文件逐字节一致。未改真实通知。
     status: in_progress
     browser_candidate: 3c62cfcd 原包三宽合成主流程通过，失权、过期与历史返回限 1440 和 320 像素。本轮另见 release_f0c9fa27。
@@ -1620,6 +1623,7 @@ tasks:
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
     remaining: ADR-326 P0-05 登录后隔离模拟快照 503、403 及真实恢复通过。后续核对导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
+    replay_recovery_20261228: UI-042 已区分下播、封存异常和录像恢复。桌面 Chrome 实场抽测及 390 像素合成通过。见 docs/development/M1-02/ldx-replay-20261228.md。
     playback_long_verified: 2026-12-28 18:50 UI-042，已封存 160 段长场分段实测，d79d1844 修复片头未校时原稿提前显示和加速回看进度滞后，仅更新 Web。700/700 通过。线上同段 2、3 倍速复查未再提前显示，3 倍速仍有掉帧。录制器不变，未连续验完整场，见 docs/development/R2.md。
     playback_smooth: 2026-12-28 18:38 UI-042，a129eb9d 与 11370e5e 仅更新 Web。复用归档缓冲，校准步进、落点和逐字稿高亮，修复自动恢复时控件重现。697/697、Chrome 合成全套和最终挂载包播放器专项通过。录制器未变。新版真实长场与实体双机待验，见 docs/development/R2.md。
     playback_simple: 2026-12-28 18:10 UI-042，ADR-325，a223f299 仅独立发布 Web。播放器常用操作精简，原功能保留。691/691、Chrome 合成全套和上线挂载包播放器专项通过，录制器不变。新版真机与实体双机待验，见 docs/development/R2.md。
@@ -1627,7 +1631,7 @@ tasks:
     playback_preload: 2026-12-28 17:46 UI-042，549c7c53 修复当前直播与任务标签抢先读取详情，整组连续两轮 690/690 通过。仅独立发布 Web，录制器不变。部署前后隔离 Chrome 两种宽度延迟加载验证通过，见 docs/development/R2.md。
     playback_sync: 2026-12-28 17:34 UI-042，ADR-324，8887e7f0 在 progress-1794a492 上独立发布 API 和 Web。收藏同步、备注和 A-B 循环已分层验证。当时整组预加载等待未通过，已在 playback_preload 复验。长场抽测见 playback_real，双机待验，见 docs/development/R2.md。
     playback_p1: 2026-12-28 17:13 UI-042，ADR-323，04fd9a2c 在 ai-320-2023ef8b 基础上独立更新本机 API 和 Web，纯音频、剧场模式、本机重点收藏已通过挂载包合成样本验证。录制器不变。长场抽测见 playback_real，移动真机待验，见 docs/development/R2.md。
-    recording_process: UI-042、D07-09、D07-15。3d218ad1 合入，诊断、轮询历史及封存统计按 e0a5a509 范围本机部署。待自然实播和真机，外部上传和生产回收未接入。见 docs/development/M1-05.md。
+    recording_process: UI-042、D07-09、D07-15。3d218ad1 合入，诊断、轮询历史及封存统计按 e0a5a509 范围本机部署。已核对一场自然下播，修复后新实播和移动真机待验，外部上传和生产回收未接入。见 docs/development/M1-05.md。
     playback_controls: 2026-12-28 16:34 UI-042 播放器 P0 随 eace112b 本机 Web 独立上线，含 0bc66ad8 移除底栏和 e1fb14e7 四项优化。挂载包通过合成 MP4、HLS 浏览器回归。真实长场、登录态及真机待验，见 R2.md。
     ai_progress_320:
       status: in_progress

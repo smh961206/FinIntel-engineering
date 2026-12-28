@@ -152,6 +152,41 @@ def test_extended_rewind_requires_a_unique_dual_track_anchor(case: str) -> None:
     assert timeline.rebased_epochs == 0
 
 
+def test_long_tail_replay_keeps_raw_evidence_and_rejects_unproven_continuation() -> None:
+    # 19:41 场重传 251 个音视频标签后又发出新帧。不能丢弃后续新画面，
+    # 也不能据此把超过两秒的回退当作正常封存。独立 MKV 另行核验。
+    start = 921400705
+    group = sorted(
+        [
+            *(
+                label(
+                    9,
+                    start + round(3818 * i / 84),
+                    (b"\x17" if not i else b"\x27") + b"\x01\0\0\0" + bytes([i]),
+                )
+                for i in range(85)
+            ),
+            *(
+                label(8, start + 12 + round(3831 * i / 165), b"\xaf\x01" + bytes([i]))
+                for i in range(166)
+            ),
+        ],
+        key=timestamp,
+    )
+    marker = label(18, 0, b"metadata")
+    next_frame = label(9, start + 3863, b"\x27\x01\0\0\0after")
+    source = HEADER + b"".join([*group, marker, *group, next_frame])
+    raw = FlvTimeline(repair=False)
+    raw.feed(source)
+    assert raw.media_tags == 503
+    assert raw.elapsed_ms == 3863
+    derived = FlvTimeline(repair=True)
+    with pytest.raises(FlvContinuityError, match="修整超限"):
+        derived.feed(source)
+    assert derived.last_dts == start + 3818
+    assert derived.duplicate_tags == derived.rebased_epochs == 0
+
+
 def test_repeated_tail_does_not_prove_the_first_video_rewind() -> None:
     # 11:08 场。脚本头后音频与此前相同，视频负载不同，第二组又重复第一组。
     # 后两组相同不能反证首次回拨安全，也不能以音频摘要删除新画面。

@@ -1,0 +1,40 @@
+# 12 月 28 日晚间抖音下播与回放复核
+
+M1-02、M1-05、M1-09、M1-11，UI-042、D07-09、D07-15。关联 [ADR-300](../../adr/ADR-300.md) 和 [ADR-322](../../adr/ADR-322.md)。时间均为北京时间。以下为单场证据，不替代双平台连续实播与完整性验收。
+
+## 场次 43c0548f
+
+| 时间 | 原始证据 |
+| --- | --- |
+| 19:41:52 | 发现直播，首次媒体耗时 702 毫秒。全场 803 轮均有耗时，789 次直播，14 次离线。 |
+| 20:57:36 至 20:57:55 | 最后收件后 4 秒出现停滞，20:57:50 发紧急通知。首次离线探测耗时 22.304 秒，结果晚于提醒约 5 秒。 |
+| 20:58:05 | 运行以 FINALIZE / FlvContinuityError 结束。另有处理器 EARLY_EXIT，不能据此断定二者因果。 |
+| 20:59:58 至 21:00:08 | 关场，原通知随后解除。 |
+| 21:06:20 | 既有独立录像更正已登记。此次排查未重复写索引，也不能归功于稍后发布的自动补偿。 |
+
+复核 5 份原始输入共 1,129,655,437 字节及摘要。严格派生在视频标签 295287 拒绝。脚本头后关键帧 DTS 从 921404523 回退至 921400705，超出 2 秒锚点处理上限。只读逐标签比对确认连续 251 个音视频标签与之前逐字节相同，随后仍有新帧。保留原始材料，未放宽阈值、未裁尾。独立 MKV 可回放，原 FLV 派生仍拒绝。
+
+- 76 段录像累计 4,538,426 毫秒，时间轴跨度 4,538,454 毫秒。14 个片间空档合计 28 毫秒，未发现已核实的片内双轨缺口。缺少独立应录清单，不能推出整场零漏录。
+- 实际 API 读取为 CLOSED / RECOVERED / PARTIAL。回放派生路径按 0、2281277、4500952 毫秒抽取三段，ffprobe 检出双轨，FFmpeg 严格解码各 3 秒通过。发布后独立 Chrome 登录本机，实际三个位置均解出 1088 × 1920 视频帧及音频，诊断出现“录像已恢复”，未见原空态。未连续播放整场。
+- 保护通过后运行 check_recording_evidence.py --since 2026-12-28T16:56:32+08:00 --closed-preview。部分核验阻止检查文件，候选容量未知，可释放 0 字节。未删除、转移或覆盖真实文件。
+
+## 同因排查及改动
+
+按数据库可见性、退役标记、非合成运行、视频登记和历史通知交叉复核。检查 27 个账号（抖音 18、B 站 9），历史样本覆盖 5 位博主 81 场、166 次运行。当前可见未退役的 4 场 6 次运行均有登记。12 月 27 日 11:08 抖音场次 232674d4 也有 FLV 连续性异常，已隐藏或退役，未补登。另有两场抖音临近关场停滞，B 站 9ac1668a 有 5 次场中提醒，不能仅依时间判为误报。未逐个读取其他博主的媒体内容。
+
+- notice_live 首次停滞区分旧直播结果和新探测。原有紧急事件保留解除证据，录制器不会因等待通知而延迟重连。
+- reconcile、flv_retry、deferred_archive、supervisor、media_discontinuity 对确定的最终 FLV 异常优先核验独立 MKV。空闲补偿只选同代次近期候选，逐片让行，不重复登记。重新开播时已启动的一次检查可能需运行至当前步骤结束。
+- live_read、reclaim_status 与直播工作台、播放器、诊断时间轴分别反映平台、封存、可回放范围和副本保护。恢复后保留失败记录及未核验状态。
+
+## 交付与回归
+
+修复 49aaf664，测试 ab8e29fb，主线 fe875303 已推送。按 ccda9caa 中本项改动与实际挂载基线逐项核对，在 finintel-demo 持发布锁独立切换 Web、Scheduler、API、Collector。每次先从主线执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service 服务名`，切换前复查，均无受保护对象。逐个 --no-deps，另外 8 个实例保持不变。前三次保留原录制器，最后 21:32:28 单独切换录制器，重启计数 0，健康正常。逐服务记录位于本机 data/releases/replay-ccda9caa-ldx-release-43c 下的 *.verified.json。无迁移，无 Worker 切换。回退须重新持锁核对当前基线和保护，按服务恢复原挂载，保留独立恢复审计及媒体。
+
+下列通过项退出 0。各组有重叠，不累计。
+
+- backend 下 `PYTHONPATH=src:tests .venv/bin/python -B -m pytest -q tests/test_{notice_live,recording_read,closed_flv_retry,recording_diagnostics_unit,recording_prefix,recording_supervisor,media_discontinuity,flv_timeline,input_recovery}.py` 256 项通过，含 3818 毫秒回退和 251 标签重传。Starlette 测试依赖有弃用警告。后端改动 Ruff、mypy 通过。
+- `bash scripts/test_m1_pipeline.sh --recording-reclaim` 临时库 2 项与 5 项通过。沿用同脚本隔离 PG 环境，pytest -m integration 定向执行 test_recording_tail 的独立恢复用例、test_notice_live_pg 和 test_recording_reconcile，空闲用例先行，10 项通过。
+- Web 下 `pnpm run build` 和改动 ESLint 通过，有构建分块提示。Vitest 并行时两项超时，`pnpm exec vitest run --maxWorkers=1 src/pages/LivePage.test.tsx src/pages/live/{LiveWorkbench,Playback.recovery,RecordingNotice}.test.tsx src/test/{webCurrent,experience}.test.ts` 238 项通过。隔离 Chrome 合成样本 1440 和 390 像素下封存失败、恢复后播放和弹窗通过。
+- `bash scripts/test_m1_pipeline.sh --live-recovery` 全量首次退出 1，集成阶段 162 通过、5 失败。共享库其他直播导致空闲用例让行，已补忙闲分支并定向复测。其余 4 项在改动前 7444f105 同样失败，涉及 test_late_gap_hides_crossing_breaks_without_resending_published_window、test_analysis_pipeline、test_resume_truncated_summary 两个参数。未重跑完整套件，不标全绿。
+
+下一次自然实播复核新提醒与自动补偿，重点检查关场到首次可回放间隔、跨账号开播让行及不重复登记。移动真机、全部历史媒体可读性、双平台连续场次及真实副本回收仍待验。
