@@ -1283,6 +1283,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-299.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-308.md]
     remaining: 11:08 场已用候选版本只读核对时间轴摘录提示，待实际页面复验。时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
     evidence:
+      - docs/development/M1-07-topic-recovery-20261228.md
       - docs/development/M1-02/douyin-live-20261227-1108.md
       - docs/development/M1-02/live-recovery-311.md
       - docs/adr/ADR-304.md
@@ -1336,7 +1337,7 @@ tasks:
     history: docs/history/progress/M1-07.yaml
     remaining: ADR-316 于 12 月 27 日合入 bec666b1，28 日本机已有正式交付样本。早期匿名查询 49/50。d23f85b7 只读复核 39/50 符合交付条件，含 28 个报告版本、4 次分章恢复和 7 次空识别。10 条旧评测及 1 条停顿验证证据不足，不自动重发。补验新旧分章缺末页、混合来源、当前页补引及真实双平台交付。11:08 场已退役，保留原部分报告与费用记录，撤销录像补登及随后的自动处理验证安排，禁止手动重发，见 docs/development/M1-02/session-baseline-20261228.md。已有单场总结及恢复记录。补验实际收尾触发时延、跨章引用和缺口、正式路由及费用、迟到修订与人工版本保护、回放和索引，完成 AT-005、UI-038。新场次不要求 PT-004。
     requirement_documents: [docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
-    evidence: [docs/development/M1-07-gap-20261228.md, docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
+    evidence: [docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-07-gap-20261228.md, docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
     report_owner_20261228: UI-037 已修复整场总结及阶段报告跨场预览与覆盖。隔离 PG17 原路径两项复现后 6 项通过，单测 74 项、在用 Web 包合成浏览器 6 种宽度通过。真实只读聚合 28/28 报告归属一致。11:33 本机 API 定向发布 9bd06289 的 2 个文件，容器内 299/299 一致，九服务健康，其他八实例不变。上线后 4/4 真实只读投影、匿名登录页双宽通过。登录后真实页面待验。新旧 API 包的分章续跑测试均 9 项失败，未切换 Worker。见 docs/development/M1-08.md。
     release_f0c9fa27: 同次详情读取复用交付核验、任务返回已上线。非法游标返回 500，真实长场延迟待验。
@@ -1347,6 +1348,7 @@ tasks:
     remaining: UI-037 的 P0～P2 已有部署及部分实测记录；待补直接依赖、等待授权、重试后成功、历史缺失及只读导航的真实样本。UI-038 写操作由业务模块验收。
     requirement_documents: [docs/development/M1-08.md, docs/adr/ADR-070.md]
     evidence:
+      - docs/development/M1-07-topic-recovery-20261228.md
       - docs/development/M1-08.md
       - docs/adr/ADR-304.md
       - docs/adr/ADR-308.md
@@ -1370,7 +1372,7 @@ tasks:
     history: docs/history/progress/M1-09.yaml
     remaining: 已有站内通知、巡检与恢复证据。待授权真实通知复验、登录态多标签、自然故障及恢复留史验收，405 响应缺 Allow 头待修复，站外推送不计入本项。
     requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md]
-    evidence: [docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md, docs/development/M1-09-bulk-read.md]
+    evidence: [docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md, docs/development/M1-09-bulk-read.md]
   M2-01:
     status: in_progress
     evidence:

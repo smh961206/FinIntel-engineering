@@ -2272,7 +2272,7 @@ it("事件静默时定时重读逐字稿，已跟到末页时自动接上新增�
   }
 });
 
-it("处理进度只显示历史异常和未恢复失败统计，不展示具体错误", async () => {
+it("处理进度分别显示已恢复和待处理统计，不展示具体错误", async () => {
   const user = userEvent.setup();
   const url = directory + "/" + session.id;
   server.use(
@@ -2337,24 +2337,28 @@ it("处理进度只显示历史异常和未恢复失败统计，不展示具体�
   const modal = within(await screen.findByRole("dialog"));
   const card = modal.getByText("直播转写").closest("li");
   expect(card).toHaveTextContent("重试4");
-  expect(card).toHaveTextContent("历史异常3");
+  expect(card).not.toHaveTextContent("历史异常");
+  expect(card).toHaveTextContent("已恢复 2 次");
   expect(card).toHaveTextContent("积压2");
-  expect(card).toHaveTextContent("未恢复失败1");
+  expect(card).toHaveTextContent("待处理 1 项");
   expect(within(card as HTMLElement).getByRole("link", { name: "查看任务" })).toHaveAttribute(
     "href",
     "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr",
   );
   expect(modal.getByText("已发布")).toBeVisible();
-  expect(modal.getByRole("link", { name: "3" })).toHaveAttribute(
+  expect(modal.getByRole("link", { name: "已恢复 2 次" })).toHaveAttribute(
     "href",
-    "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&metric=history",
+    "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&metric=recovered",
+  );
+  expect(modal.getByRole("link", { name: "待处理 1 项" })).toHaveAttribute(
+    "href",
+    "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&metric=unresolved",
   );
   for (const [label, filter] of [
     ["积压", "metric=pending"],
     ["重试", "metric=retries"],
     ["运行", "state=RUNNING"],
     ["待对账", "metric=reconciling"],
-    ["未恢复失败", "metric=unresolved"],
   ] as const) {
     expect(
       within(card as HTMLElement)
@@ -2494,12 +2498,11 @@ it("处理进度弹窗汇总阅读区任务提示和延迟", async () => {
   expect(trigger.querySelector("[data-testid=processing-error]")).toBeNull();
   const modal = within(await screen.findByRole("dialog"));
   expect(modal.getByText("逐字稿校对")).toBeVisible();
-  expect(
-    modal.getAllByRole("link", { name: "2" }).map((link) => link.getAttribute("href")),
-  ).toEqual([
-    "/tasks?live_session_id=" + session.id + "&kind=live_segment.correct&metric=history",
+  expect(modal.queryByRole("link", { name: /已恢复/ })).toBeNull();
+  expect(modal.getByRole("link", { name: "待处理 2 项" })).toHaveAttribute(
+    "href",
     "/tasks?live_session_id=" + session.id + "&kind=live_segment.correct&metric=unresolved",
-  ]);
+  );
   expect(modal.getByRole("list", { name: "本场任务状态" })).toBeVisible();
   expect(modal.getByText("逐字稿校对失败")).toBeVisible();
   expect(modal.getByText("实时主题时间轴")).toBeVisible();
@@ -2712,14 +2715,11 @@ it("处理进度只按阶段统计错误，不列出失败分片或重试入口"
   const modal = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
   const card = modal.getByText("直播转写").closest("li");
   expect(card).not.toBeNull();
-  expect(
-    within(card as HTMLElement)
-      .getAllByRole("link", { name: "5" })
-      .map((link) => link.getAttribute("href")),
-  ).toEqual([
-    "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&metric=history",
+  expect(within(card as HTMLElement).queryByRole("link", { name: /已恢复/ })).toBeNull();
+  expect(within(card as HTMLElement).getByRole("link", { name: "待处理 5 项" })).toHaveAttribute(
+    "href",
     "/tasks?live_session_id=" + session.id + "&kind=live_segment.asr&metric=unresolved",
-  ]);
+  );
   expect(modal.queryByText(/^分片 #/)).toBeNull();
   expect(modal.queryByText("ASR_INPUT_INVALID")).toBeNull();
   expect(modal.queryByRole("link", { name: /^分片 #/ })).toBeNull();

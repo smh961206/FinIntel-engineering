@@ -59,9 +59,7 @@ export function stageCurrentStatus(row: Stage) {
   if (stageFailed(row)) return { badge: "失败", tone: "danger" as const, text: title + "失败" };
   if (row.state === "PARTIAL_SUCCESS" || (row.kind === "live.summary" && row.state === "SUCCESS"))
     return { badge: "待核对", tone: "neutral" as const, text: title + "交付结果待核对" };
-  if (row.state === "FAILED")
-    return { badge: "已恢复", tone: "success" as const, text: title + "已恢复" };
-  if (row.state === "SUCCESS")
+  if (row.state === "SUCCESS" || row.state === "FAILED")
     return { badge: "已完成", tone: "success" as const, text: title + "成功" };
   const label = knownState(row.state) ? taskStateLabels[row.state] : row.state;
   return { badge: label, tone: "neutral" as const, text: title + label };

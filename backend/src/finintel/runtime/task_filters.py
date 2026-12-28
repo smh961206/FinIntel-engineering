@@ -40,6 +40,8 @@ def live_metric_clause(term: str) -> ColumnElement[bool] | None:
     """只用于直播计数入口。普通失败筛选保留原始历史，不能反向套用直播统计。"""
     if term == "直播待对账":
         return live_task_state() == RECONCILING
+    if term == "直播已恢复":
+        return live_task_state() == RECOVERED
     if term == "直播历史异常":
         return live_task_state().in_(("FAILED", "PARTIAL_SUCCESS", RECOVERED))
     if term == "直播未恢复失败":

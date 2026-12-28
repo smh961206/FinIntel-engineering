@@ -423,6 +423,7 @@ it("重复状态不能静默忽略待核验限制", async () => {
 it.each([
   ["pending", "直播积压"],
   ["reconciling", "直播待对账"],
+  ["recovered", "直播已恢复"],
   ["history", "直播历史异常"],
   ["unresolved", "直播未恢复失败"],
   ["retries", "直播重试"],

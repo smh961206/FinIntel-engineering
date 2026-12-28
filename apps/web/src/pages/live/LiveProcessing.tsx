@@ -155,13 +155,16 @@ function StageCard({
     ? { badge: badge.label, tone: badge.tone, text: "" }
     : stageCurrentStatus(row);
   const step = stageRank(row.kind) + 1;
+  const recovered = Math.max(0, row.failures - row.unrecovered_failures);
+  const outcomes = [
+    ["recovered", recovered, "已恢复", "次", "text-success"],
+    ["unresolved", row.unrecovered_failures, "待处理", "项", "text-danger"],
+  ] as const;
   const stats = (
     [
       ["积压", row.pending, { metric: "pending" }],
       ["运行", row.running, { state: "RUNNING" }],
       ["重试", row.retries, { metric: "retries" }],
-      ["历史异常", row.failures, { metric: "history" }],
-      ["未恢复失败", row.unrecovered_failures, { metric: "unresolved" }],
       ["待对账", row.reconciling, { metric: "reconciling" }],
     ] as const
   ).filter(([, value]) => value > 0);
@@ -186,8 +189,20 @@ function StageCard({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <strong className="text-sm font-semibold text-ink">{title}</strong>
             <StatusBadge tone={status.tone}>{status.badge}</StatusBadge>
-            {row.unrecovered_failures > 0 && row.state === "SUCCESS" && (
-              <span className="text-xs text-warning">未恢复失败 {row.unrecovered_failures}</span>
+            {outcomes.map(([metric, count, label, unit, tone]) =>
+              count > 0 ? (
+                <DialogClose asChild key={metric}>
+                  <Link
+                    className={cn(
+                      "rounded-sm text-xs font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                      tone,
+                    )}
+                    to={sessionTasksHref(sessionId, { kind: row.kind, metric })}
+                  >
+                    {label} {count} {unit}
+                  </Link>
+                </DialogClose>
+              ) : null,
             )}
           </div>
           {!summary && (
@@ -228,9 +243,9 @@ function StageCard({
               </div>
             ))}
           </dl>
-        ) : (
+        ) : !stageFailed(row) && !recovered ? (
           <p className="text-xs text-secondary">当前无积压、运行或异常</p>
-        )}
+        ) : null}
         <span className="ml-auto text-[11px] text-muted">
           最后更新 {formatBeijingTime(row.last_at)}
         </span>
@@ -438,7 +453,7 @@ export function LiveProcessing({
             <section className="space-y-2">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="text-sm font-semibold">处理阶段与分支</h3>
-                <span className="text-xs text-muted">历史异常与未恢复失败分开统计</span>
+                <span className="text-xs text-muted">点击次数或项数查看对应任务</span>
               </div>
               <ul aria-label="本场任务状态" className="space-y-2">
                 {rows.map((row) => (
@@ -454,7 +469,7 @@ export function LiveProcessing({
                 )}
               </ul>
               <p className="text-[11px] leading-5 text-muted">
-                历史异常包括已恢复的失败，未恢复失败仍待处理。待对账表示外部调用结果尚未确认，系统不会自动重发；重试只统计同一任务追加的执行次数。
+                已恢复表示后续任务已补齐原失败内容。待处理只统计尚未恢复的失败。待对账表示外部调用结果尚未确认，系统不会自动重发。重试只统计同一任务追加的执行次数。
               </p>
             </section>
           ) : (

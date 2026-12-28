@@ -147,7 +147,10 @@ it.each([
     expect(dialog.getByText("已完成")).toBeVisible();
     expect(dialog.queryByText(/部分完成|待关注/)).toBeNull();
     expect(dialog.getByText(/本地摘录/)).toBeVisible();
-    expect(dialog.getByText("历史异常").closest("div")).toHaveTextContent("13");
+    expect(dialog.getByRole("link", { name: "已恢复 13 次" })).toHaveAttribute(
+      "href",
+      "/tasks?live_session_id=" + live.id + "&kind=live.summary&metric=recovered",
+    );
     expect(dialog.getByText("97.47%")).toBeVisible();
     await userEvent.click(dialog.getByText("音频缺口 3 处"));
     expect(dialog.getByRole("list", { name: "音频缺口区间" })).toHaveTextContent(
@@ -316,4 +319,38 @@ it("已核验的空识别、等待转写和非空正文覆盖分开显示", asyn
   expect(coverage.getByText(/未返回文字的音频共 37.454 秒/)).toBeVisible();
   expect(coverage.getByText(/1 段音频尚无已核验的转写结果/)).toBeVisible();
   expect(coverage.getByText("75.35%")).toBeVisible();
+});
+
+it.each([0, 1])("时间轴历史失败一项，剩余待处理 %i 项时状态和任务入口一致", async (pending) => {
+  const row = session.stage_health?.[0];
+  if (!row) throw Error("缺少阶段");
+  const live = {
+    ...session,
+    stage_health: [
+      { ...row, kind: "live.topics", state: "FAILED", failures: 1, unrecovered_failures: pending },
+      { ...row, failures: 2 },
+    ],
+  };
+  render(
+    <MemoryRouter>
+      <LiveProcessing session={live} />
+    </MemoryRouter>,
+  );
+  expect(!!screen.queryByTestId("processing-error")).toBe(!!pending);
+  await userEvent.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const topics = dialog.getByText("实时主题时间轴").closest("li");
+  if (!topics) throw Error("缺少时间轴阶段");
+  expect(topics).toHaveTextContent(pending ? "失败" : "已完成");
+  expect(topics).not.toHaveTextContent(pending ? "已恢复" : "待处理");
+  expect(
+    within(topics).getByRole("link", { name: pending ? "待处理 1 项" : "已恢复 1 次" }),
+  ).toHaveAttribute(
+    "href",
+    "/tasks?live_session_id=" +
+      live.id +
+      "&kind=live.topics&metric=" +
+      (pending ? "unresolved" : "recovered"),
+  );
+  expect(dialog.getByRole("link", { name: "已恢复 2 次" })).toBeVisible();
 });

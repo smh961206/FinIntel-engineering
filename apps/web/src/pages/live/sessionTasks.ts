@@ -2,6 +2,7 @@
 export const liveMetrics = {
   pending: "直播积压",
   retries: "直播重试",
+  recovered: "直播已恢复",
   history: "直播历史异常",
   unresolved: "直播未恢复失败",
   reconciling: "直播待对账",

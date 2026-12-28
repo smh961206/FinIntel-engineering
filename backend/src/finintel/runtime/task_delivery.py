@@ -7,6 +7,7 @@ from uuid import UUID as PyUUID
 
 from sqlalchemy import (
     ColumnElement,
+    Integer,
     Numeric,
     Text,
     and_,
@@ -34,10 +35,13 @@ from finintel.db.models import (
     DocumentVersion,
     LiveSession,
     Report,
+    SourceAnchor,
     Task,
     TaskAttempt,
     UsageLedger,
     UsageReservation,
+    VersionCitation,
+    VersionInput,
 )
 from finintel.runtime.ledger_usage import reservation_runs
 from finintel.task_stages import task_stage_expr
@@ -597,6 +601,112 @@ def delivery_state(task: Any = Task) -> ColumnElement[str]:
 center_state = delivery_state
 
 
+def _safe_array(value: Any) -> Any:
+    return case((func.jsonb_typeof(value) == "array", value), else_=func.jsonb_build_array())
+
+
+def _expanded_topics(pairs: CTE) -> CTE:
+    """PT-003 在同一基线上等到新段时会扩窗。只认原窗口的有序前缀及实际发布凭据。"""
+    failed, success = aliased(TaskAttempt), aliased(TaskAttempt)
+    previous, published = aliased(AgentRun), aliased(AgentRun)
+    before, after = previous.input_manifest, published.input_manifest
+    first = _safe_array(before["anchors"]["hashes"])
+    second = _safe_array(after["anchors"]["hashes"])
+    n, m = func.jsonb_array_length(first), func.jsonb_array_length(second)
+    hashes = func.jsonb_array_elements_text(second).table_valued(
+        column("value", Text), with_ordinality="ordinality"
+    )
+    position = cast(hashes.c.ordinality - 1, Integer)
+    # JSONB 包含不检查顺序及重复，逐位对照后再核对有效且唯一的摘要数量。
+    matching = (
+        select(func.count(hashes.c.value.distinct()))
+        .where(
+            hashes.c.value.regexp_match("^[0-9a-f]{64}$"),
+            or_(position >= n, func.jsonb_array_element_text(first, position) == hashes.c.value),
+        )
+        .correlate(previous, published)
+        .scalar_subquery()
+    )
+    version = DocumentVersion
+    inputs = (
+        select(func.jsonb_agg(VersionInput.input_version_id))
+        .where(
+            VersionInput.version_id == version.id, VersionInput.role.in_(("raw_asr", "corrected"))
+        )
+        .correlate(version)
+        .scalar_subquery()
+    )
+    # 按已发布版本的少量引用逐条查主键，避免为每个窗口扫描全库原文。
+    source = (
+        select(SourceAnchor.source_version_id)
+        .where(SourceAnchor.id == VersionCitation.anchor_id)
+        .correlate(VersionCitation)
+        .scalar_subquery()
+    )
+    citations = (
+        select(func.count(source.distinct()))
+        .select_from(VersionCitation)
+        .where(
+            VersionCitation.version_id == version.id,
+            after["input_version_ids"].has_key(cast(source, Text)),
+        )
+        .correlate(version, published)
+        .scalar_subquery()
+    )
+    return (
+        select(pairs.c.task_id, pairs.c.same_workflow)
+        .select_from(pairs)
+        .join(LiveSession, LiveSession.content_id == pairs.c.content_id)
+        .join(failed, failed.task_id == pairs.c.task_id)
+        .join(previous, previous.task_attempt_id == failed.id)
+        .join(success, success.task_id == pairs.c.later_id)
+        .join(published, published.task_attempt_id == success.id)
+        .join(version, version.id == pairs.c.version_id)
+        .join(Document, Document.id == version.document_id)
+        .where(
+            pairs.c.topic,
+            pairs.c.direct.is_not(True),
+            LiveSession.id == pairs.c.session_id,
+            failed.state == "FAILED",
+            success.state == "SUCCEEDED",
+            ~select(TaskAttempt.id)
+            .where(
+                TaskAttempt.task_id == pairs.c.task_id, TaskAttempt.attempt_no > failed.attempt_no
+            )
+            .exists(),
+            previous.state == "FAILED",
+            published.state == "VALIDATED",
+            previous.agent_kind == "PT-003",
+            published.agent_kind == "PT-003",
+            before["base_version_ref"] == pairs.c.base,
+            after["base_version_ref"] == pairs.c.base,
+            func.jsonb_array_length(_safe_array(before["prompt_version_ids"])) == 3,
+            before["prompt_version_ids"] == after["prompt_version_ids"],
+            n > 0,
+            m > n,
+            before["anchors"]["count"] == func.to_jsonb(n),
+            after["anchors"]["count"] == func.to_jsonb(m),
+            matching == m,
+            func.jsonb_array_length(_safe_array(before["input_version_ids"])) >= n,
+            after["input_version_ids"].contains(before["input_version_ids"]),
+            version.agent_run_id == published.id,
+            version.origin == "ai",
+            version.schema_version == "timeline-live-v1",
+            version.payload["simulated"] == _json(False),
+            func.coalesce(func.to_jsonb(version.parent_version_id), _json(None)) == pairs.c.base,
+            Document.content_id == pairs.c.content_id,
+            Document.kind == "timeline",
+            Document.state == "active",
+            cast(inputs, JSONB)
+            .concat(func.jsonb_build_array(version.parent_version_id))
+            .contains(after["input_version_ids"]),
+            citations == m,
+        )
+        .distinct()
+        .cte()
+    )
+
+
 def _recovered_tasks(confirmed: CTE, scope: ColumnElement[bool]) -> CTE:
     """只在失败任务和同范围的后继任务间核对恢复证据。"""
     task = Task
@@ -632,6 +742,21 @@ def _recovered_tasks(confirmed: CTE, scope: ColumnElement[bool]) -> CTE:
             ),
         ),
     )
+    versions = later.result_manifest["result_version_ids"]
+    expanded_window = and_(
+        task.kind == "live.topics",
+        later.kind == task.kind,
+        task.control_reason == "ANALYSIS_FAILED",
+        later.state == "SUCCESS",
+        later.control_reason.is_(None),
+        prior["code"].astext == "PT-003",
+        new["code"].astext == "PT-003",
+        prior["session_id"] == new["session_id"],
+        task.input_manifest["scope_key"] == prior["session_id"],
+        later.input_manifest["scope_key"] == new["session_id"],
+        prior["base"] == new["base"],
+        func.jsonb_array_length(_safe_array(versions)) == 1,
+    )
     # 先按来源、范围与输入缩小到候选对，再核验少数缺显式来源的整场报告。
     # 避免列表、通知及统计对每条任务重复关联同场历史和冻结正文。
     matches = (
@@ -639,7 +764,15 @@ def _recovered_tasks(confirmed: CTE, scope: ColumnElement[bool]) -> CTE:
             task.id.label("task_id"),
             later.id.label("later_id"),
             (later.workflow_run_id == task.workflow_run_id).label("same_workflow"),
-            or_(stage != "live.summary", explicit).label("direct"),
+            task.content_id,
+            (stage == "live.topics").label("topic"),
+            prior["base"].label("base"),
+            _uuid(prior["session_id"].astext).label("session_id"),
+            _uuid(versions[0].astext).label("version_id"),
+            case(
+                (stage == "live.topics", same_window),
+                else_=or_(stage != "live.summary", explicit),
+            ).label("direct"),
         )
         .join(later, later.content_id == task.content_id)
         .where(
@@ -652,7 +785,7 @@ def _recovered_tasks(confirmed: CTE, scope: ColumnElement[bool]) -> CTE:
             _clear(later),
             or_(
                 and_(stage.not_in(("live.summary", "live.topics")), or_(same_scope, explicit)),
-                and_(stage == "live.topics", same_window),
+                and_(stage == "live.topics", or_(same_window, expanded_window)),
                 and_(
                     stage == "live.summary",
                     prior["digest"].astext == new["digest"].astext,
@@ -683,7 +816,7 @@ def _recovered_tasks(confirmed: CTE, scope: ColumnElement[bool]) -> CTE:
     )
     remaining = (
         select(matches.c.task_id, matches.c.same_workflow, matches.c.later_id)
-        .where(matches.c.direct.is_not(True), ~covered)
+        .where(~matches.c.topic, matches.c.direct.is_not(True), ~covered)
         .cte()
     )
     # 多个失败可对应同一个发布任务。先去重再校验，避免每个匹配对重读大快照。
@@ -699,7 +832,9 @@ def _recovered_tasks(confirmed: CTE, scope: ColumnElement[bool]) -> CTE:
         .cte()
         .prefix_with("MATERIALIZED")
     )
+    expanded = _expanded_topics(matches)
     return union_all(
+        select(expanded.c.task_id, expanded.c.same_workflow),
         select(direct.c.task_id, direct.c.same_workflow),
         select(remaining.c.task_id, remaining.c.same_workflow).where(
             remaining.c.later_id.in_(select(published.c.later_id))

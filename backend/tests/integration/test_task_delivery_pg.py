@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from collections.abc import Callable
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -24,17 +25,21 @@ from finintel.db.models import (
     LiveSession,
     PlatformAccount,
     Report,
+    SourceAnchor,
     Task,
     TaskAttempt,
     UsageLedger,
     UsageReservation,
+    VersionCitation,
+    VersionInput,
     WorkflowRun,
 )
 from finintel.db.session import Database, DatabaseSettings
+from finintel.live_health import stage_health
 from finintel.runtime.states import TaskState
 from finintel.runtime.task_context import read_task_contexts
 from finintel.runtime.task_delivery import delivery_state, read_delivery, recovered_failure_clause
-from finintel.runtime.task_filters import TaskFilters, scope_counts
+from finintel.runtime.task_filters import TaskFilters, live_metric_clause, scope_counts
 from finintel.runtime.task_paging import task_page
 from finintel.timeline.coverage import Coverage, verified_empty_asr
 from finintel.timeline.summary_view import published_summary
@@ -464,6 +469,7 @@ async def _check(platform: str) -> None:
             await db.flush()
             assert await read_delivery(db, [within_page, overlap]) == ({within_page.id}, set())
             await _check_receipts(db, content, review)
+            await _check_expanded_topics(db, content, topic, flow)
             await db.rollback()
     finally:
         await database.dispose()
@@ -620,3 +626,145 @@ async def _check_receipts(db: AsyncSession, content: UUID, review: dict[str, Any
         cases.append(owner)
     await db.flush()
     assert await read_delivery(db, cases) == ({cases[0].id}, set())
+
+
+async def _check_expanded_topics(
+    db: AsyncSession, content: UUID, topic: Callable[..., Task], flow: WorkflowRun
+) -> None:
+    timeline = Document(content_id=content, kind="timeline")
+    raw = Document(content_id=content, kind="raw_asr")
+    db.add_all([timeline, raw])
+    await db.flush()
+    sources = [
+        DocumentVersion(
+            id=uuid4(),
+            document_id=raw.id,
+            revision=i + 1,
+            origin="source",
+            schema_version="raw",
+            input_hash=str(uuid4()),
+        )
+        for i in range(3)
+    ]
+    db.add_all(sources)
+    await db.flush()
+    anchors = [
+        SourceAnchor(id=uuid4(), source_version_id=v.id, precision="SEGMENT", quote_text="原文")
+        for v in sources
+    ]
+    db.add_all(anchors)
+    await db.flush()
+    hashes = [c * 64 for c in "abc"]
+    prompts = [str(uuid4()) for _ in range(3)]
+    ids = [str(v.id) for v in sources]
+
+    async def run(state: str, **changes: Any) -> tuple[Task, AgentRun]:
+        success = state == "SUCCESS"
+        size = 3 if success else 2
+        task = topic(state, str(uuid4()))
+        task.control_reason = None if success else "ANALYSIS_FAILED"
+        task.workflow_run_id = flow.id
+        await db.flush()
+        attempt = TaskAttempt(
+            task_id=task.id,
+            attempt_no=1,
+            fence=1,
+            state="SUCCEEDED" if success else "FAILED",
+            ended_at=datetime.now(UTC),
+        )
+        db.add(attempt)
+        await db.flush()
+        agent = AgentRun(
+            task_attempt_id=attempt.id,
+            agent_kind="PT-003",
+            model_snapshot={},
+            state="VALIDATED" if success else "FAILED",
+            input_manifest={
+                "base_version_ref": None,
+                "anchors": {"count": size, "hashes": hashes[:size]},
+                "prompt_version_ids": prompts,
+                "input_version_ids": ids[:size],
+                **changes,
+            },
+        )
+        db.add(agent)
+        await db.flush()
+        return task, agent
+
+    valid, _ = await run("FAILED")
+    other_flow, _ = await run("FAILED")
+    other_flow.workflow_run_id = None
+    invalid = []
+    damages: list[dict[str, Any]] = [
+        {"anchors": {"count": 2, "hashes": list(reversed(hashes[:2]))}},
+        {"anchors": {"count": 2, "hashes": [hashes[0], hashes[2]]}},
+        {"anchors": {"count": 2, "hashes": "bad"}},
+        {"anchors": {"count": 1, "hashes": hashes[:2]}},
+        {"anchors": {"count": 0, "hashes": []}},
+        {"input_version_ids": [ids[0], str(uuid4())]},
+        {"prompt_version_ids": list(reversed(prompts))},
+        {"base_version_ref": str(uuid4())},
+    ]
+    for damage in damages:
+        invalid.append((await run("FAILED", **damage))[0])
+    held, _ = await run("FAILED")
+    held.result_manifest = {"manual_reconciliation_required": True}
+    invalid.append(held)
+    for field in ("base", "session_id"):
+        wrong, _ = await run("FAILED")
+        wrong.input_manifest = {
+            **wrong.input_manifest,
+            "semantic_inputs": {**wrong.input_manifest["semantic_inputs"], field: str(uuid4())},
+        }
+        invalid.append(wrong)
+    done, agent = await run("SUCCESS")
+    checks = [valid, other_flow, *invalid]
+    assert await read_delivery(db, checks) == (set(), set())
+    version = DocumentVersion(
+        id=uuid4(),
+        document_id=timeline.id,
+        revision=1,
+        origin="ai",
+        agent_run_id=agent.id,
+        schema_version="timeline-live-v1",
+        input_hash=str(uuid4()),
+        payload={"simulated": False},
+    )
+    done.result_manifest = {"result_version_ids": [str(version.id)]}
+    db.add(version)
+    await db.flush()
+    timeline.current_version_id = version.id
+    db.add_all(
+        [
+            VersionInput(version_id=version.id, input_version_id=s.id, role="raw_asr")
+            for s in sources
+        ]
+    )
+    for i, anchor in enumerate(anchors):
+        assert await read_delivery(db, checks) == (set(), set())
+        db.add(VersionCitation(version_id=version.id, anchor_id=anchor.id, position=i))
+        await db.flush()
+    done.result_manifest = {**done.result_manifest, "manual_reconciliation_required": True}
+    await db.flush()
+    assert await read_delivery(db, checks) == (set(), set())
+    done.result_manifest = {"result_version_ids": [str(version.id)]}
+    await db.flush()
+    fixed = {valid.id, other_flow.id}
+    assert await read_delivery(db, checks) == (set(), fixed)
+    scoped = select(Task.id).where(Task.id.in_([t.id for t in checks]))
+    assert set(await db.scalars(scoped.where(recovered_failure_clause(same_workflow=True)))) == {
+        valid.id
+    }
+    for name, expected in [
+        ("直播已恢复", fixed),
+        ("直播未恢复失败", {t.id for t in invalid if t != held}),
+        ("直播待对账", {held.id}),
+    ]:
+        clause = live_metric_clause(name)
+        assert clause is not None
+        assert set(await db.scalars(scoped.where(clause))) == expected
+    row = next(r for r in await stage_health(db, content) if r.kind == "live.topics")
+    assert row.failures - row.unrecovered_failures == 4  # 另有同一窗口与显式摘录各一项
+    assert row.reconciling == 1
+    assert valid.state == "FAILED"
+    assert not db.dirty

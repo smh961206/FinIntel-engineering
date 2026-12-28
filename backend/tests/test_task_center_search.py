@@ -109,6 +109,7 @@ def test_ordinary_titles_and_quoted_status_names_are_searchable(query: str, name
     ("term", "states"),
     [
         ("直播待对账", (RECONCILING,)),
+        ("直播已恢复", (RECOVERED,)),
         ("直播历史异常", ("FAILED", "PARTIAL_SUCCESS", RECOVERED)),
         ("直播未恢复失败", ("FAILED", "PARTIAL_SUCCESS")),
     ],
@@ -133,7 +134,14 @@ def test_live_metric_keeps_delivery_billing_and_recovery_in_one_projection(
 
 
 def test_live_metrics_keep_keywords_and_leave_ordinary_history_alone() -> None:
-    for term in ("直播待对账", "直播未恢复失败", "直播历史异常", "直播积压", "直播重试"):
+    for term in (
+        "直播待对账",
+        "直播未恢复失败",
+        "直播历史异常",
+        "直播已恢复",
+        "直播积压",
+        "直播重试",
+    ):
         plain = task_search_filter(term)
         assert plain is not None
         assert f"%%{term}%%" in str(
@@ -216,6 +224,7 @@ def test_live_metric_exact_task_ids(kind: str, monkeypatch: pytest.MonkeyPatch) 
         scope = TaskFilters(live_session_id=session, kind=kind).query().with_only_columns(Task.id)
         for term, expected in {
             "直播待对账": {"对账重试", "对账失败", "对账成功态"},
+            "直播已恢复": {"已恢复"},
             "直播历史异常": {"普通失败", "证据不足", "已恢复"},
             "直播未恢复失败": {"普通失败", "证据不足"},
             "直播积压": {"普通重试", "等待预算"},
