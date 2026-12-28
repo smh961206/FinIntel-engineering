@@ -2869,6 +2869,56 @@ async function renderReprocess(
   return user;
 }
 
+it("长场详情带回终态计数，首次打开与重开均不追加请求", async () => {
+  const count = vi.fn();
+  const user = await renderReprocess(
+    {
+      ai_state: "SUCCESS",
+      stage_health: [],
+      processing: {
+        duration_ms: 31000,
+        audio_pieces: 1743,
+        recognized: 1743,
+        audio_ms: null,
+        text_ms: null,
+        corrected: null,
+        text_pieces: null,
+        proposals: null,
+        accepted: null,
+        proposal_samples: null,
+        edit_samples: null,
+        unchanged: null,
+        layout_windows: null,
+        layout_total: null,
+        sentences: null,
+        paragraphs: null,
+        sentence_breaks: null,
+        paragraph_breaks: null,
+        topics: null,
+        excerpts: null,
+        latest_topic_ms: null,
+        topic_windows: null,
+        topic_waiting: null,
+        topic_failed: null,
+        asr_until_ms: null,
+        correct_until_ms: null,
+        layout_until_ms: null,
+        topics_until_ms: null,
+      },
+    },
+    undefined,
+    count,
+  );
+  const button = screen.getByRole("button", { name: "AI 处理进度" });
+  for (let i = 0; i < 2; i++) {
+    await user.click(button);
+    expect(await screen.findByLabelText("本场处理概况")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(button).toHaveFocus();
+  }
+  expect(count).toHaveBeenCalledTimes(1);
+});
+
 it.each([
   ["SUCCESS", 1],
   ["RUNNING", 2],

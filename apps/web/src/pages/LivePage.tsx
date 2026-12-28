@@ -25,7 +25,7 @@ import {
   DialogTrigger,
   DialogClose,
 } from "../components/ui/dialog";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
 import { liveSessionPageRows, useActiveLiveSessions, useLiveSessions } from "./useLiveSessions";
@@ -401,18 +401,17 @@ function LiveRecord({ id }: { id: string }) {
   const panel = state?.noticeSession === id ? state.noticePanel : null;
   const [manual, setManual] = useState<string | null>(null);
   const progressSeek = useRef<((ms: number) => void) | null>(null);
-  const [inspecting, setInspecting] = useState(panel === "processing");
+  const inspecting = useRef(panel === "processing");
   const detail = useQuery({
     refetchOnMount: "always",
     queryKey: ["live", "detail", id],
-    queryFn: ({ signal }) => getLive(id, signal, inspecting),
+    queryFn: ({ signal }) => getLive(id, signal, inspecting.current),
     refetchInterval: ({ state }) =>
       isProblemError(state.error) && [401, 403, 404].includes(state.error.status)
         ? false
         : liveDetailInterval(state.data),
   });
   const refreshDetail = detail.refetch;
-  const wasInspecting = useRef(inspecting);
   // 仅复用本次进入后仍新鲜的完整终态快照。继续遵守查询失效和实时轮询。
   const canReuseProgress =
     detail.isFetchedAfterMount &&
@@ -424,10 +423,15 @@ function LiveRecord({ id }: { id: string }) {
     liveDetailInterval(detail.data) === false &&
     !!detail.data.processing &&
     !!detail.data.stage_health?.every((stage) => stage.counts);
-  useEffect(() => {
-    if (inspecting && !wasInspecting.current && !canReuseProgress) void refreshDetail();
-    wasInspecting.current = inspecting;
-  }, [inspecting, refreshDetail, canReuseProgress]);
+  // 弹窗自己持有开关。切换时只更新后续请求需要的明细标志，避免重绘整个阅读区。
+  const inspectProgress = useCallback(
+    (open: boolean) => {
+      if (inspecting.current === open) return;
+      inspecting.current = open;
+      if (open && !canReuseProgress) void refreshDetail();
+    },
+    [refreshDetail, canReuseProgress],
+  );
   // 与 Documents 共用查询函数，断线重建快照时任一订阅者都能安全重读。
   const playbackEvidence = useQuery({
     queryKey: ["live", id, "playback"],
@@ -508,7 +512,7 @@ function LiveRecord({ id }: { id: string }) {
                 key={"process-" + session.id}
                 session={session}
                 defaultOpen={panel === "processing"}
-                onInspect={setInspecting}
+                onInspect={inspectProgress}
                 inspection={{
                   synced: detail.dataUpdatedAt,
                   failed: detail.isRefetchError,

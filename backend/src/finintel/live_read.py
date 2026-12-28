@@ -44,6 +44,7 @@ from finintel.db.models import (
 )
 from finintel.db.pagination import count_matches, page_snapshot
 from finintel.db.session import Database
+from finintel.heartbeat import count_activity, measure_activity
 from finintel.history import live_delete_blocker, visible
 from finintel.live_documents import mount_documents
 from finintel.live_health import (
@@ -54,6 +55,7 @@ from finintel.live_health import (
     stage_overview,
 )
 from finintel.processing_results import ProcessingSnapshot
+from finintel.progress_reuse import Completed, CompletedProgress
 from finintel.recording.live_hls import published_tail
 from finintel.recording.quality import (
     RecordingQuality,
@@ -1069,6 +1071,8 @@ def build_live_router(
     # 多标签恢复会同时重读长场。在打开事务前排队，给其他 API 留出连接。
     # 不跨请求复用结果，排到后重新核验可见性、当前版本和任务状态。
     detail_slots = asyncio.Semaphore(2)
+    completed = CompletedProgress()
+    pending: dict[tuple[UUID, bool], asyncio.Task[SessionDetail]] = {}
 
     @router.get("/live-sessions/{session_id}/polls", operation_id="listLivePolls")
     async def list_live_polls(session_id: UUID, before: UUID | None = None) -> LivePollPage:
@@ -1133,92 +1137,144 @@ def build_live_router(
 
     @router.get("/live-sessions/{session_id}", operation_id="getLive")
     async def get_live(session_id: UUID, include_processing: bool = False) -> SessionDetail:
-        async with detail_slots, database.session() as db:
-            await page_snapshot(db)
-            transaction = db.get_transaction()
-            rows = list((await db.execute(detail_query(session_id))).mappings())
-            if not rows:
-                raise HTTPException(404, "未找到直播会话")
-            row = rows[0]
-            view = _session_view(row)
+        # FastAPI 已逐请求鉴权。仅合并尚未开启快照的同场同类读取。
+        key = session_id, include_processing
+        work = pending.get(key)
+        if work is None:
+            work = asyncio.create_task(load_detail(session_id, include_processing))
+            pending[key] = work
+        else:
+            count_activity("progress.join")
+        return (await asyncio.shield(work)).model_copy(deep=True)
+
+    async def load_detail(session_id: UUID, include_processing: bool) -> SessionDetail:
+        key = session_id, include_processing
+        try:
+            with measure_activity("progress.queue"):
+                await detail_slots.acquire()
+        finally:
+            pending.pop(key, None)
+        try:
+            async with database.session() as db:
+                with measure_activity("progress.detail"):
+                    return await read_detail(db, session_id, include_processing)
+        finally:
+            detail_slots.release()
+
+    async def read_detail(
+        db: AsyncSession, session_id: UUID, include_processing: bool
+    ) -> SessionDetail:
+        await page_snapshot(db)
+        transaction = db.get_transaction()
+        rows = list((await db.execute(detail_query(session_id))).mappings())
+        if not rows:
+            raise HTTPException(404, "未找到直播会话")
+        row = rows[0]
+        view = _session_view(row)
+        with measure_activity("progress.protection"):
             blocker = await live_delete_blocker(db, view.id, view.content_id, view.session_state)
-            abandon_count = 0
-            if blocker == FAILED_ASR_DELETE_BLOCKER:
-                live = await db.get(LiveSession, view.id)
-                if live is not None:
-                    abandon_count = await failed_asr_abandonable_for_delete(db, live)
-            quality = summarize(
-                view.detected_at, row.get("quality_runs") or [], row.get("quality_gaps") or []
-            )
-            if (
-                quality
-                and not quality.incomplete
-                and view.recording_state in ("STOPPED", "RECOVERED")
-                and not view.recording_validation_state
-                and row.get("registered")
-                and view.recorded_ms > 0
-                and quality.verified_gap_ms <= view.recorded_ms
-            ):
-                # 仅扣除已与登记视频求交的双轨 PTS 空洞。停录间隔本就不在已录时长中。
-                quality.video_without_gaps_ms = view.recorded_ms - quality.verified_gap_ms
-            needs_progress = view.ended_at is not None and view.session_state in (
-                "FINALIZING",
-                "CLOSED",
-            )
+        abandon_count = 0
+        if blocker == FAILED_ASR_DELETE_BLOCKER:
+            live = await db.get(LiveSession, view.id)
+            if live is not None:
+                abandon_count = await failed_asr_abandonable_for_delete(db, live)
+        quality = summarize(
+            view.detected_at, row.get("quality_runs") or [], row.get("quality_gaps") or []
+        )
+        if (
+            quality
+            and not quality.incomplete
+            and view.recording_state in ("STOPPED", "RECOVERED")
+            and not view.recording_validation_state
+            and row.get("registered")
+            and view.recorded_ms > 0
+            and quality.verified_gap_ms <= view.recorded_ms
+        ):
+            # 仅扣除已与登记视频求交的双轨 PTS 空洞。停录间隔本就不在已录时长中。
+            quality.video_without_gaps_ms = view.recorded_ms - quality.verified_gap_ms
+        needs_progress = view.ended_at is not None and view.session_state in (
+            "FINALIZING",
+            "CLOSED",
+        )
+        closed = needs_progress and view.session_state == "CLOSED"
+        cached = await completed.read(db, session_id, view.content_id) if closed else None
+        progress = media = None
+        tasks: list[tuple[str, str, UUID]]
+        processing: ProcessingSnapshot | None
+        if cached is not None:
+            health, tasks = cached.stages, []
+            processing, progress = cached.results, cached.analysis
+            view.ai_state = "SUCCESS"
+        else:
             states: dict[UUID, tuple[int, str]] = {}
-            health, tasks = await stage_overview(
-                db,
-                view.content_id,
-                summary_states=states if needs_progress else None,
-                detailed=include_processing,
+            with measure_activity("progress.stages"):
+                health, tasks = await stage_overview(
+                    db,
+                    view.content_id,
+                    summary_states=states if needs_progress else None,
+                    detailed=include_processing,
+                    bundle_completed=closed,
+                )
+            view.ai_state = document_state([state for _, state, _ in tasks])
+            complete = (
+                closed
+                and sum(h.counts.completed for h in health if h.counts) >= 3000
+                and view.ai_state == "SUCCESS"
+                and all(state in ("SUCCESS", "CANCELLED") for _, state, _ in tasks)
+                and bool(health)
+                and all(
+                    h.counts and not h.counts.cancelled and not h.issues and h.state == "SUCCESS"
+                    for h in health
+                )
             )
-            progress = media = None
-            processing = ProcessingSnapshot() if include_processing else None
+            processing = ProcessingSnapshot() if include_processing or complete else None
             if needs_progress or processing is not None:
                 snapshot = (
                     SummarySnapshot(session_id, view.content_id, transaction, states)
                     if transaction is not None
                     else None
                 )
-                media = await read_progress(
-                    db,
-                    session_id,
-                    view.content_id,
-                    snapshot=snapshot,
-                    processing=processing,
-                    media_only=not needs_progress,
-                )
+                with measure_activity("progress.coverage"):
+                    media = await read_progress(
+                        db,
+                        session_id,
+                        view.content_id,
+                        snapshot=snapshot,
+                        processing=processing,
+                        media_only=not needs_progress,
+                    )
                 if needs_progress:
                     progress = media
-            view.ai_state = document_state([state for _, state, _ in tasks])
-            return SessionDetail(
-                **view.model_dump(),
-                processing=processing,
-                processing_media=media if not needs_progress else None,
-                stage_health=health,
-                task_groups=_task_groups(tasks),
-                delete_blocker=blocker,
-                failed_asr_abandon_count=abandon_count,
-                recording_quality=quality,
-                recording_sampled_at=row.get("sampled"),
-                recording_lease_valid=(
-                    row.get("expires_at") is not None and row["expires_at"] > row["sampled"]
+            if complete and processing and progress and progress.summary_state == "READY":
+                await completed.save(
+                    db, session_id, view.content_id, Completed(health, progress, processing)
                 )
-                if row.get("run_id") and not row.get("run_ended") and row.get("sampled")
-                else None,
-                recording_cleanup_blocks=cleanup_blocks(
-                    row, blocker, row.get("quality_runs") or []
-                ),
-                recording_reclaimed_bytes=row.get("released_bytes")
-                if type(row.get("released_bytes")) is int and row["released_bytes"] >= 0
-                else None,
-                recording_runs=[
-                    trace for run in row.get("quality_runs") or [] if (trace := run_trace(run))
-                ],
-                poll_last_success_at=row.get("poll_last_success_at"),
-                poll_next_at=row.get("poll_next_at"),
-                analysis_progress=progress,
+        return SessionDetail(
+            **view.model_dump(),
+            processing=processing,
+            processing_media=media if not needs_progress else None,
+            stage_health=health,
+            task_groups=_task_groups(tasks),
+            delete_blocker=blocker,
+            failed_asr_abandon_count=abandon_count,
+            recording_quality=quality,
+            recording_sampled_at=row.get("sampled"),
+            recording_lease_valid=(
+                row.get("expires_at") is not None and row["expires_at"] > row["sampled"]
             )
+            if row.get("run_id") and not row.get("run_ended") and row.get("sampled")
+            else None,
+            recording_cleanup_blocks=cleanup_blocks(row, blocker, row.get("quality_runs") or []),
+            recording_reclaimed_bytes=row.get("released_bytes")
+            if type(row.get("released_bytes")) is int and row["released_bytes"] >= 0
+            else None,
+            recording_runs=[
+                trace for run in row.get("quality_runs") or [] if (trace := run_trace(run))
+            ],
+            poll_last_success_at=row.get("poll_last_success_at"),
+            poll_next_at=row.get("poll_next_at"),
+            analysis_progress=progress,
+        )
 
     mount_documents(router, database)
     return router
