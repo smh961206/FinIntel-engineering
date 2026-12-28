@@ -43,7 +43,22 @@ export function needsReconciliation(task: Task, error?: string | null) {
 // 任务中心由服务端核验交付、引用和费用后返回 SUCCESS。缓存里的预览、版本号
 // 和评测校验结果不具备同等证据，不能让列表、详情和统计产生三种判定。
 export function taskDisplayState(task: Task, error?: string | null) {
-  if (task.context?.historical_state === "RECONCILING") return "RECONCILE";
+  if (task.context?.historical_state === "RECONCILING") {
+    if (task.context.bills?.some((bill) => bill.unknown) && task.context.reconciliation_kind)
+      return "BILLING_PENDING";
+    switch (task.context.reconciliation_kind) {
+      case "BILLING":
+        return "BILLING_PENDING";
+      case "DELIVERY":
+        return "DELIVERY_PENDING";
+      case "DELIVERED":
+        return "DELIVERED_PENDING";
+      case "OTHER":
+        return "OTHER_PENDING";
+      default:
+        return "RECONCILE";
+    }
+  }
   if (
     task.state === "CANCELLED" &&
     task.reason === "input_superseded" &&
@@ -93,6 +108,25 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
   if (needsReconciliation(task, error)) {
     if (task.context?.simulated || task.kind === "ai.fake") {
       return { advice: "模拟调用结果未确认，请检查执行记录。模拟用量和费用不计入实际统计。" };
+    }
+    switch (taskDisplayState(task, error)) {
+      case "BILLING_PENDING":
+        return {
+          advice: "有费用尚未结清，请先核对调用记录。请勿重复提交。",
+          destination: "用量与费用",
+        };
+      case "DELIVERED_PENDING":
+        return {
+          advice:
+            "后续任务已交付，无需重做。原响应仍未确认，人工按上限核账的金额为估算。请勿重复提交。",
+        };
+      case "DELIVERY_PENDING":
+        return {
+          advice:
+            "原响应未确认，费用已按上限估算。请核对本次交付，旧稿不能证明新版已发布。请勿重复提交。",
+        };
+      case "OTHER_PENDING":
+        return { advice: "请核对原调用和交付记录。请勿重复提交。" };
     }
     const bills = task.context?.bills;
     if (

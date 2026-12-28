@@ -1351,6 +1351,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
     evidence: [docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-07-gap-20261228.md, docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
+    pending_review_20261228: UI-037 待核分类和旧时间轴发布失败的证据核查，执行范围及验收见 docs/development/M1-08.md。
     deleted_live_review_20261228: 已删除直播的同场提示词重建输入不可用失败沿用归档与撤销。执行及核验见 docs/development/M1-08.md。
     task_center_321: UI-037 分类诊断、异常和输入版本新增范围已确认，未开发、未验收。计划见 docs/development/M1-08/task-center.md。
     exception_review_20261228: 41a2348f 本机分服务上线。五阶段 254 条历史失败中 204 条已恢复、41 条未恢复、9 条原响应待核。三场均可读。未付费重做，合成归档和只读验证范围见 docs/development/M1-08.md。

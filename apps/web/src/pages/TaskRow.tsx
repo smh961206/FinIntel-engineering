@@ -472,7 +472,12 @@ function TaskGroupHeader({
               "whitespace-nowrap",
               state === "SUCCESS" && "text-success",
               (state === "FAILED" || state === "UNDELIVERED") && "text-danger",
-              (state === "PARTIAL_SUCCESS" || state === "RECONCILE") && "text-warning",
+              (state === "PARTIAL_SUCCESS" ||
+                state === "RECONCILE" ||
+                state === "DELIVERY_PENDING" ||
+                state === "BILLING_PENDING" ||
+                state === "OTHER_PENDING") &&
+                "text-warning",
               state === "RUNNING" && "text-accent",
             )}
           >

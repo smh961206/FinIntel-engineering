@@ -7,7 +7,17 @@ from sqlalchemy import ColumnElement, Text, and_, case, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import aliased
 
-from finintel.db.models import AuditLog, Document, DocumentVersion, Setting, Task
+from finintel.db.models import (
+    AgentRun,
+    AuditLog,
+    Document,
+    DocumentVersion,
+    Setting,
+    Task,
+    TaskAttempt,
+    UsageLedger,
+    UsageReservation,
+)
 
 OPERATION = "live.exception_evidence.v1"
 REVIEW_KEY = "task.exception.review."
@@ -25,6 +35,29 @@ def _receipts() -> Any:
     publisher = aliased(Task, name="review_output")
     data = AuditLog.changes
     version = DocumentVersion
+    legacy = and_(
+        old.kind.in_(("live.summary", "live.analysis")),
+        func.coalesce(old.input_manifest["semantic_inputs"]["code"].astext, "") == "PT-004",
+    )
+    validated = (
+        select(UsageLedger.id)
+        .join(UsageReservation, UsageReservation.id == UsageLedger.reservation_id)
+        .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .where(
+            TaskAttempt.task_id == old.id,
+            TaskAttempt.state == "FAILED",
+            AgentRun.id == receipt_uuid(data["run"].astext),
+            AgentRun.state == "VALIDATED",
+            AgentRun.agent_kind == "PT-004",
+            UsageReservation.state == "settled",
+            UsageLedger.id == receipt_uuid(data["ledger"].astext),
+            UsageLedger.quality == "reported",
+            UsageLedger.provider_request_id != "",
+        )
+        .correlate(old, AuditLog)
+        .exists()
+    )
     # 任务和交付版本均为不可变凭据。版本切离、任务修订或费用再次未决时停止复用。
     return (
         select(
@@ -55,7 +88,18 @@ def _receipts() -> Any:
             old.state == "FAILED",
             data["revision"] == func.to_jsonb(old.revision),
             or_(
-                and_(data["finding"].astext == "LOCAL_FAILURE", data["publisher"].astext.is_(None)),
+                and_(
+                    data["finding"].astext == "LOCAL_FAILURE",
+                    data["publisher"].astext.is_(None),
+                    or_(
+                        ~legacy,
+                        and_(
+                            old.control_reason == "PUBLICATION_FAILED",
+                            data["basis"].astext == "legacy_page_reported",
+                            validated,
+                        ),
+                    ),
+                ),
                 and_(
                     data["finding"].astext.in_(("BACKFILLED", "DELIVERED_PENDING")),
                     or_(

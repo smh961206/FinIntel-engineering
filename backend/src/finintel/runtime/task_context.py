@@ -30,7 +30,7 @@ from finintel.db.models import (
     VersionInput,
 )
 from finintel.history import visible
-from finintel.live_health import WINDOW_SIZE, reconciliation_clause
+from finintel.live_health import WINDOW_SIZE
 from finintel.runtime.ledger_usage import (
     cost_columns,
     cost_sources,
@@ -48,6 +48,7 @@ from finintel.runtime.models import (
     TaskResultSection,
     TaskReviewDetail,
 )
+from finintel.runtime.task_reconciliation import classifications
 from finintel.runtime.task_replacements import read_replacements
 from finintel.search import contains, label_selected
 from finintel.summary_phases import (
@@ -1118,17 +1119,22 @@ async def read_task_contexts(
         )
     successors = await read_replacements(db, tasks)
     terminal_ids = [
-        t.id for t in tasks if t.state in ("FAILED", "PARTIAL_SUCCESS", "RETRY_WAITING")
+        t.id for t in tasks if t.state in ("SUCCESS", "FAILED", "PARTIAL_SUCCESS", "RETRY_WAITING")
     ]
-    uncertain = (
-        set(
-            await db.scalars(
-                select(Task.id).where(Task.id.in_(terminal_ids), reconciliation_clause())
-            )
+    kinds = (
+        dict(
+            (
+                await db.execute(
+                    select(classifications.c.task_id, classifications.c.kind).where(
+                        classifications.c.task_id.in_(terminal_ids)
+                    )
+                )
+            ).all()
         )
         if terminal_ids
-        else set()
+        else {}
     )
+    uncertain = set(kinds)
     from finintel.runtime.exception_review import read_reviews
 
     reviews = await read_reviews(db, tasks, uncertain, recovered or set())
@@ -1184,7 +1190,12 @@ async def read_task_contexts(
         ):
             review_state = reviews.get(task.id)
             result[task.id] = TaskContext(
-                exception_status=review_state.status if review_state else None,
+                reconciliation_kind=kinds.get(task.id),
+                exception_status="REVIEW_REQUIRED"
+                if review_state and task.id in uncertain and kinds[task.id] != "DELIVERED"
+                else review_state.status
+                if review_state
+                else None,
                 archived=review_state.archived if review_state else False,
                 review_tag=review_state.tag if review_state else None,
                 replacement_task_id=successors.get(task.id),

@@ -11408,6 +11408,9 @@ components:
           type: [string, 'null']
           format: uuid
           description: 同场同范围输入更新后，经核实已交付的可见后继任务。仅用于展示。
+        reconciliation_kind:
+          enum: [BILLING, DELIVERED, DELIVERY, OTHER, null]
+          description: 待核对细分。费用未决优先，其次区分已补交但原响应待核、交付待核和其他待核。仅供展示。
         exception_status:
           enum: [SOURCE_LOST, REVIEW_REQUIRED, REPROCESS, DELIVERED_PENDING, RECOVERED, null]
           description: 材料已释放、待核对、可检查重做、已补齐但旧响应待核或已核实交付。
@@ -12768,7 +12771,7 @@ components:
         attention:
           type: integer
           minimum: 0
-          description: 未恢复失败、等待预算或授权，以及外部结果未知待对账的重试等待。普通自动重试不算需要处理。
+          description: 未归档且未恢复的失败、等待预算或授权及待核对的任务。已核实补交且无未决费用的旧响应、普通自动重试不算需要处理。
         partial:
           type: integer
           minimum: 0
@@ -12796,7 +12799,23 @@ components:
         reconciling:
           type: integer
           minimum: 0
-          description: 外部结果仍需核对。
+          description: 仍待核对的总数，含已补交但原调用待核的历史记录。
+        billing_pending:
+          type: integer
+          minimum: 0
+          description: 待核任务中仍有在途或未知费用。
+        delivered_pending:
+          type: integer
+          minimum: 0
+          description: 业务已补交，原调用响应待核。仍可查阅，不再计入需要处理。
+        delivery_pending:
+          type: integer
+          minimum: 0
+          description: 已按上限核账，原响应和本次交付仍待核实。
+        other_pending:
+          type: integer
+          minimum: 0
+          description: 其余待核记录。
         completed_today:
           type: integer
           minimum: 0

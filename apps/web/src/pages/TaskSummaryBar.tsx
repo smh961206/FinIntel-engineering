@@ -9,7 +9,7 @@ const keys = Object.keys(taskFocusLabels) as TaskFocus[];
 const meaning = {
   active: "所有未结束任务",
   waiting: "等待上游、预算、授权或重试",
-  attention: "未恢复的失败、等待授权或预算、外部结果待对账。普通自动重试不计入",
+  attention: "未归档且未恢复的失败、等待授权或预算、需核对的任务。已补交待核和普通自动重试不计入",
   completed_today: "北京时间今天更新为成功的任务",
 } satisfies Record<TaskFocus, string>;
 
@@ -75,7 +75,11 @@ export function TaskSummaryBar({
           {(
             [
               ["unresolved", "未恢复失败"],
-              ["reconciling", "待对账"],
+              ["reconciling", summary.billing_pending === undefined ? "待对账" : "待核总数"],
+              ["billing_pending", "费用待核"],
+              ["delivery_pending", "交付待核"],
+              ["delivered_pending", "已补交待核"],
+              ["other_pending", "其他待核"],
               ["recovered", "已恢复"],
               ["replaced", "已替代"],
               ["cancelled", "已取消"],
@@ -96,6 +100,7 @@ export function TaskSummaryBar({
       )}
       <p className="mt-2 text-xs leading-5 text-muted">
         全范围统计，各项可重叠。{summary.recovered !== undefined && "搜索核验状态名称可查看明细。"}
+        {!!summary.delivered_pending && "已补交待核仅保留原响应记录，不计入需要处理。"}
         {focus ? "再点取消。" : "点击筛选。"}
         {focus && <span className="block">{meaning[focus]}</span>}
       </p>

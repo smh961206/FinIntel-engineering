@@ -28,6 +28,10 @@ export const taskCenterLabels = {
   ...taskStateLabels,
   SUCCESS: "已完成",
   RECONCILE: "待对账",
+  BILLING_PENDING: "费用待核",
+  DELIVERY_PENDING: "交付待核",
+  DELIVERED_PENDING: "已补交待核",
+  OTHER_PENDING: "其他待核",
   RECOVERED: "已恢复",
   ARCHIVED: "已归档",
   SOURCE_LOST: "源文件已删除",
@@ -524,23 +528,31 @@ export function taskStatusInfo(task: Task, error?: string | null) {
       ? null
       : taskReasonLabel(task.reason);
   const title =
-    display === "ARCHIVED"
-      ? "异常已归档，原任务仍为失败"
-      : display === "SOURCE_LOST"
-        ? "转写失败，登记的源文件已删除"
-        : display === "RECONCILE" && task.context?.exception_status === "DELIVERED_PENDING"
-          ? "后续任务已交付，原调用结果仍待核对"
-          : display === "REPLACED"
-            ? "新任务已交付，旧任务已取消"
-            : display === "RECOVERED"
-              ? "历史失败已恢复"
-              : reconcile && (retry || terminal)
-                ? "外部调用结果尚未确认，需先人工核对。"
-                : completed
-                  ? "材料覆盖说明"
-                  : display === "UNDELIVERED"
-                    ? "任务未交付"
-                    : (controlled ?? taskStateDescription(task));
+    display === "BILLING_PENDING"
+      ? "费用待核，尚有未结清的调用"
+      : display === "DELIVERY_PENDING"
+        ? "交付待核，尚未确认本次发布"
+        : display === "OTHER_PENDING"
+          ? "其他待核，需核实原调用结果"
+          : display === "ARCHIVED"
+            ? "异常已归档，原任务仍为失败"
+            : display === "SOURCE_LOST"
+              ? "转写失败，登记的源文件已删除"
+              : display === "DELIVERED_PENDING" ||
+                  (display === "RECONCILE" &&
+                    task.context?.exception_status === "DELIVERED_PENDING")
+                ? "后续任务已交付，原调用结果仍待核对"
+                : display === "REPLACED"
+                  ? "新任务已交付，旧任务已取消"
+                  : display === "RECOVERED"
+                    ? "历史失败已恢复"
+                    : reconcile && (retry || terminal)
+                      ? "外部调用结果尚未确认，需先人工核对。"
+                      : completed
+                        ? "材料覆盖说明"
+                        : display === "UNDELIVERED"
+                          ? "任务未交付"
+                          : (controlled ?? taskStateDescription(task));
   return {
     terminal,
     failed,
