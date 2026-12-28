@@ -15,7 +15,7 @@ case "${1:-}" in
   --idle-cost|--idle-history|--idle-runtime|--summary-requests|--glossary|\
   --prompt-workspace|--auxiliary-display|--system-budget|--next-live-text|\
   --container-restart|--auto-restart|--container-recreate|--capacity-check|\
-  --volume-check|--concurrent-check|--soak-check|--storage-check)
+  --volume-check|--concurrent-check|--soak-check|--storage-check|--recording-reclaim)
     [[ $# == 1 ]] || invalid_pipeline_args ;;
   *) invalid_pipeline_args ;;
 esac
@@ -28,7 +28,7 @@ if [[ "${1:-}" == --worker-stream ]]; then
   # 独占匿名数据卷，随 --rm 容器释放。保留 PG 默认 WAL 同步。
   db_storage=(-v /var/lib/postgresql/data)
 fi
-if [[ "${1:-}" == --worker-resume || "${1:-}" == --worker-stream ]]; then
+if [[ "${1:-}" == --worker-resume || "${1:-}" == --worker-stream || "${1:-}" == --recording-reclaim ]]; then
   # 本专项只用本机临时库。禁止继承真实服务、测试选择器、凭据文件或外部 PG 选项。
   unset "${!FININTEL_@}" "${!PG@}" "${!M004_@}" "${!PYTEST_@}" LOCAL_TRANSCRIPT_SAMPLE
   export PGPASSFILE=/dev/null PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
@@ -105,6 +105,10 @@ unset POSTGRES_PASSWORD FININTEL_MAINTENANCE_DSN
 export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/finintel"
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
+if [[ "${1:-}" == --recording-reclaim ]]; then
+  python -m pytest -q -s --tb=short -m integration tests/integration/test_recording_reclaim.py
+  exit 0
+fi
 if [[ "${1:-}" == --worker-resume || "${1:-}" == --worker-stream ]]; then
   # 积压快照和调度翻页需要空库。随后是消费整个队列的故障注入，最后按任务隔离。
   M004_EVIDENCE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/finintel-worker-resume.XXXXXXXX")

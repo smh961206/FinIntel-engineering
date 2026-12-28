@@ -27,7 +27,9 @@ import {
 } from "../../components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
 import { ProcessTimeline, RecordingFiles } from "./RecordingProcess";
-import { processData, type PlaybackEvidence } from "./recordingProcessData";
+import { DiagnosticGaps } from "./DiagnosticGaps";
+import type { GapPlayer } from "./confirmedGap";
+import { captureHealth, processData, type PlaybackEvidence } from "./recordingProcessData";
 import { candidateFailureLabel, reasons, stopErrorLabel } from "./recordingLabels";
 import { cn } from "../../lib/utils";
 import { offset } from "./playbackTime";
@@ -68,6 +70,7 @@ function recordingDiagnosticsError(session: Session) {
   const stopped = !["RECORDING", "STARTING", "STOPPING"].includes(session.recording_state);
   const reason = session.recording_stop_reason;
   return (
+    captureHealth(session).warning ||
     (session.recording_quality?.verified_gap_count ?? 0) > 0 ||
     errorRecordingStates.includes(session.recording_state) ||
     !!session.recording_quality?.stop_error ||
@@ -78,6 +81,13 @@ function recordingDiagnosticsError(session: Session) {
 
 function recordingDiagnosticsErrorKey(session: Session) {
   return JSON.stringify({
+    health: captureHealth(session).warning
+      ? [
+          session.recording_input_stalled,
+          session.recording_lease_valid,
+          session.recording_runs?.at(-1)?.stalled_at,
+        ]
+      : null,
     gaps: session.recording_quality?.verified_gap_count ?? 0,
     gapMs: session.recording_quality?.verified_gap_ms ?? 0,
     state: session.recording_state,
@@ -158,6 +168,7 @@ export function RecordingDiagnostics({
   playback?: PlaybackEvidence;
 }) {
   const [manual, setManual] = useState<string | null>(null);
+  const [open, setOpen] = useState(defaultOpen);
   const active = recordingDiagnosticsActive(s, gapPending);
   const error = recordingDiagnosticsError(s);
   const errorKey = recordingDiagnosticsErrorKey(s);
@@ -207,8 +218,9 @@ export function RecordingDiagnostics({
   return (
     <>
       <Dialog
-        defaultOpen={defaultOpen}
+        open={open}
         onOpenChange={(open) => {
+          setOpen(open);
           if (open && error) {
             rememberRecordingError(s.id, errorKey);
             setSeenError(true);
@@ -259,6 +271,17 @@ export function RecordingDiagnostics({
             <DialogDescription className="sr-only">{liveTitle(s)}</DialogDescription>
           </DialogHeader>
           <DiagnosticReport
+            onSeek={(request) => {
+              if (
+                playback.stale ||
+                playback.failed ||
+                request.sessionId !== s.id ||
+                !playback.seek?.(request)
+              )
+                return false;
+              setOpen(false);
+              return true;
+            }}
             playback={playback}
             rows={rows}
             pending={gapPending || !!s.recording_validation_state}
@@ -313,6 +336,7 @@ function DiagnosticReport({
   rows,
   pending,
   playback,
+  onSeek,
   span,
   raw,
   onBlocked,
@@ -321,6 +345,7 @@ function DiagnosticReport({
   rows: string[][];
   pending: boolean;
   playback: PlaybackEvidence;
+  onSeek: GapPlayer;
   span: number | null;
   raw: boolean;
   onBlocked: (text: string) => void;
@@ -432,6 +457,7 @@ function DiagnosticReport({
           className="space-y-4 p-4 focus-visible:-outline-offset-2 sm:p-5"
         >
           <TabsContent value="process" className="space-y-4">
+            <DiagnosticGaps sessionId={s.id} playback={playback} onSeek={onSeek} known={!!gap} />
             <ProcessTimeline data={process} run={run} result={result} warning={!!gap} />
           </TabsContent>
           <TabsContent value="files" className="space-y-4">

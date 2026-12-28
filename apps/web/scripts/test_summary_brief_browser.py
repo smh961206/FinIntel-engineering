@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from browser_preflight import require_local_browser
@@ -140,26 +141,34 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "limitations": ["详述未完成，按已校验分章汇编。"] if assembled else [],
     }
     state = {"final": False}
-    media = subprocess.check_output(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=size=160x90:rate=1",
-            "-t",
-            "300",
-            "-c:v",
-            "libx264",
-            "-movflags",
-            "frag_keyframe+empty_moov",
-            "-f",
-            "mp4",
-            "pipe:1",
-        ]
-    )
+    with TemporaryDirectory() as tmp:
+        clip = Path(tmp) / "fixture.mp4"
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-nostdin",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=size=160x90:rate=5",
+                "-t",
+                "300",
+                "-c:v",
+                "libx264",
+                "-g",
+                "10",
+                "-threads",
+                "1",
+                "-movflags",
+                "+faststart",
+                str(clip),
+            ],
+            check=True,
+            timeout=20,
+        )
+        media = clip.read_bytes()
     live_path = "/live/" + session_id
     content_path = "/api/v1/contents/" + content_id
     api = {
@@ -173,6 +182,16 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "/api/v1/live-sessions/" + session_id: session,
         "/api/v1/live-sessions/" + session_id + "/playback": {
             "session_id": session_id,
+            "media_gaps": [
+                {
+                    "kind": "GAP",
+                    "segment_id": None,
+                    "start_ms": 30000,
+                    "end_ms": 30523,
+                    "gap_cause": "DISCONNECT",
+                    "gap_precision": "PTS",
+                }
+            ],
             "items": [
                 {
                     "kind": "VIDEO",
@@ -196,12 +215,23 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
             route.abort()
         elif path == live_path:
             route.fulfill(path=bundle / "index.html")
-        elif path.startswith("/assets/") and (
-            bundle / path[1:]
-        ).resolve().is_relative_to(bundle):
+        elif path.startswith("/assets/") and (bundle / path[1:]).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
         elif path == "/api/v1/live-sessions/" + session_id + "/playback/fixture":
-            route.fulfill(body=media, content_type="video/mp4")
+            interval = route.request.headers.get("range")
+            headers = {"Accept-Ranges": "bytes"}
+            data = media
+            if interval:
+                left, right = interval.removeprefix("bytes=").split("-")
+                first, last = int(left), min(int(right or len(data) - 1), len(data) - 1)
+                headers["Content-Range"] = f"bytes {first}-{last}/{len(data)}"
+                data = data[first : last + 1]
+            route.fulfill(
+                body=data,
+                headers=headers,
+                status=206 if interval else 200,
+                content_type="video/mp4",
+            )
         elif path == content_path + "/live-summary":
             if state["final"]:
                 session["analysis_progress"].update(
@@ -239,7 +269,9 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(dialog.get_by_role("tab", name="录制过程")).to_have_attribute("aria-selected", "true")
     expect(dialog).to_contain_text("已索引 1 段录像")
     expect(dialog).to_contain_text("首片录像登记")
-    assert dialog.evaluate("el => [...el.querySelectorAll('[role=tabpanel], [data-dialog-section=body]')].every(x => x.scrollWidth <= x.clientWidth)")
+    assert dialog.evaluate("""el =>
+        [...el.querySelectorAll('[role=tabpanel], [data-dialog-section=body]')]
+        .every(x => x.scrollWidth <= x.clientWidth)""")
     dialog.get_by_label("只看异常与恢复").check()
     expect(dialog).to_contain_text("重连后收到媒体")
     expect(dialog).not_to_contain_text("首片录像登记")
@@ -256,6 +288,16 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
     expect(diagnostic).to_be_focused()
+    for label, start in [("看缺口前", 25), ("看恢复后", 30.523)]:
+        diagnostic.click()
+        dialog.get_by_role("button", name=label).click()
+        expect(dialog).to_be_hidden()
+        page.wait_for_function(
+            """start=>[...document.querySelectorAll('video:not([hidden])')]
+            .some(v=>v.readyState>=2 && v.currentTime>=start-0.1 && v.currentTime<start+3)""",
+            arg=start,
+        )
+        page.locator("video:not([hidden])").first.evaluate("v=>v.pause()")
     volume = page.get_by_role("slider", name="音量")
     expect(volume).to_be_visible()
     volume.press("Home")
@@ -274,13 +316,12 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     summary_tab = tabs.get_by_role("button", name="总结", exact=True)
     expect(summary_tab).to_contain_text("等待处理")
     expect(summary_tab.locator('[class*="animate-spin"]')).to_have_count(0)
-    expect(tabs.get_by_role("button", name="时间轴", exact=True)).to_contain_text(
-        "可阅读"
-    )
+    expect(tabs.get_by_role("button", name="时间轴", exact=True)).to_contain_text("可阅读")
     assert tabs.evaluate("""el => {
         const buttons = Array.from(el.querySelectorAll("button"));
         return buttons.length === 3 && buttons.every(button =>
-            button.offsetTop === buttons[0].offsetTop && button.scrollWidth <= button.clientWidth + 1);
+            button.offsetTop === buttons[0].offsetTop &&
+            button.scrollWidth <= button.clientWidth + 1);
     }""")
     waiting = page.get_by_role("status").filter(has_text="等待处理")
     expect(waiting.locator("[data-reading-placeholder]")).to_be_visible()
@@ -301,9 +342,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(ring).to_have_css("animation-name", "spin")
     page.emulate_media(reduced_motion="reduce")
     expect(ring).to_be_hidden()
-    expect(summary_tab.locator('[class*="animate-spin"]')).to_have_css(
-        "animation-name", "none"
-    )
+    expect(summary_tab.locator('[class*="animate-spin"]')).to_have_css("animation-name", "none")
     page.emulate_media(reduced_motion="no-preference")
     expect(page.get_by_role("link", name="查看任务", exact=True)).to_have_attribute(
         "href", "/tasks?live_session_id=" + session_id + "&kind=live.summary"
@@ -319,9 +358,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
             ["留意量能：观察量能变化。", "板块走强。", "冲高回落。"]
         )
         for heading, text in [("早盘板块", "板块走强。"), ("尾盘表现", "冲高回落。")]:
-            topic_card = article.get_by_role("heading", level=4, name=heading).locator(
-                ".."
-            )
+            topic_card = article.get_by_role("heading", level=4, name=heading).locator("..")
             expect(topic_card.get_by_role("listitem")).to_have_text([text])
         expect(article).not_to_contain_text("早盘回顾")
         expect(article.locator("details")).to_have_count(0)

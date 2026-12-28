@@ -1083,7 +1083,7 @@ it("录制过程分开重试、候选失败、恢复和停录，文件页只展�
   render(<RecordingDiagnostics session={s} gapPending={false} playback={{ failed: true }} />);
   await user.click(screen.getByRole("button", { name: "录制诊断" }));
   expect(screen.getByRole("tab", { name: "录制过程" })).toHaveAttribute("aria-selected", "true");
-  expect(screen.getByText(/第 2 次运行已收到媒体/)).toBeVisible();
+  expect(screen.getAllByText(/第 2 次运行已收到媒体/)[0]).toBeVisible();
   expect(screen.getByText("回放索引读取失败")).toBeVisible();
   expect(screen.getByText("停录时检测到平台未开播")).toBeVisible();
   await user.click(screen.getByLabelText("只看异常与恢复"));
@@ -1101,4 +1101,53 @@ it("录制过程分开重试、候选失败、恢复和停录，文件页只展�
   expect(copy).toContain("DNS_NAME_NOT_FOUND");
   expect(copy).toContain("TS 临时分片 部分记录 0 B");
   expect(copy.indexOf("收到首份媒体")).toBeLessThan(copy.indexOf("续录收到媒体"));
+});
+
+it("按当前运行收件和同代租约显示健康状态，过期、停滞和恢复分别判断", () => {
+  const current: ApiSchemas["LiveSession"] = {
+    ...sample,
+    recording_state: "RECORDING",
+    recording_stop_reason: null,
+    recording_sampled_at: "2026-12-18T00:02:00Z",
+    recording_lease_valid: true,
+    recording_runs: [
+      {
+        run_no: 3,
+        started_at: sample.detected_at,
+        last_at: "2026-12-18T00:01:00Z",
+        stalled_at: "2026-12-18T00:01:15Z",
+        archive: "UNKNOWN",
+        retired: false,
+      },
+    ],
+  };
+  const view = render(<RecordingDiagnostics session={current} gapPending={false} />);
+  fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
+  expect(screen.getByRole("status", { name: "录制健康" })).toHaveTextContent("进度待核对");
+  view.rerender(
+    <RecordingDiagnostics
+      session={{ ...current, recording_input_stalled: true }}
+      gapPending={false}
+    />,
+  );
+  expect(screen.getByRole("status", { name: "录制健康" })).toHaveTextContent("媒体接收停滞");
+  view.rerender(
+    <RecordingDiagnostics
+      session={{ ...current, recording_lease_valid: false }}
+      gapPending={false}
+    />,
+  );
+  expect(screen.getByRole("status", { name: "录制健康" })).toHaveTextContent("录制租约失效");
+  const recovered = {
+    ...current,
+    recording_runs:
+      current.recording_runs?.map((r) => ({ ...r, recovered_at: "2026-12-18T00:01:57Z" })) ?? [],
+  };
+  view.rerender(<RecordingDiagnostics session={recovered} gapPending={false} />);
+  expect(screen.getByText("最近收到媒体距采样 3 秒 · 租约有效")).toBeVisible();
+  expect(screen.getByText(/随后重连成功/)).toBeVisible();
+  view.rerender(
+    <RecordingDiagnostics session={recovered} gapPending={false} playback={{ stale: true }} />,
+  );
+  expect(screen.getByRole("status", { name: "录制健康" })).toHaveTextContent("诊断更新失败");
 });

@@ -5,6 +5,7 @@ import { canReprocess } from "./live/stageStatus";
 import { LiveReprocess } from "./live/LiveReprocess";
 import { summaryBusy, summaryPublished, summaryReadIssue } from "./live/summaryState";
 import { LiveProcessing } from "./live/LiveProcessing";
+import type { GapPlayer } from "./live/confirmedGap";
 import { RecordingDiagnostics } from "./live/RecordingDiagnostics";
 import { SearchInput } from "../components/ui/search-input";
 import { Pagination } from "../components/Pagination";
@@ -150,6 +151,7 @@ function StopRecording({ session }: { session: Session }) {
 }
 
 function Documents({
+  diagnosticPlayer,
   session,
   origin,
   playbackAllowed,
@@ -157,6 +159,7 @@ function Documents({
   session: Session;
   origin: TaskResultOrigin | null;
   playbackAllowed: boolean;
+  diagnosticPlayer: React.RefObject<GapPlayer | null>;
 }) {
   const { state: incoming, key } = useLocation() as {
     key: string;
@@ -285,6 +288,7 @@ function Documents({
   }, [cursor, id, transcript, transcriptFailed]);
   return (
     <LiveWorkbench
+      diagnosticPlayer={diagnosticPlayer}
       taskStart={taskStart}
       taskSequence={taskSequence}
       {...(openPanel ? { openPanel } : {})}
@@ -376,6 +380,7 @@ function Documents({
 }
 
 function LiveRecord({ id }: { id: string }) {
+  const diagnosticPlayer = useRef<GapPlayer | null>(null);
   const { state } = useLocation() as {
     state: { noticeSession?: unknown; noticePanel?: unknown } | null;
   };
@@ -446,7 +451,13 @@ function LiveRecord({ id }: { id: string }) {
                 defaultOpen={panel === "recording"}
                 session={session}
                 gapPending={!!playbackEvidence.data?.media_gap_pending}
-                playback={{ index: playbackEvidence.data, failed: playbackEvidence.isError }}
+                playback={{
+                  index:
+                    playbackEvidence.isError || noRecording ? undefined : playbackEvidence.data,
+                  failed: playbackEvidence.isError,
+                  stale: !detail.isFetchedAfterMount || !detail.isSuccess,
+                  seek: (request) => diagnosticPlayer.current?.(request) ?? false,
+                }}
               />
               <LiveProcessing
                 key={"process-" + session.id}
@@ -516,6 +527,7 @@ function LiveRecord({ id }: { id: string }) {
             />
           ) : (
             <Documents
+              diagnosticPlayer={diagnosticPlayer}
               session={session}
               origin={origin}
               playbackAllowed={detail.isFetchedAfterMount && detail.isSuccess}

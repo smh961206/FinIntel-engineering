@@ -28,6 +28,11 @@ export function ProcessTimeline({
             <Activity aria-hidden className="size-4 text-accent" />
             {data.status}
           </h3>
+          {data.health.warning && (
+            <p role="status" aria-label="录制健康" className="mt-1 text-xs text-warning">
+              {data.health.label}
+            </p>
+          )}
           {run && <p className="mt-1 text-xs text-secondary">{run}</p>}
         </div>
         <p className={cn("text-xs", warning ? "text-warning" : "text-secondary")}>{result}</p>
@@ -119,9 +124,13 @@ export function RecordingFiles({ data }: { data: Data }) {
     <>
       <section className="surface-panel space-y-2 p-4">
         <PanelHeading as="h3" icon={Files}>
-          暂不清理
+          {data.files.released ? "已完成副本回收" : "暂不清理"}
         </PanelHeading>
-        <p>{data.files.blocked}。自动回收未启用。</p>
+        {data.files.released ? (
+          <p>已删除的副本合计 {data.files.released}，下方保留清理前登记值。</p>
+        ) : (
+          <p>{data.files.blocked}。自动回收未启用。</p>
+        )}
         <p className="text-xs text-secondary">
           大小来自原始输入记录、分片清单和录像登记。共享引用可能重复计数，不能据此推算可释放空间。
         </p>

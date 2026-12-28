@@ -3405,6 +3405,22 @@ export interface components {
             task_groups?: components["schemas"]["LiveTaskGroup"][];
             stage_health?: components["schemas"]["LiveStageHealth"][];
             analysis_progress?: components["schemas"]["LiveAnalysisProgress"] | null;
+            /**
+             * Format: date-time
+             * @description 诊断使用的数据库采样时刻，仅详情返回。
+             */
+            recording_sampled_at?: string | null;
+            /** @description 当前未结束运行的同代租约截至采样时有效。结束或缺少采样时为空。 */
+            recording_lease_valid?: boolean | null;
+            /** @description 已提交审计的冗余文件逻辑字节数，按文件去重，不代表磁盘剩余空间增量。 */
+            recording_reclaimed_bytes?: number | null;
+            /**
+             * @description 本场诊断的只读清理保护提示，空列表不能授权删除。仅详情返回。
+             * @example [
+             *       "仍有未结束的录制"
+             *     ]
+             */
+            recording_cleanup_blocks?: string[];
             /** @description 仅详情，逐运行的脱敏过程记录。旧服务可省略。 */
             recording_runs?: components["schemas"]["RecordingRunTrace"][];
             /**

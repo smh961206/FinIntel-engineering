@@ -32,6 +32,7 @@ from finintel.recording.media_discontinuity import scan_media_gaps
 from finintel.recording.playback import LivePlayback, _derive, _videos, playback_index
 from finintel.recording.reconcile import verify_prefix
 from finintel.recording.reconnect_evidence import ReconnectEvidence, reconnect_evidence
+from finintel.recording.replicas import rebuild
 from finintel.recording.retirement import session_has_retired_recording
 from finintel.recording.retry import (
     RECOVERABLE_CAPTURE_FAILURES,
@@ -395,7 +396,19 @@ def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]
             "input_capture": info.get("input_capture"),
         },
     )
-    videos, batches, partial = _final(root / run.id.hex, identity, info["manifest_sha256"])
+    folder = root / run.id.hex
+    if (
+        info.get("synthetic") is True
+        and info.get("reclaimed_manifest_sha256") == info["manifest_sha256"]
+    ):
+        # 不能只凭核销标记放行，仍须从保留录像重建并逐片验证原清单。
+        with TemporaryDirectory() as temp:
+            rebuilt = Path(temp).resolve()
+            rebuild(folder, run, rebuilt, include_input=info["reclaimed_input"])
+            (rebuilt / "manifest.json").write_bytes((folder / "manifest.json").read_bytes())
+            videos, batches, partial = _final(rebuilt, identity, info["manifest_sha256"])
+    else:
+        videos, batches, partial = _final(folder, identity, info["manifest_sha256"])
     if (
         batches != info["audio_batches"]
         or videos != tuple(v for v, _ in rows)

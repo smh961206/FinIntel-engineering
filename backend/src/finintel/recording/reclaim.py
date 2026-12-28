@@ -1,0 +1,325 @@
+"""M1-05 隔离回收执行器。只允许合成运行，未接入生产调度或删除接口。"""
+
+import asyncio
+import hashlib
+import itertools
+import json
+import os
+import re
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.db.models import (
+    AuditLog,
+    LiveSession,
+    MediaArtifact,
+    MediaBlob,
+    MediaSegment,
+    MonitorCursor,
+    RecordingLease,
+    RecordingRun,
+    Setting,
+    Task,
+)
+from finintel.db.session import Database
+from finintel.live_media_cleanup import recording_media_delete_blocker
+
+from .archive_check import check_clip
+from .diagnostics import _folder
+from .reclaim_status import PLAN_PREFIX, protections
+from .replicas import Replica, _archive, _fingerprint, _identity, prove_replicas
+from .retirement import LIVE_DELETE_PREFIX
+from .supervisor import claim_recorded_runs
+
+
+async def _snapshot(
+    db: AsyncSession, sid: UUID
+) -> tuple[LiveSession, list[RecordingRun], dict[UUID, list[MediaBlob]]]:
+    live = await db.get(LiveSession, sid, with_for_update={"nowait": True})
+    if not live or live.state != "CLOSED" or not live.ended_at or live.platform_state != "OFFLINE":
+        raise ValueError("未确认关场")
+    if (
+        await db.scalar(
+            select(LiveSession.id)
+            .where(LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")))
+            .limit(1)
+        )
+        or await db.scalar(
+            select(MonitorCursor.id)
+            .where(
+                MonitorCursor.kind == "live",
+                MonitorCursor.state.in_(("LIVE", "UNKNOWN"))
+                | (MonitorCursor.cursor_data["last_known"].astext == "LIVE"),
+            )
+            .limit(1)
+        )
+        or await db.scalar(select(RecordingRun.id).where(RecordingRun.ended_at.is_(None)).limit(1))
+        or await db.scalar(
+            select(RecordingLease.id)
+            .where(RecordingLease.expires_at > func.clock_timestamp())
+            .limit(1)
+        )
+    ):
+        raise ValueError("有直播、录制或租约受保护")
+    runs = list(
+        await db.scalars(
+            select(RecordingRun)
+            .where(RecordingRun.session_id == sid)
+            .order_by(RecordingRun.run_no)
+            .with_for_update(nowait=True)
+        )
+    )
+    if not runs or any(
+        r.process_info.get("synthetic") is not True
+        or r.state != "STOPPED"
+        or r.process_info.get("manifest") != "manifest.json"
+        or any(
+            r.process_info.get(k)
+            for k in (
+                "pending_final_sha256",
+                "tail_unverified",
+                "audio_unverified_batches",
+                "raw_recovery",
+                "ts_recovery",
+                "video_backfill",
+                "stop_error_stage",
+                "reclaimed_manifest_sha256",
+            )
+        )
+        for r in runs
+    ):
+        raise ValueError("仅允许无恢复依赖的完整合成样本")
+    if await db.scalar(select(Setting.id).where(Setting.key == LIVE_DELETE_PREFIX + str(sid))):
+        raise ValueError("存在整场删除计划")
+    tasks = (
+        await db.execute(
+            select(Task.kind, Task.state)
+            .where(Task.content_id == live.content_id)
+            .with_for_update(nowait=True)
+        )
+    ).all()
+    if not tasks or any(state != "SUCCESS" for _, state in tasks):
+        raise ValueError("仍有任务未成功")
+    rows = (
+        await db.execute(
+            select(MediaSegment, MediaArtifact, MediaBlob)
+            .join(MediaArtifact, MediaSegment.artifact_id == MediaArtifact.id)
+            .join(MediaBlob, MediaArtifact.blob_id == MediaBlob.id)
+            .where(MediaSegment.run_id.in_([r.id for r in runs]))
+            .order_by(MediaSegment.run_id, MediaSegment.sequence_no)
+            .with_for_update(nowait=True)
+        )
+    ).all()
+    videos: dict[UUID, list[MediaBlob]] = {r.id: [] for r in runs}
+    coverage: dict[UUID, list[tuple[int, int]]] = {r.id: [] for r in runs}
+    for segment, artifact, blob in rows:
+        if (
+            artifact.content_id != live.content_id
+            or artifact.released_at
+            or artifact.pinned
+            or blob.state != "ready"
+            or blob.deleted_at
+        ):
+            raise ValueError("文件归属、状态或锁定不允许回收")
+        if segment.track == "video":
+            if (
+                blob.relative_path
+                != f"{segment.run_id.hex}/video-{len(videos[segment.run_id]):06d}.mkv"
+                or blob.mime_type != "video/x-matroska"
+            ):
+                raise ValueError("录像跨场引用或登记顺序不一致")
+            videos[segment.run_id].append(blob)
+            coverage[segment.run_id].append((segment.start_ms, segment.end_ms))
+    for r in runs:
+        bounds = coverage[r.id]
+        if (
+            not bounds
+            or bounds[0][0] != r.process_info["start_ms"]
+            or bounds[-1][1] != r.process_info["last_end_ms"]
+            or any(a[1] != b[0] for a, b in itertools.pairwise(bounds))
+        ):
+            raise ValueError("登记时间覆盖不符")
+    if blocker := await recording_media_delete_blocker(db, live):
+        raise ValueError(blocker)
+    checks = protections(sid)
+    for label, blocked in zip(
+        checks, (await db.execute(select(*checks.values()))).one(), strict=True
+    ):
+        if blocked is not False:
+            raise ValueError(label)
+    return live, runs, videos
+
+
+def _prove(
+    root: Path, run: RecordingRun, blobs: list[MediaBlob], include_input: bool
+) -> list[dict[str, Any]]:
+    folder = root / run.id.hex
+    _, videos = _archive(folder, run)
+    for v, b in zip(videos, blobs, strict=True):
+        if v.digest != b.sha256 or v.size != b.size_bytes:
+            raise ValueError("登记摘要不符")
+        check_clip(root, b, v.start_ms - videos[0].start_ms)
+    return [
+        {"run": str(run.id), **asdict(file)}
+        for file in prove_replicas(folder, run, include_input=include_input)
+    ]
+
+
+def _signature(
+    live: LiveSession, runs: list[RecordingRun], videos: dict[UUID, list[MediaBlob]]
+) -> dict[str, Any]:
+    return {
+        "session": str(live.id),
+        "account": str(live.account_id),
+        "content": str(live.content_id),
+        "runs": [
+            {
+                "id": str(run.id),
+                "fence": run.fence,
+                "snapshot": hashlib.sha256(
+                    json.dumps(run.process_info, sort_keys=True).encode()
+                ).hexdigest(),
+                "videos": [[str(blob.id), blob.sha256, blob.size_bytes] for blob in videos[run.id]],
+            }
+            for run in runs
+        ],
+    }
+
+
+def _audit(db: AsyncSession, sid: UUID, action: str, details: dict[str, Any]) -> None:
+    db.add(
+        AuditLog(
+            actor="offline", operation="recording.reclaim." + action, object_id=sid, changes=details
+        )
+    )
+
+
+async def prepare(database: Database, root: Path, sid: UUID, *, include_input: bool = False) -> int:
+    """冻结归属、依赖和原件身份。重建、完整解码和读回校验不占数据库事务。"""
+    async with database.session() as db, db.begin():
+        live, runs, blobs = await _snapshot(db, sid)
+        signature = _signature(live, runs, blobs)
+    records = []
+    with _folder(root), claim_recorded_runs(root, live, runs):
+        for run in runs:
+            records.extend(await asyncio.to_thread(_prove, root, run, blobs[run.id], include_input))
+        records.sort(key=lambda r: r["kind"] != "ts")
+        total = sum(int(r["size"]) for r in records)
+        async with database.session() as db, db.begin():
+            if signature != _signature(*await _snapshot(db, sid)):
+                raise ValueError("核验期间场次变化")
+            db.add(
+                Setting(
+                    key=PLAN_PREFIX + str(sid),
+                    value={
+                        "signature": signature,
+                        "files": records,
+                        "status": "PLANNED",
+                        "next": 0,
+                        "released_bytes": 0,
+                    },
+                )
+            )
+            _audit(db, sid, "plan", {"bytes": total, "files": len(records)})
+    return total
+
+
+def _file(entry: dict[str, Any], runs: list[RecordingRun]) -> tuple[RecordingRun, Replica]:
+    run = next(r for r in runs if str(r.id) == entry["run"])
+    file = Replica(**{k: v for k, v in entry.items() if k != "run"})
+    allowed = {
+        "ts": r"spool-[0-9]{6}\.ts",
+        "input": r"capture-input(?:\.(?:flv|mp4|ts)|-[0-9]{6}\.part)",
+    }
+    if not re.fullmatch(allowed[file.kind], file.name):
+        raise ValueError("非副本名称")
+    return run, file
+
+
+def _move(folder: Path, file: Replica, remove: bool) -> None:
+    # 先在原目录内隔离，再按已提交的阶段清除。中断后只能补偿已冻结的同一文件。
+    stage = ".reclaim-" + file.name
+    with _folder(folder) as directory:
+        identity = (file.device, file.inode, file.modified, file.size)
+        names = os.listdir(directory)
+        if file.name in names:
+            if remove or stage in names or _identity(directory, file.name) != identity:
+                raise ValueError("原文件身份发生变化")
+            os.rename(file.name, stage, src_dir_fd=directory, dst_dir_fd=directory)
+        elif stage not in names and not remove:
+            raise ValueError("计划中的原文件丢失")
+        if not remove or stage in names:
+            if _identity(directory, stage) != identity:
+                raise ValueError("隔离文件身份发生变化")
+            if remove:
+                os.unlink(stage, dir_fd=directory)
+        os.fsync(directory)
+
+
+async def advance(database: Database, root: Path, sid: UUID) -> bool:
+    """每轮至多移动或清除一个文件。重复调用已完成的计划不再计费或计量。"""
+    key = PLAN_PREFIX + str(sid)
+    async with database.session() as db, db.begin():
+        saved = await db.scalar(select(Setting).where(Setting.key == key))
+        if not saved:
+            raise ValueError("没有已核验的清理计划")
+        plan = saved.value
+        if plan["status"] == "DONE":
+            return True
+        live, runs, _ = await _snapshot(db, sid)
+    entry = plan["files"][plan["next"]]
+    run, file = _file(entry, runs)
+    folder = root / run.id.hex
+    remove = plan["status"] == "STAGED"
+    stage = folder / (".reclaim-" + file.name)
+    with _folder(root), _folder(folder), claim_recorded_runs(root, live, runs):
+        # 重启或替换后再次验证所有正式录像和清单，文件检查完成后再锁行。
+        await asyncio.to_thread(_archive, folder, run)
+        if not remove or stage.exists():
+            name = stage.name if stage.exists() else file.name
+            fingerprint = await asyncio.to_thread(_fingerprint, folder, name)
+            if fingerprint != (file.digest, file.device, file.inode, file.modified, file.size):
+                raise ValueError("副本身份或摘要发生变化")
+        async with database.session() as db, db.begin():
+            locked = await db.scalar(
+                select(Setting).where(Setting.key == key).with_for_update(nowait=True)
+            )
+            current_snapshot = await _snapshot(db, sid)
+            if (
+                not locked
+                or locked.value != plan
+                or _signature(*current_snapshot) != plan["signature"]
+            ):
+                raise ValueError("清理计划或录制证据已经变化")
+            if await db.scalar(
+                select(MediaBlob.id).where(MediaBlob.relative_path == f"{run.id.hex}/{file.name}")
+            ):
+                raise ValueError("副本仍被媒体库引用")
+            _move(folder, file, remove)
+            current = int(plan["next"]) + int(remove)
+            done = current == len(plan["files"])
+            if done:
+                # 只有整场计划核销完成，才允许按原清单在临时目录复核。
+                for recorded in current_snapshot[1]:
+                    info = recorded.process_info
+                    recorded.process_info = {
+                        **info,
+                        "reclaimed_manifest_sha256": info["manifest_sha256"],
+                        "reclaimed_input": any(
+                            e["kind"] == "input" and e["run"] == str(recorded.id)
+                            for e in plan["files"]
+                        ),
+                    }
+            locked.value = {
+                **plan,
+                "status": "DONE" if done else "PLANNED" if remove else "STAGED",
+                "next": current,
+                "released_bytes": plan["released_bytes"] + (file.size if remove else 0),
+            }
+            _audit(db, sid, "released" if remove else "staged", entry)
+            return done

@@ -1,3 +1,4 @@
+import type { GapPlayer } from "./confirmedGap";
 import type { ApiSchemas } from "../../api/client";
 import { formatBeijingTime, formatBytes } from "../../lib/utils";
 import { recordingStatus, sessionStatus } from "./sessionPresentation";
@@ -9,6 +10,8 @@ type Run = ApiSchemas["RecordingRunTrace"];
 export type PlaybackEvidence = {
   index?: ApiSchemas["LivePlayback"] | undefined;
   failed?: boolean;
+  stale?: boolean;
+  seek?: GapPlayer;
 };
 
 const archiveLabels = {
@@ -72,6 +75,17 @@ function events(s: Session) {
     items.push({ at: s.poll_last_success_at, title: "最近成功轮询", detail: "本场直播间状态检测" });
   let received = false;
   for (const run of s.recording_runs ?? []) {
+    const next = s.recording_runs?.find(
+      (r) =>
+        r.run_no > run.run_no &&
+        r.first_at &&
+        run.ended_at &&
+        Date.parse(r.first_at) >= Date.parse(run.ended_at),
+    );
+    const continued =
+      next && (abnormalStop(run) || run.stop_error || run.candidate_failure)
+        ? " · 第 " + String(next.run_no) + " 次运行已收到媒体"
+        : "";
     const label = "第 " + String(run.run_no) + " 次";
     const protocol = run.protocol ? " · " + run.protocol : "";
     const error = run.stop_error && stopErrorLabel(run.stop_error);
@@ -96,7 +110,15 @@ function events(s: Session) {
       items.push({
         at: run.stalled_at,
         title: "媒体接收停滞",
-        detail: label + "运行" + protocol,
+        detail:
+          label +
+          "运行" +
+          protocol +
+          (run.recovered_at && Date.parse(run.recovered_at) > Date.parse(run.stalled_at)
+            ? " · " + formatBeijingTime(run.recovered_at) + " 已恢复收件"
+            : next
+              ? " · 第 " + String(next.run_no) + " 次运行已收到媒体"
+              : ""),
         warning: true,
       });
     if (run.recovered_at)
@@ -112,7 +134,8 @@ function events(s: Session) {
       items.push({
         at: run.ended_at,
         title: "本次运行结束",
-        detail: label + " · " + (run.stop_reason ? reasons[run.stop_reason] : "未记录原因"),
+        detail:
+          label + " · " + (run.stop_reason ? reasons[run.stop_reason] : "未记录原因") + continued,
         warning: !!error || abnormalStop(run),
         extra,
       });
@@ -143,10 +166,42 @@ function playbackLabel({ index, failed }: PlaybackEvidence) {
   );
 }
 
+export function captureHealth(s: Session, stale = false) {
+  const run = s.recording_runs?.at(-1);
+  if (stale) return { label: "诊断更新失败，以下为上次记录", warning: true };
+  if (s.recording_state === "RECORDING" && !s.ended_at) {
+    if (s.recording_input_stalled) return { label: "媒体接收停滞，等待恢复", warning: true };
+    if (s.recording_lease_valid === false)
+      return { label: "录制租约失效，需核对录制器", warning: true };
+    const received =
+      run &&
+      !run.ended_at &&
+      [run.first_at, run.last_at, run.recovered_at].filter((t): t is string => !!t).map(Date.parse);
+    const last = received && Math.max(...received);
+    const now = s.recording_sampled_at && Date.parse(s.recording_sampled_at);
+    if (!now || !last || !Number.isFinite(last) || last > now || s.recording_lease_valid !== true)
+      return { label: "收件或租约证据待确认", warning: false };
+    const age = Math.floor((now - last) / 1000);
+    return {
+      label:
+        "最近收到媒体距采样 " + String(age) + " 秒" + (age > 35 ? "，进度待核对" : " · 租约有效"),
+      warning: age > 35,
+    };
+  }
+  if (s.recording_state === "NOT_RECORDED")
+    return { label: "尚未启动录制", warning: s.platform_state === "LIVE" && !s.ended_at };
+  const state = recordingStatus(s).label;
+  return {
+    label: state === "UNKNOWN" ? "录制状态待确认" : state,
+    warning: ["录制中断", "录制失败", "需核查权限", "等待自动重试", "等待重连"].includes(state),
+  };
+}
+
 function inventory(s: Session) {
   const runs = s.recording_runs ?? [];
   const blocked =
-    s.session_state !== "CLOSED"
+    s.recording_cleanup_blocks?.join("。") ||
+    (s.session_state !== "CLOSED"
       ? "场次尚未关闭"
       : !runs.length
         ? "缺少逐次录制记录"
@@ -157,7 +212,9 @@ function inventory(s: Session) {
             : s.recording_validation_state ||
                 runs.some((r) => r.archive !== "FINAL" || !r.mkv_count)
               ? "封存或核验记录不完整"
-              : "尚未核实转写、读取、导出和恢复依赖是否全部释放";
+              : "尚未核实转写、读取、导出和恢复依赖是否全部释放");
+  const released =
+    s.recording_reclaimed_bytes == null ? null : formatBytes(s.recording_reclaimed_bytes);
   const formats = [
     {
       title: "TS 临时分片",
@@ -183,6 +240,7 @@ function inventory(s: Session) {
   ] as const;
   return {
     blocked,
+    released,
     formats: formats.map((f) => {
       const rows = runs.map((r) => {
         const bytes = r[f.bytes];
@@ -223,6 +281,7 @@ export function processData(s: Session, playback: PlaybackEvidence) {
         ? "临时分片待复核"
         : "暂无逐次封存记录";
   const poll = { LIVE: "直播中", OFFLINE: "未开播", UNKNOWN: "待确认" }[s.platform_state];
+  const health = captureHealth(s, playback.stale);
   const stages = [
     [
       "直播间轮询",
@@ -230,6 +289,7 @@ export function processData(s: Session, playback: PlaybackEvidence) {
         poll +
         (s.poll_next_at ? " · 下次计划 " + formatBeijingTime(s.poll_next_at) : ""),
     ],
+    ["取流与录制", health.label],
     ["录像封存", archive],
     ...(s.recording_stop_reason &&
     !["STARTING", "RECORDING", "STOPPING"].includes(s.recording_state)
@@ -242,7 +302,7 @@ export function processData(s: Session, playback: PlaybackEvidence) {
       : []),
     ["本地回放", playbackLabel(playback)],
     ["外部上传", "未接入上传服务"],
-    ["多格式清理", "未启用自动回收"],
+    ["多格式清理", files.released ? "已核销文件 " + files.released : "受保护 · 未启用自动回收"],
   ];
   const text = [
     status,
@@ -250,7 +310,7 @@ export function processData(s: Session, playback: PlaybackEvidence) {
     ...timeline.map((e) =>
       [formatBeijingTime(e.at), e.title, e.detail, e.extra].filter(Boolean).join(" "),
     ),
-    "清理保护 " + files.blocked,
+    ...(files.released ? [] : ["清理保护 " + files.blocked]),
     ...files.formats.flatMap((f) => [
       f.title + " " + f.size,
       ...f.rows.map((r) => r.label + " " + r.value),
@@ -264,6 +324,7 @@ export function processData(s: Session, playback: PlaybackEvidence) {
   const recent = recentIssue(runs);
   return {
     timeline,
+    health,
     files,
     status,
     stages,

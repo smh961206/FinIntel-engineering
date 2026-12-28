@@ -686,13 +686,17 @@ def test_list_checks_only_current_page_and_keeps_failures_by_content() -> None:
     first, second, extra = row(3), row(2), row(1)
     db.execute.return_value.mappings.return_value = [first, second, extra]
     db.execute.return_value.__iter__.return_value = [
-        (first["content_id"], "SUCCESS"),
-        (first["content_id"], "RECOVERED"),
-        (second["content_id"], "SUCCESS"),
-        (second["content_id"], "FAILED"),
+        (first["content_id"], "live_segment.asr", "SUCCESS", False),
+        (first["content_id"], "live_segment.asr", "RECOVERED", False),
+        (second["content_id"], "live_segment.asr", "SUCCESS", False),
+        (second["content_id"], "live_segment.asr", "FAILED", False),
     ]
     result = client.get("/live-sessions?limit=2").json()
     assert [item["ai_state"] for item in result["items"]] == ["SUCCESS", "FAILED"]
+    assert [item["reading_stages"][0]["state"] for item in result["items"]] == [
+        "RECOVERED",
+        "FAILED",
+    ]
     compiled = db.execute.await_args.args[0].compile(dialect=PG_DIALECT())
     assert "SELECT DISTINCT" in str(compiled)
     params = list(compiled.params.values())

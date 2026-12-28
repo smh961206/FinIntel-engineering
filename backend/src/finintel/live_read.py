@@ -60,6 +60,7 @@ from finintel.recording.quality import (
     run_trace,
     summarize,
 )
+from finintel.recording.reclaim_status import cleanup_blocks, cleanup_columns
 from finintel.recording.retirement import recording_files_retired
 from finintel.recording.retry import automatic_retry
 from finintel.search import contains, label_selected, search_terms
@@ -295,6 +296,10 @@ class SessionDetail(SessionView):
     task_groups: list[LiveTaskGroup] = Field(default_factory=list)
     analysis_progress: LiveAnalysisProgress | None = None
     recording_quality: RecordingQuality | None = None
+    recording_sampled_at: AwareDatetime | None = None
+    recording_lease_valid: bool | None = None
+    recording_cleanup_blocks: list[str] = Field(default_factory=list)
+    recording_reclaimed_bytes: int | None = Field(default=None, ge=0)
     recording_runs: list[RecordingRunTrace] = Field(default_factory=list)
     poll_last_success_at: AwareDatetime | None = None
     poll_next_at: AwareDatetime | None = None
@@ -680,6 +685,7 @@ def detail_query(session_id: UUID) -> Select[*tuple[Any, ...]]:
         session_query()
         .add_columns(
             *quality_columns(),
+            *cleanup_columns(),
             MonitorCursor.last_success_at.label("poll_last_success_at"),
             MonitorCursor.next_poll_at.label("poll_next_at"),
         )
@@ -1166,6 +1172,18 @@ def build_live_router(
                 delete_blocker=blocker,
                 failed_asr_abandon_count=abandon_count,
                 recording_quality=quality,
+                recording_sampled_at=row.get("sampled"),
+                recording_lease_valid=(
+                    row.get("expires_at") is not None and row["expires_at"] > row["sampled"]
+                )
+                if row.get("run_id") and not row.get("run_ended") and row.get("sampled")
+                else None,
+                recording_cleanup_blocks=cleanup_blocks(
+                    row, blocker, row.get("quality_runs") or []
+                ),
+                recording_reclaimed_bytes=row.get("released_bytes")
+                if type(row.get("released_bytes")) is int and row["released_bytes"] >= 0
+                else None,
                 recording_runs=[
                     trace for run in row.get("quality_runs") or [] if (trace := run_trace(run))
                 ],

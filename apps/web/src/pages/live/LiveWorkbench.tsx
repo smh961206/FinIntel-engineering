@@ -7,7 +7,16 @@ import { SummaryStatus } from "./SummaryStatus";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { measurePlayer } from "../../lib/stickyOffset";
 import { PanelHeading } from "../../components/PanelHeader";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { gapTarget, type GapPlayer } from "./confirmedGap";
+import {
+  useImperativeHandle,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FileText, ListTree, Film, AudioLines, ArrowRight, LocateFixed, X } from "lucide-react";
 
 import { documentGaps, readingListGaps, withGaps } from "./InlineGaps";
@@ -64,6 +73,7 @@ type Topic = ApiSchemas["TimelineEntry"];
 const maxSliceLookupPages = 10;
 
 interface Props {
+  diagnosticPlayer?: React.Ref<GapPlayer>;
   origin?: TaskResultOrigin | null;
   summaryAction?: React.ReactNode;
   summary?: ApiSchemas["LiveTranscriptSummary"] | undefined;
@@ -82,6 +92,7 @@ interface Props {
 }
 
 export function LiveWorkbench({
+  diagnosticPlayer,
   origin,
   summary,
   summaryAction,
@@ -497,6 +508,34 @@ export function LiveWorkbench({
       seek(ms, true);
     },
     [pause, seek],
+  );
+
+  useImperativeHandle(
+    diagnosticPlayer,
+    () => (request) => {
+      if (
+        !source ||
+        !player.current ||
+        awaitingTarget ||
+        failures?.playback ||
+        session.id !== request.sessionId
+      )
+        return false;
+      const ms = gapTarget(source, request);
+      if (ms === null || !hasVideoAt(playback, ms)) return false;
+      setSliceStatus("done");
+      setClickedLine(null);
+      pause();
+      setRequest((old) => ({
+        ms,
+        revision: old.revision + 1,
+        reveal: true,
+        play: true,
+        muted: playbackIntent.current.muted,
+      }));
+      return true;
+    },
+    [source, awaitingTarget, failures?.playback, session.id, playback, pause],
   );
 
   const lineTargets = useMemo(() => {

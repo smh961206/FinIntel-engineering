@@ -1,3 +1,4 @@
+import { hasVideoAt, playbackView } from "./playbackTime";
 import type { ApiSchemas } from "../../api/client";
 
 type Span = ApiSchemas["PlaybackSpan"];
@@ -90,4 +91,31 @@ export function confirmedGap(
     if (covered > end) return { start, end };
   }
   return null;
+}
+
+export type GapRequest = {
+  sessionId: string;
+  start: number;
+  end: number;
+  side: "before" | "after";
+};
+export type GapPlayer = (request: GapRequest) => boolean;
+
+export function gapTarget(index: ApiSchemas["LivePlayback"], request: GapRequest) {
+  if (index.session_id !== request.sessionId) return null;
+  const gap = confirmedGap(index, request.start);
+  if (!gap || gap.end !== request.end) return null;
+  const playback = playbackView(index);
+  if (request.side === "after") return hasVideoAt(playback, gap.end) ? gap.end : null;
+  // 最多回看五秒，不跨越另一个缺口、缺片或尚未录到的区间。
+  const previous = index.items.find(
+    (s) =>
+      s.kind === "VIDEO" && s.start_ms < gap.start && s.end_ms !== null && s.end_ms >= gap.start,
+  );
+  if (!previous) return null;
+  let target = Math.max(previous.start_ms, playback.origin_ms, gap.start - 5000);
+  for (const item of index.media_gaps ?? []) {
+    if (item.end_ms !== null && item.end_ms <= gap.start) target = Math.max(target, item.end_ms);
+  }
+  return target < gap.start && hasVideoAt(playback, target) ? target : null;
 }
