@@ -82,3 +82,23 @@ it("刷新撤下错场结果，重试时分清部分数据与整场总量", asyn
   expect(await screen.findByText("已核实的部分文件")).toBeVisible();
   expect(screen.getAllByText("未核实")).toHaveLength(2);
 });
+
+it("封存受保护时展示批次和双轨断点，不将未核实显示为无录像", async () => {
+  const blocks = [
+    "第 1 次运行 · 音频第 63 批（编号 62）尚未核验",
+    "第 1 次运行 · 检测到 1 处双轨断点（00:56:03.898 至 00:56:05.342）",
+  ];
+  vi.mocked(api.GET)
+    .mockReset()
+    .mockResolvedValueOnce({
+      data: { ...preview, blocks, groups: [], candidate_bytes: null },
+      response: new Response(),
+    });
+  const user = mount();
+  await user.click(screen.getByText("查看清理预览"));
+  const reasons = await screen.findByRole("list", { name: "保留副本的原因" });
+  for (const block of blocks) expect(reasons).toHaveTextContent(block);
+  expect(screen.getAllByText("未核实")).toHaveLength(2);
+  expect(screen.getByText("0 B")).toBeVisible();
+  expect(screen.queryByText("文件明细")).toBeNull();
+});

@@ -137,6 +137,67 @@ def inspect_run(
     return groups, boundaries
 
 
+def _position(ms: int) -> str:
+    seconds, millis = divmod(ms, 1000)
+    minutes, seconds = divmod(seconds, 60)
+    return f"{minutes // 60:02d}:{minutes % 60:02d}:{seconds:02d}.{millis:03d}"
+
+
+def _verification_blocks(run: RecordingRun) -> list[str]:
+    """只使用本次运行的结构化登记，不打开媒体，不回显日志或文件名。"""
+    info = run.process_info
+    reasons = []
+    if info.get("independent_video_recovery") or info.get("recovered_video_end_ms") is not None:
+        reasons.append("已恢复录像登记，仍需核对完整封存清单")
+    if info.get("tail_unverified"):
+        reasons.append("尾段尚未核验")
+    if info.get("media_validation_state") == "PARTIAL":
+        reasons.append("播放分片仅部分核验")
+    batches = info.get("audio_unverified_batches")
+    if batches:
+        if isinstance(batches, list) and all(type(i) is int and 0 <= i < 1000000 for i in batches):
+            # dispatch 按零起始编号登记，界面使用序数并保留排查用的原编号。
+            label = "、".join(f"第 {i + 1} 批（编号 {i}）" for i in batches[:3])
+            more = f"等 {len(batches)} 批" if len(batches) > 3 else ""
+            reasons.append(f"音频{label}{more}尚未核验")
+        else:
+            reasons.append("存在未核验的音频批次")
+    gaps = info.get("media_gaps")
+    if info.get("media_gap_validation") != "VERIFIED" or not isinstance(gaps, list):
+        reasons.append("缺少完整的双轨核验记录")
+    elif gaps:
+        ranges = []
+        for gap in gaps[:3]:
+            if not isinstance(gap, dict) or gap.get("reason") != "MEDIA_DISCONTINUITY":
+                break
+            left, right = gap.get("start_ms"), gap.get("end_ms")
+            if type(left) is not int or type(right) is not int or not 0 <= left < right < 10**12:
+                break
+            ranges.append(f"{_position(left)} 至 {_position(right)}")
+        if len(ranges) == min(3, len(gaps)):
+            more = "，仅列前 3 处" if len(gaps) > 3 else ""
+            reasons.append(f"检测到 {len(gaps)} 处双轨断点{more}（{'、'.join(ranges)}）")
+        else:
+            reasons.append("双轨断点记录需复核")
+    if not reasons and (
+        info.get("manifest") != "manifest.json"
+        or any(
+            info.get(key)
+            for key in (
+                "pending_final_sha256",
+                "raw_recovery",
+                "ts_recovery",
+                "video_backfill",
+                "stop_error_stage",
+                "reclaimed_manifest_sha256",
+                "media_validation_state",
+            )
+        )
+    ):
+        reasons.append("封存或恢复证据不完整")
+    return [f"第 {run.run_no} 次运行 · {reason}" for reason in reasons]
+
+
 async def _snapshot(database: Database, sid: UUID) -> tuple[list[str], list[RecordingRun]]:
     async with database.session() as db:
         await page_snapshot(db)
@@ -173,24 +234,9 @@ async def _snapshot(database: Database, sid: UUID) -> tuple[list[str], list[Reco
             )
             if value is not False
         ]
-        if RECOVERY_BLOCK in blocks or any(
-            r.process_info.get("manifest") != "manifest.json"
-            or any(
-                r.process_info.get(key)
-                for key in (
-                    "pending_final_sha256",
-                    "tail_unverified",
-                    "audio_unverified_batches",
-                    "raw_recovery",
-                    "ts_recovery",
-                    "video_backfill",
-                    "stop_error_stage",
-                    "reclaimed_manifest_sha256",
-                )
-            )
-            for r in runs
-        ):
-            return ["封存或恢复证据不完整，已跳过文件检查"], []
+        details = [reason for run in runs for reason in _verification_blocks(run)]
+        if RECOVERY_BLOCK in blocks or details:
+            return ["封存或恢复证据不完整，已跳过文件检查", *details, *blocks], []
         if await recording_media_delete_blocker(db, live):
             blocks.append("媒体仍受锁定、占用或隔离保护")
         states = set(

@@ -58,7 +58,10 @@ function Summary({ preview }: { preview: ApiSchemas["LiveCleanupPreview"] }) {
       {!!preview.blocks.length && (
         <div className="rounded-control border border-border p-3">
           <p className="mb-1 text-sm font-medium">保留副本的原因</p>
-          <ul className="list-disc space-y-1 pl-5 text-xs leading-5 text-secondary">
+          <ul
+            aria-label="保留副本的原因"
+            className="list-disc space-y-1 break-words pl-5 text-xs leading-5 text-secondary [overflow-wrap:anywhere]"
+          >
             {preview.blocks.map((reason) => (
               <li key={reason}>{reason}</li>
             ))}
@@ -68,6 +71,10 @@ function Summary({ preview }: { preview: ApiSchemas["LiveCleanupPreview"] }) {
       {!!preview.groups.length && (
         <>
           <p className="text-sm font-medium">{complete ? "文件明细" : "已核实的部分文件"}</p>
+          <p className="text-xs leading-5 text-secondary">
+            音视频核验会比较每个包的内容、顺序和时间。重建核验还要逐字节匹配原文件。
+            如果重建依赖原始分卷，仍须保留分卷。
+          </p>
           <ul
             aria-label="按运行核对文件"
             className="max-h-64 divide-y divide-border overflow-auto focus-visible:outline-accent"

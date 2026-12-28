@@ -42,7 +42,8 @@ def flv() -> bytes:
     return _sample(8, "flv")
 
 
-def _sample(seconds: int, container: str) -> bytes:
+def _sample(seconds: int, container: str, *, b_frames: bool = False) -> bytes:
+    fps = 25 if b_frames else 5
     return subprocess.run(
         [
             "ffmpeg",
@@ -51,19 +52,19 @@ def _sample(seconds: int, container: str) -> bytes:
             "-f",
             "lavfi",
             "-i",
-            f"testsrc2=size=160x90:rate=5:duration={seconds}",
+            f"testsrc2=size=160x90:rate={fps}:duration={seconds}",
             "-f",
             "lavfi",
             "-i",
-            f"sine=sample_rate=16000:duration={seconds}",
+            f"sine=sample_rate={44100 if b_frames else 16000}:duration={seconds}",
             "-c:v",
             "libx264",
             "-threads",
             "1",
             "-g",
-            "10",
+            str(2 * fps),
             "-bf",
-            "0",
+            "2" if b_frames else "0",
             "-sc_threshold",
             "0",
             "-c:a",
@@ -367,7 +368,7 @@ def test_raw_recovery_preserves_published_video_prefix(tmp_path: Path, part_byte
 def test_native_segments_keep_unreproducible_ts(tmp_path: Path, container: str) -> None:
     """走录制器双输出，不能用转封装后时长相似代替原始摘要。"""
 
-    from finintel.recording.equivalence import compare_replicas
+    from finintel.recording.equivalence import compare_replicas, verify_native_replicas
     from finintel.recording.lease import Video
     from finintel.recording.replicas import prove_replicas
     from finintel.recording.rolling import sealed_digest, spool_inventory
@@ -404,6 +405,7 @@ def test_native_segments_keep_unreproducible_ts(tmp_path: Path, container: str) 
     run = RecordingRun(
         id=capture.run_id,
         session_id=live.session_id,
+        state=store.terminal,
         fence=doc["fence"],
         process_info=store.info,
     )
@@ -417,6 +419,20 @@ def test_native_segments_keep_unreproducible_ts(tmp_path: Path, container: str) 
     assert comparison.input_equal
     assert comparison.video.packets == 340
     assert comparison.audio.packets > 1000
+    if container == "flv":
+        # 内存 Store 仅累加字段。先验证待提交状态被拒，再模拟租约事务完成后的快照。
+        assert store.info["pending_final_sha256"] == store.info["manifest_sha256"]
+        with pytest.raises(ValueError, match="待核验证据"):
+            verify_native_replicas(folder, run)
+        run.process_info = {k: v for k, v in store.info.items() if k != "pending_final_sha256"}
+        replay = verify_native_replicas(folder, run)
+        assert replay.ts_equal
+        assert replay.input_equal
+        assert replay.video == comparison.video
+        assert replay.audio == comparison.audio
+        assert replay.replay.exact_ts == 12
+        assert 0 < replay.replay.envelope_bytes < len(sample)
+    # 借助原始封装信息逐字节匹配，仍不能作为仅靠 MKV 重建的证据。
     with pytest.raises(ValueError, match="TS 无法逐字节重建"):
         prove_replicas(folder, run, include_input=False)
     assert [sealed_digest(p) for p in paths] == before
@@ -432,6 +448,9 @@ def test_native_segments_keep_unreproducible_ts(tmp_path: Path, container: str) 
     m.rename(folder / "before.json")
     run.process_info = {**run.process_info, "manifest_sha256": publish_manifest(m, doc)}
     assert compare_replicas(folder, run) == comparison
+    if container == "flv":
+        with pytest.raises(ValueError, match="原生分片时间范围不符"):
+            verify_native_replicas(folder, run)
     with pytest.raises(ValueError, match="不能证明逐字节重建"):
         prove_replicas(folder, run, include_input=False)
 
@@ -592,3 +611,177 @@ def test_preview_yields_to_another_recording(
     assert not result.groups
     assert result.candidate_bytes is None
     assert result.releasable_bytes == 0
+
+
+def test_preview_explains_each_run_without_exposing_logs() -> None:
+    from finintel.recording.cleanup_preview import _verification_blocks
+
+    run = RecordingRun(
+        run_no=2,
+        process_info={
+            "manifest": "manifest.json",
+            "media_gap_validation": "VERIFIED",
+            "media_gaps": [dict(start_ms=3363898, end_ms=3365342, reason="MEDIA_DISCONTINUITY")],
+            "audio_unverified_batches": [0, 62],
+        },
+    )
+    reasons = _verification_blocks(run)
+    assert len(reasons) == 2
+    assert all(reason.startswith("第 2 次运行") for reason in reasons)
+    assert "第 1 批（编号 0）" in reasons[0]
+    assert "第 63 批（编号 62）" in reasons[0]
+    assert "00:56:03.898 至 00:56:05.342" in reasons[1]
+    run.process_info = {
+        "independent_video_recovery": True,
+        "media_validation_state": "PARTIAL",
+        "tail_unverified": True,
+        "stop_error_stage": "private",
+        "media_gaps": [],
+        "media_gap_validation": "VERIFIED",
+    }
+    summary = " ".join(_verification_blocks(run))
+    assert "恢复录像登记" in summary
+    assert "尾段尚未核验" in summary
+    assert "部分核验" in summary
+    assert "private" not in summary
+    run.process_info.update(
+        audio_unverified_batches=["private"], media_gaps=[{"start_ms": "private"}]
+    )
+    assert "private" not in str(_verification_blocks(run))
+
+
+def test_flv_rebuild_uses_archive_bytes_and_consumes_both_tracks() -> None:
+    from io import BytesIO
+
+    from finintel.recording.native_replay import _restore
+
+    header = b"FLV" + bytes(10)
+
+    def tag(kind: int, data: bytes) -> bytes:
+        return (
+            bytes([kind]) + len(data).to_bytes(3) + bytes(7) + data + (len(data) + 11).to_bytes(4)
+        )
+
+    def stream(v: bytes, a: bytes) -> bytes:
+        return header + tag(9, b"\x17\x01\0\0\0" + v) + tag(8, b"\xaf\x01" + a)
+
+    source = stream(b"bad", b"xx")
+    out = BytesIO()
+    assert _restore(BytesIO(source), BytesIO(b"abc"), BytesIO(b"de"), out) == len(source) - 5
+    assert out.getvalue() == stream(b"abc", b"de")
+    for video, audio in [(b"ab", b"de"), (b"abc", b"def"), (b"abcd", b"de"), (b"abc", b"d")]:
+        with pytest.raises(ValueError, match="MKV"):
+            _restore(BytesIO(source), BytesIO(video), BytesIO(audio), BytesIO())
+
+
+@pytest.mark.parametrize("protect_at", [1, 2])
+def test_native_review_yields_to_new_recording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, protect_at: int
+) -> None:
+    import signal
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
+    import check_live_recovery as guard
+    import check_native_replicas as cli
+
+    root = tmp_path.resolve()
+    media = root / "data/finintel-demo/media"
+    media.mkdir(parents=True)
+    monkeypatch.setattr(guard, "ROOT", root)
+    monkeypatch.setattr(guard, "target", lambda: "fake")
+    monkeypatch.setattr(guard, "docker", lambda *_: "bind false " + str(media))
+    calls = 0
+
+    def read(db: str, query: str, *args: str) -> dict[str, Any]:
+        nonlocal calls
+        if query == guard.CHECK:
+            calls += 1
+            return {"time": "now", "objects": [{"kind": "录制租约"}] if calls == protect_at else []}
+        return {
+            "id": str(uuid4()),
+            "fence": 2,
+            "state": "STOPPED",
+            "videos": [],
+            "info": {
+                "manifest": "manifest.json",
+                "media_gaps": [],
+                "media_gap_validation": "VERIFIED",
+            },
+        }
+
+    def verify(*_: Any) -> None:
+        signal.raise_signal(signal.SIGALRM)
+        pytest.fail("录制保护生效后仍在读取媒体")
+
+    monkeypatch.setattr(cli, "_read", read)
+    monkeypatch.setattr(cli, "inspect_run", lambda *a, **kw: None)
+    monkeypatch.setattr(cli, "read_archive_manifest", lambda *_: ({}, [], None))
+    monkeypatch.setattr(cli, "verify_native_replicas", verify)
+    old = signal.getsignal(signal.SIGALRM)
+    with pytest.raises(RuntimeError, match="录制受保护"):
+        cli.check(uuid4(), 1)
+    assert calls == protect_at
+    assert signal.getsignal(signal.SIGALRM) == old
+    assert signal.getitimer(signal.ITIMER_REAL) == (0, 0)
+
+
+def test_native_replay_preserves_b_frames_split_tags_and_session_offset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from functools import partial
+
+    from finintel.recording import continuous_processor
+    from finintel.recording.equivalence import verify_native_replicas
+    from finintel.recording.input_journal import InputJournal
+
+    monkeypatch.setattr(
+        continuous_processor, "InputJournal", partial(InputJournal, part_bytes=65537)
+    )
+    sample = _sample(15, "flv", b_frames=True)
+
+    async def chunks() -> AsyncIterator[bytes]:
+        for start in range(0, len(sample), 32768):
+            yield sample[start : start + 32768]
+
+    async def ready(ticket: Ticket) -> None:
+        return None
+
+    store = Store()
+    session = Session(uuid4(), datetime.now(UTC), run_no=1, last_end_ms=123456)
+    result = asyncio.run(
+        RecorderSupervisor(tmp_path, store).capture(
+            session,
+            uuid4(),
+            TrialStream(chunks(), continuous=True),
+            start_ms=123456,
+            before_start=ready,
+        )
+    )
+    assert len(store.info["input_capture"]["parts"]) > 1
+    run = RecordingRun(
+        id=result.run_id,
+        session_id=session.session_id,
+        run_no=2,
+        fence=store.ticket.fence,
+        state=store.terminal,
+        process_info={k: v for k, v in store.info.items() if k != "pending_final_sha256"},
+    )
+    folder = tmp_path.resolve() / run.id.hex
+    proof = verify_native_replicas(folder, run)
+    assert proof.video.packets == 375
+    assert proof.ts_equal
+    assert proof.input_equal
+    assert proof.replay.exact_ts == 3
+    # 相同长度的伪造片，即使摘要被写入一份新清单，复演仍按原生输出拒绝。
+    from finintel.recording.rolling import publish_manifest, sealed_digest
+
+    path = folder / "spool-000001.ts"
+    contents = path.read_bytes()
+    path.write_bytes(contents[:-1] + bytes([contents[-1] ^ 1]))
+    manifest = folder / "manifest.json"
+    doc = json.loads(manifest.read_bytes())
+    doc["spool_sha256"][1] = sealed_digest(path)
+    manifest.rename(folder / "original.json")
+    run.process_info["manifest_sha256"] = publish_manifest(manifest, doc)
+    with pytest.raises(ValueError, match="第 2 片 TS 未能逐字节重建"):
+        verify_native_replicas(folder, run)
