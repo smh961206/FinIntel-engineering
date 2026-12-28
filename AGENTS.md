@@ -7,6 +7,8 @@
 
 ## 任务入口
 
+所有模块的新增、改造、修复和优化都必须遵循[全项目三项原则](docs/product/PRD.md#全项目三项原则)。「保持功能简单、交互直观、控制技术复杂度」贯穿需求、设计、实现、评审和验收。涉及界面时对照[全端交互规范](docs/design/experience.md#三项原则在交互中的应用)，所有变更按[开发规范](docs/development/coding-standards.md#三项原则的开发与评审)复核。
+
 按[五个方向的交付计划](docs/development/delivery-plan.md)和[73 项对照表](docs/development/delivery-map.md)选题。每轮按用户授权启动，默认单人、单任务。先明确可验结果、依赖、用量边界和停止条件，遵守[Token 规则与角色配置](docs/development/delivery-plan.md#执行纪律与-token-开销)。按[交付记录](docs/development/delivery-plan.md#交付记录)区分合入、上线与真实验收。
 
 先读 [START-HERE.md](START-HERE.md)、`docs/architecture/decisions.md` 的修订表和 `docs/development/backlog.yaml` 中对应任务。用 `backend/.venv/bin/python scripts/task_context.py <ID>` 同查计划、依赖和待验项，需要完整任务字段时加 `--full`。每次只实现一个明确 ID（或用户明确批准的一组），遵守依赖与 POC gate；先读关联 PRD BR/AT、UI、领域契约和 ADR。用户新决策 > 已批准决策/PRD/UI > 对应版本化契约 > 建议参数；冲突记录 ADR，不自行扩大范围。ARCH-01～84 全部已批准，所有 POC 门槛保留；允许离线设计/POC准备，不自动运行真实服务。

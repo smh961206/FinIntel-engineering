@@ -3,6 +3,16 @@ version: '2.64'
 # 当前状态看 tasks.<ID>。history 保存移出的逐项记录，cross_module_history 收录跨模块和历次发布记录。
 # 从仓库根目录运行 backend/.venv/bin/python scripts/task_context.py M1-02 可只看一个任务。
 cross_module_history: docs/history/progress/cross-module.yaml
+project_principles_20261228:
+  status: documented
+  scope: 全项目后续需求、交互设计、开发、评审和验收均须遵循保持功能简单、交互直观、控制技术复杂度三项原则。仅更新规范，原任务排期和验收状态不变。
+  evidence:
+    - docs/product/PRD.md
+    - docs/design/experience.md
+    - docs/design/ui-ux.md
+    - docs/development/coding-standards.md
+    - docs/development/delivery-plan.md
+    - AGENTS.md
 release_20261228_0328:
   revision: f0c9fa27
   scope: 本机 API 定向更新 7 个文件，03:28:07 核验通过。03:28:17 Web 恢复，最终文件 88/88 一致。9 服务健康，全账号零豁免，录制器及 Worker 未切换。仅本机回环可用。
