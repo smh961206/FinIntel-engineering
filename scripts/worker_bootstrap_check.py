@@ -4,6 +4,7 @@
 --before 和 --after 各为 worker_rollout.FORMAT 九服务原始行（复核前后）。
 --counts 为其 CHECK 的三列原始输出，--baseline 为 worker_backlog.save 的 v1 快照。
 --control 和 --recheck 仅用于辨认误用的 worker_control CLI 回执。缺失也不推断旧版。
+--jobs 可选，输入 M1-14-bootstrap B9 的多次活动作业观测，只增加风险提示。
 禁止输入完整 inspect、配置、环境、密钥或日志。文件须为当前用户私有普通文件。
 以上格式分别核对 worker_rollout d240dec0、worker_backlog ab4d1eb3、worker_control
 23d6109e。发布脚本没有为旧实例持久化这些完整记录，plan.json 也不能还原它们。
@@ -286,6 +287,61 @@ def task_risks(tasks: list[dict[str, Any]], at: int, issues: Issues) -> None:
             issues["task_unresolved"] = "任务仍在运行或租约异常，缺旧进程归属证明"
 
 
+def dispatch_samples(raw: str, issues: Issues) -> None:
+    """对照同批任务的按时序观测。无法根据缺行或业务进程名推断退出。"""
+    data = json.loads(raw, object_pairs_hook=unique)
+    require(set(data) == {"version", "samples"})
+    require(type(data["version"]) is int and data["version"] == 1)
+    samples = data["samples"]
+    require(isinstance(samples, list) and 2 <= len(samples) <= 100)
+    last_at = 0
+    previous: set[int] = set()
+    dispatches: dict[int, tuple[str, int]] = {}
+    assignments: dict[tuple[str, int, int], tuple[int, str, int | None, int]] = {}
+    for sample in samples:
+        require(set(sample) == {"at_us", "jobs"})
+        at, rows = sample["at_us"], sample["jobs"]
+        require(type(at) is int and last_at < at < 2**53)
+        require(isinstance(rows, list) and len(rows) <= 5000)
+        current: set[int] = set()
+        names: dict[str, int] = {}
+        for row in rows:
+            require(
+                set(row) == {"id", "task", "gen", "state", "owner", "worker", "attempt", "fence"}
+            )
+            job, task, gen = row["id"], row["task"], row["gen"]
+            require(type(job) is int and job > 0 and job not in current)
+            require(type(gen) is int and gen > 0 and str(UUID(task)) == task)
+            current.add(job)
+            if dispatches.setdefault(job, (task, gen)) != (task, gen):
+                issues["dispatch_changed"] = "同一队列作业关联的任务或派发代次变化"
+            state, owner = row["state"], row["owner"]
+            worker, attempt, fence = row["worker"], row["attempt"], row["fence"]
+            require(state in {"todo", "doing"})
+            require(owner is None or (type(owner) is int and owner > 0 and state == "doing"))
+            if state == "doing" and owner is None:
+                issues["queue_owner_missing"] = "执行中作业缺队列注册归属"
+            if attempt is None:
+                require(worker is None and fence is None)
+                if state == "doing":
+                    issues["fetch_pending"] = "已取单但未核实业务尝试，不能按空闲处理"
+                continue
+            require(state == "doing" and type(attempt) is int and attempt > 0)
+            require(type(fence) is int and fence > 0)
+            require(re.fullmatch("worker(?:-[0-9a-f]{32})?", worker) is not None)
+            key = (task, gen, attempt)
+            if last_at and key not in assignments:
+                issues["late_attempt"] = "初次观测后出现新业务尝试，交接须计入增量"
+            if owner is not None and names.setdefault(worker, owner) != owner:
+                issues["shared_worker_name"] = "同时存在同名不同队列注册，不能按名称排空"
+            assignment = (job, worker, owner, fence)
+            if assignments.setdefault(key, assignment) != assignment:
+                issues["assignment_changed"] = "同一业务尝试的作业、进程、队列归属或 fence 变化"
+        if previous - current:
+            issues["job_disappeared"] = "作业已离开活动清单，须核对最终任务与费用"
+        previous, last_at = current, at
+
+
 def receipt(raw: str, issues: Issues) -> tuple[str, str | None]:
     data = json.loads(raw, object_pairs_hook=unique)
     require(set(data) == {"worker_id", "owner", "state"})
@@ -312,8 +368,10 @@ def diagnose(args: argparse.Namespace, issues: Issues) -> None:
     inventories = {}
     controls = {}
     files: dict[str, os.stat_result] = {}
-    for label in FILES:
-        path = getattr(args, label)
+    for label in (*FILES, "jobs"):
+        path = getattr(args, label, None)
+        if label == "jobs" and path is None:
+            continue
         if path is None:
             issues[f"{label}_missing"] = f"缺少 {label} 记录，不能据此推断空闲或无控制能力"
             continue
@@ -324,6 +382,8 @@ def diagnose(args: argparse.Namespace, issues: Issues) -> None:
                 if rows[args.service].cid != args.target:
                     issues["wrong_instance"] = "目标服务与预期的旧容器完整 ID 不符"
                 inventories[label] = rows
+            elif label == "jobs":
+                dispatch_samples(raw, issues)
             elif label == "counts":
                 counts(raw, issues)
             elif label == "baseline":
@@ -370,7 +430,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--service", choices=WORKERS, action="append", required=True)
     parser.add_argument("--target", action="append", required=True)
-    for option in FILES:
+    for option in (*FILES, "jobs"):
         parser.add_argument("--" + option, type=Path, action="append")
     issues: Issues = {}
     try:

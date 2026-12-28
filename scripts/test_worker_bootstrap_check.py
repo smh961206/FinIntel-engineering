@@ -335,3 +335,79 @@ def test_uncontrolled_source_is_ineligible_for_rollout_or_rollback(tmp_path: Pat
     for cid in (None, IDS["worker"]):
         with pytest.raises(worker_rollout.Refused, match="旧版无控制能力"):
             worker_rollout.source_digest(tmp_path.resolve(), cid)
+
+
+def _job(job: int = 1, owner: int = 1) -> dict[str, Any]:
+    return {
+        "id": job,
+        "task": f"a85fe499-c744-4233-96e9-{job:012d}",
+        "gen": 1,
+        "state": "doing",
+        "owner": owner,
+        "worker": "worker",
+        "attempt": 1,
+        "fence": 1,
+    }
+
+
+def _samples(*rows: list[dict[str, Any]]) -> str:
+    return json.dumps(
+        {"version": 1, "samples": [{"at_us": NOW + i, "jobs": r} for i, r in enumerate(rows)]}
+    )
+
+
+def test_shared_business_name_and_last_fetch(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    waiting = dict(_job(3), state="todo", owner=None, worker=None, attempt=None, fence=None)
+    jobs = _samples([_job(), _job(2, 2), waiting], [_job(2, 2), _job(3)])
+    issues = blocked(capsys, arguments(tmp_path, jobs=jobs))
+    assert {"shared_worker_name", "late_attempt", "job_disappeared"} <= issues
+
+
+def test_unclaimed_fetch_and_replaced_dispatch(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    fetching = dict(_job(), worker=None, attempt=None, fence=None)
+    changed = dict(_job(), gen=2)
+    jobs = _samples([fetching], [changed])
+    assert {"fetch_pending", "dispatch_changed"} <= blocked(capsys, arguments(tmp_path, jobs=jobs))
+
+
+@pytest.mark.parametrize(
+    "jobs",
+    [
+        _samples([_job()]),
+        _samples([], [dict(_job(), id=True)]),
+        _samples([_job(), _job()], []),
+        _samples([], [dict(_job(), worker=SECRET)]),
+        _samples([], [dict(_job(), attempt=None)]),
+        _samples([], [dict(_job(), state="todo")]),
+        _samples([], [dict(_job(), gen=0)]),
+        _samples([], [dict(_job(), unexpected=SECRET)]),
+        _samples([], []).replace(str(NOW + 1), str(NOW)),
+        _samples([], []).replace('"version": 1', '"version": 1, "version": 1'),
+    ],
+)
+def test_dispatch_sample_invalid(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, jobs: str
+) -> None:
+    assert "jobs_invalid" in blocked(capsys, arguments(tmp_path, jobs=jobs))
+
+
+def test_already_unowned_and_reassigned_job(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    jobs = _samples([_job()], [dict(_job(), owner=None)], [_job(owner=2)])
+    assert {"queue_owner_missing", "assignment_changed"} <= blocked(
+        capsys, arguments(tmp_path, jobs=jobs)
+    )
+
+
+def test_later_registration_is_not_a_new_attempt(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    jobs = _samples([dict(_job(), owner=None)], [_job()])
+    issues = blocked(capsys, arguments(tmp_path, jobs=jobs))
+    assert "queue_owner_missing" in issues
+    assert "late_attempt" not in issues

@@ -1566,6 +1566,7 @@ tasks:
     evidence: []
     remaining: UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
   M1-14:
+    bootstrap_b9: 2026-12-28 基线 66728fd9。独立 PG17.12 同名双批接管、最后取单、控制端中断和 Docker 探针复起。五件 Fake 各成功一次。首升诊断增加 --jobs，两组重放均阻断，回归 95 项通过。现场未部署。见 docs/development/M1-14-bootstrap.md。
     bootstrap_b8: 2026-12-28 基线 bdb043a9。原镜像与 373 文件旧版在独立 PG17.12 验证，主 80 秒、批 78 秒跨初次租约后自然退出。候选 3b7977d2 与回退包 f0c9fa27 均验受控排空及接续，回退后再次排空。12 件 Fake 各成功一次，六个试验进程零重启，现网 9 个实例未变。详见 docs/development/M1-14-bootstrap.md。
     master_release_20261228: 3b7977d2 修正常驻调度选取。API、Scheduler、Collector 各 389 份运行文件与主线一致，Web 558 份文件核对通过。候选 219 项通过，旧 Worker 副本分章 1 通过、36 失败。三个消费者无排空接口，出口和数据库未切换。见 docs/development/M1-14.md。
     stream_pg_20261228: 基线 adc2f83a。独立匿名磁盘卷 PG17.12 三项通过。三批到件与期初任务共 14 件各成功一次，独立进程退出后一笔已结算复用、一笔未知保留待核账，恢复零重发。新版受控排空跨业务初始租约后完成，另一消费者接手新单。入口离线 44 项通过。见 docs/development/M1-14.md。
@@ -1583,6 +1584,8 @@ tasks:
     - docs/development/M1-14.md
     - docs/development/M1-14-bootstrap.md
     - scripts/test_worker_bootstrap_signal.py
+    - scripts/worker_bootstrap_check.py
+    - scripts/test_worker_bootstrap_check.py
     - scripts/test_m1_pipeline.sh
     - backend/tests/integration/test_worker_stream_pg.py
     - backend/tests/test_worker_catchup.py
@@ -1593,7 +1596,7 @@ tasks:
     - backend/tests/integration/test_worker_catchup_pg.py
     - backend/tests/integration/test_worker_terminal_fence.py
     - backend/tests/integration/test_worker_manifest_gap.py
-    remaining: 原 35 项 PG 证据止于 4fc668de，另有三项独立 PG 验证。B8 仅覆盖隔离单例正常退出和同版 Worker 核心回退。现役旧进程无排空回执，同名双批归属、最后取单、控制端中断及其他管理者复活未验，首次切换仍阻塞。Worker 未部署，实机切换回退、长时积压与过载、真实续接、费用和录制不受影响待核验。
+    remaining: 原 35 项 PG 证据止于 4fc668de，另有三项独立 PG 验证。B8、B9 仅为隔离试验。现场旧进程无排空回执，同名进程归属、最后取单核销、控制端丢失和防复起措施缺正式证据，首次切换仍阻塞。Worker 未部署，实机切换回退、长时积压与过载、真实续接、费用和录制不受影响待核验。
   M2-07:
     status: not_started
     evidence: []
