@@ -152,9 +152,8 @@ def test_extended_rewind_requires_a_unique_dual_track_anchor(case: str) -> None:
     assert timeline.rebased_epochs == 0
 
 
-def test_long_tail_replay_keeps_raw_evidence_and_rejects_unproven_continuation() -> None:
-    # 19:41 场重传 251 个音视频标签后又发出新帧。不能丢弃后续新画面，
-    # 也不能据此把超过两秒的回退当作正常封存。独立 MKV 另行核验。
+def long_tail() -> list[bytes]:
+    # 19:41 场首次重传前的双轨顺序与跨度。
     start = 921400705
     group = sorted(
         [
@@ -173,6 +172,53 @@ def test_long_tail_replay_keeps_raw_evidence_and_rejects_unproven_continuation()
         ],
         key=timestamp,
     )
+    return group
+
+
+@pytest.mark.parametrize("chunk", [1, 17, 65536])
+def test_long_exact_replays_preserve_new_packets_and_all_original_audio(chunk: int) -> None:
+    first = long_tail()
+    start = timestamp(first[0])
+    more = [
+        label(kind, start + stamp, (b"\x27\x01\0\0\0" if kind == 9 else b"\xaf\x01") + b"new")
+        for kind, stamp in ((9, 3863), (8, 3867), (8, 3890), (9, 3908), (8, 3913), (8, 3936))
+    ]
+    marker = label(18, 0, b"metadata")
+    source = HEADER + b"".join([*first, marker, *first, *more, marker, *first, *more[:-2]])
+    raw = FlvTimeline(repair=False)
+    raw.feed(source)
+    assert raw.media_tags == 763
+    assert raw.elapsed_ms == 3936
+    derived = FlvTimeline(repair=True)
+    output = b"".join(derived.feed(source[i : i + chunk]) for i in range(0, len(source), chunk))
+    assert output + derived.finish() == HEADER + b"".join([*first, marker, *more, marker])
+    assert derived.media_tags == 257
+    assert derived.duplicate_tags == 506
+    assert derived.duplicate_groups == 2
+    assert derived.rebased_epochs == 0
+    assert not derived.finish()
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "video",
+        "audio",
+        "prefix",
+        "truncated",
+        "ambiguous",
+        "limit",
+        "bytes",
+        "time",
+        "config",
+        "unmarked",
+    ],
+)
+def test_long_tail_replay_keeps_raw_evidence_and_rejects_unproven_continuation(
+    case: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    group = long_tail()
+    start = timestamp(group[0])
     marker = label(18, 0, b"metadata")
     next_frame = label(9, start + 3863, b"\x27\x01\0\0\0after")
     source = HEADER + b"".join([*group, marker, *group, next_frame])
@@ -180,9 +226,36 @@ def test_long_tail_replay_keeps_raw_evidence_and_rejects_unproven_continuation()
     raw.feed(source)
     assert raw.media_tags == 503
     assert raw.elapsed_ms == 3863
+    again = group.copy()
+    if case in ("video", "audio"):
+        track = 9 if case == "video" else 8
+        i = max(i for i, tag in enumerate(group) if tag[0] == track)
+        again[i] = label(track, timestamp(group[i]), group[i][11:-4] + b"changed")
+    elif case == "prefix":
+        again = again[:-5]
+    elif case == "truncated":
+        again = [*again[:-2], again[-2][:8]]
+    elif case == "ambiguous":
+        group.insert(0, group[0])
+    elif case == "limit":
+        monkeypatch.setattr(flv_timeline, "MAX_LONG_REPLAY_TAGS", 250)
+    elif case == "time":
+        monkeypatch.setattr(flv_timeline, "MAX_LONG_REPLAY_MS", 3817)
+    elif case == "bytes":
+        monkeypatch.setattr(flv_timeline, "MAX_REPLAY_BYTES", sum(map(len, group)) - 1)
+    elif case == "config":
+        marker += label(8, 0, b"\xaf\x00config")
+    else:
+        marker = b""
     derived = FlvTimeline(repair=True)
-    with pytest.raises(FlvContinuityError, match="修整超限"):
-        derived.feed(source)
+    data = HEADER + b"".join([*group, marker, *again])
+    if case in {"prefix", "truncated"}:
+        derived.feed(data)
+        with pytest.raises(FlvContinuityError, match="修整超限"):
+            derived.finish()
+    else:
+        with pytest.raises(FlvContinuityError, match="修整超限"):
+            derived.feed(data)
     assert derived.last_dts == start + 3818
     assert derived.duplicate_tags == derived.rebased_epochs == 0
 

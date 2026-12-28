@@ -271,7 +271,7 @@ async def record_continuous(
                                 ticket,
                                 {
                                     "derived_timestamps": {
-                                        "version": 3,
+                                        "version": 4,
                                         "adjusted_tags": processor.timeline.adjusted,
                                         "rebased_epochs": processor.timeline.rebased_epochs,
                                         "duplicate_groups": processor.timeline.duplicate_groups,

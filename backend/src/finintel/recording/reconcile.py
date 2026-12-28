@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import subprocess
+from collections.abc import Callable
 from dataclasses import asdict
 from decimal import Decimal
 from pathlib import Path
@@ -47,7 +48,7 @@ from .rolling import (
     spool_bounds,
     spool_gaps,
 )
-from .supervisor import claim_existing, original_lock_scope, verify_closed_videos
+from .supervisor import DamagedFinalVideo, claim_existing, original_lock_scope, verify_closed_videos
 from .tail import Tail, verify_tail
 
 logger = logging.getLogger(__name__)
@@ -55,7 +56,9 @@ logger = logging.getLogger(__name__)
 MAX_TAIL_VIDEO_BYTES = 512 * 1024**2
 
 
-def verify_prefix(root: Path, run: RecordingRun) -> str:
+def verify_prefix(
+    root: Path, run: RecordingRun, *, check_idle: Callable[[], None] | None = None
+) -> str:
     """在同一录制锁内复核快照。未提交的磁盘文件绝不参与计算恢复位置。"""
     info = run.process_info
     batches = info.get("audio_batches")
@@ -99,6 +102,8 @@ def verify_prefix(root: Path, run: RecordingRun) -> str:
     if spool_gaps(records, info["start_ms"]) != data.get("spool_gaps", []):
         raise ValueError("滚动 TS 缺口不匹配")
     for i, (piece, digest) in enumerate(zip(records, data["spool_sha256"], strict=True)):
+        if check_idle and i % 5 == 0:
+            check_idle()
         name, start, end, size = piece
         if (
             name != f"spool-{i:06d}.ts"
@@ -459,8 +464,12 @@ async def recover_real_prefix(
             or snapshot.process_info.get("manual_stop")
         ):
             raise LeaseConflict("非异常结束的录制")
-        await asyncio.to_thread(verify_prefix, root, snapshot)
-        tail = await asyncio.to_thread(verify_tail, root, snapshot)
+        if idle_retry:
+            await asyncio.to_thread(verify_prefix, root, snapshot, check_idle=check_idle)
+            tail = await asyncio.to_thread(verify_tail, root, snapshot, check_idle=check_idle)
+        else:
+            await asyncio.to_thread(verify_prefix, root, snapshot)
+            tail = await asyncio.to_thread(verify_tail, root, snapshot)
         if reviewed_raw_tail:
             info = snapshot.process_info
             if (
@@ -488,6 +497,7 @@ async def recover_real_prefix(
             ):
                 raise LeaseConflict("非待补登记的已关闭原始录像尾段")
         extra_count = 0
+        prefix_only: dict[str, object] | None = None
         independent: dict[str, object] | None = None
         raw_recovery: dict[str, object] | None = None
         # 同一份 FLV 在最终重放时已被确定性解析器拒绝。优先独立解码已关闭的
@@ -590,7 +600,11 @@ async def recover_real_prefix(
                 origin = snapshot.process_info["start_ms"]
                 if idle_retry:
                     videos, csv_digest = await asyncio.to_thread(
-                        verify_closed_videos, root / run_id.hex, origin, check_idle=check_idle
+                        verify_closed_videos,
+                        root / run_id.hex,
+                        origin,
+                        check_idle=check_idle,
+                        published_prefix=tail.videos,
                     )
                 else:
                     videos, csv_digest = await asyncio.to_thread(
@@ -616,6 +630,15 @@ async def recover_real_prefix(
                         gaps.append(asdict(gap))
                 independent = {"csv_sha256": csv_digest, "videos": [asdict(v) for v in videos]}
                 tail = Tail(videos, gaps, {})
+            except DamagedFinalVideo as exc:
+                if not idle_retry or not tail.videos:
+                    raise
+                prefix_only = {
+                    "csv_sha256": exc.csv_digest,
+                    "excluded_tail_sha256": exc.tail_digest,
+                    "count": len(tail.videos),
+                    "end_ms": tail.videos[-1].end_ms,
+                }
             except (
                 OSError,
                 ValueError,
@@ -626,7 +649,7 @@ async def recover_real_prefix(
             ) as exc:
                 logger.warning("独立录像待复核 run=%s error=%s", run_id, type(exc).__name__)
         if idle_retry:
-            if not independent:
+            if not independent and not prefix_only:
                 raise LeaseConflict("独立重试不能只登记未核验的录像前缀")
             await require_idle(database)
         if expected_closed_videos is not None:
@@ -634,7 +657,13 @@ async def recover_real_prefix(
             proof = independent or snapshot.process_info.get("independent_video_recovery")
             if not proof or (tail.videos, proof.get("csv_sha256")) != expected_closed_videos:
                 raise LeaseConflict("整批录像与关场预检不符，未登记前缀")
-        if raw_recovery is None and independent is None and tail.videos and not tail.final:
+        if (
+            raw_recovery is None
+            and independent is None
+            and not prefix_only
+            and tail.videos
+            and not tail.final
+        ):
             try:
                 videos, extra_gaps = await asyncio.to_thread(
                     recoverable_tail_videos, root, snapshot, tail
@@ -847,7 +876,7 @@ async def recover_real_prefix(
                 raise LeaseConflict("仅允许复核本场直播中断")
             if spool_evidence:
                 info["ts_recovery"] = spool_evidence
-            if independent is not None:
+            if independent is not None or prefix_only is not None:
                 info["media_validation_state"] = "PARTIAL"
             if raw_recovery is not None:
                 info["raw_recovery"] = raw_recovery
@@ -896,7 +925,7 @@ async def recover_real_prefix(
                 version.updated_at = now
             added_ms = sum(v.end_ms - v.start_ms for v in tail.videos)
             recorded_ms = added_ms
-            if independent is not None and current.state == "CLOSED":
+            if (independent is not None or prefix_only is not None) and current.state == "CLOSED":
                 # 本运行首次登记，增量是整批录像。更正事件仍投影全场实录时长。
                 await db.flush()
                 recorded_ms = (
@@ -918,6 +947,18 @@ async def recover_real_prefix(
                     "recorded_ms": recorded_ms,
                 },
             )
+            if prefix_only is not None:
+                # 不签发整批恢复证据，保留原始尾段人工复核和续补入口。
+                prefix_only["after_end"] = {"event_id": event.event_id, "added_ms": added_ms}
+                run.process_info = {**run.process_info, "verified_prefix_recovery": prefix_only}
+                db.add(
+                    AuditLog(
+                        actor="collector",
+                        operation="recording.verified_prefix_recovery",
+                        object_id=session_id,
+                        changes={"run": str(run_id), **prefix_only},
+                    )
+                )
             if independent is not None:
                 if current.state == "CLOSED":
                     independent["after_end"] = {"event_id": event.event_id, "added_ms": added_ms}

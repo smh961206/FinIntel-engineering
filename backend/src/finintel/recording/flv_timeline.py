@@ -11,6 +11,8 @@ MAX_ADJUST_MS = 40
 MAX_KEYFRAME_REWIND_MS = 1000
 MAX_ANCHORED_REWIND_MS = 2000
 MAX_REPLAY_TAGS = 256
+MAX_LONG_REPLAY_MS = 5000
+MAX_LONG_REPLAY_TAGS = 512
 MAX_REPLAY_BYTES = 4 * 1024**2
 
 
@@ -22,7 +24,7 @@ def _av_packet(tag: bytes) -> bool:
 
 
 def _dual_track_suffix(
-    history: deque[bytes], first: bytes, *, anchor_only: bool
+    history: deque[bytes], first: bytes, *, anchor_only: bool, long_replay: bool = False
 ) -> tuple[bytes, ...]:
     # 只匹配唯一的原始关键帧和一直到当前末尾的完整后缀。不能只比较
     # 已修整的时间戳或单轨摘要，同一时刻的不同码流必须分别保留。
@@ -30,15 +32,23 @@ def _dual_track_suffix(
     if len(starts) != 1:
         return ()
     suffix = tuple(history)[starts[0] :]
+    if not long_replay and len(suffix) > MAX_REPLAY_TAGS:
+        return ()
     last = {8: -1, 9: -1}
     counts = {8: 0, 9: 0}
     start = timestamp(first)
     first_audio: int | None = None
     limit = MAX_ANCHORED_REWIND_MS if anchor_only else MAX_KEYFRAME_REWIND_MS
+    if long_replay:
+        limit = MAX_LONG_REPLAY_MS
     for i, item in enumerate(suffix):
         track = item[0]
         stamp = timestamp(item)
         if stamp <= last[track] or not start <= stamp <= start + limit:
+            return ()
+        # 长回拨绝不只凭锚点重基。两轨必须从关键帧附近连续覆盖至末尾，
+        # 音频超过一帧低采样率 AAC 的间隔、视频间隔过大时交独立核验。
+        if long_replay and stamp - max(start, last[track]) > (64 if track == 8 else 250):
             return ()
         if track == 8 and first_audio is None:
             first_audio = stamp
@@ -53,6 +63,8 @@ def _dual_track_suffix(
             if first_audio < last[9]:
                 return suffix[: i + 1]
     if min(counts.values()) < 2 or first_audio is None or first_audio >= last[9]:
+        return ()
+    if long_replay and abs(last[9] - last[8]) > 100:
         return ()
     return suffix
 
@@ -83,6 +95,7 @@ class FlvTimeline:
         self._candidate: tuple[bytes, ...] = ()
         self._matched = 0
         self._anchor_only = False
+        self._long_replay = False
 
     @property
     def elapsed_ms(self) -> int | None:
@@ -122,10 +135,27 @@ class FlvTimeline:
         return bytes(output)
 
     def finish(self) -> bytes:
-        """EOF 时只匹配了部分后缀，仍输出全部已收到的完整标签。"""
+        """只在完整 EOF 且重播覆盖至最后一帧视频时允许原组多出少量尾音。"""
+        if self._candidate and self._long_replay and not self.buffer:
+            remaining = self._candidate[self._matched :]
+            last = self._candidate[self._matched - 1]
+            if (
+                last[0] == 9
+                and all(t[0] == 8 for t in remaining)
+                and timestamp(remaining[-1]) - timestamp(last) <= 100
+            ):
+                self._consume_duplicate()
+                return b""
         output = bytearray()
         self._flush_candidate(output)
         return bytes(output)
+
+    def _consume_duplicate(self) -> None:
+        self.duplicate_groups += 1
+        self.duplicate_tags += self._matched
+        self._candidate = ()
+        self._matched = 0
+        self.metadata_boundary = False
 
     def _flush_candidate(self, output: bytearray) -> None:
         for item in self._candidate[: self._matched]:
@@ -149,11 +179,7 @@ class FlvTimeline:
                         self._rebase(timestamp(self._candidate[0]))
                         self._flush_candidate(output)
                         return
-                    self.duplicate_groups += 1
-                    self.duplicate_tags += self._matched
-                    self._candidate = ()
-                    self._matched = 0
-                    self.metadata_boundary = False
+                    self._consume_duplicate()
                 return
             self._flush_candidate(output)
         if (
@@ -164,10 +190,11 @@ class FlvTimeline:
             and tag[11] == 0x17
         ):
             rewind = self.last_dts - (timestamp(tag) + self.epoch_offset)
-            if MAX_ADJUST_MS <= rewind <= MAX_ANCHORED_REWIND_MS:
-                self._anchor_only = rewind > MAX_KEYFRAME_REWIND_MS
+            if MAX_ADJUST_MS <= rewind <= MAX_LONG_REPLAY_MS:
+                self._long_replay = rewind > MAX_ANCHORED_REWIND_MS
+                self._anchor_only = MAX_KEYFRAME_REWIND_MS < rewind <= MAX_ANCHORED_REWIND_MS
                 self._candidate = _dual_track_suffix(
-                    self._history, tag, anchor_only=self._anchor_only
+                    self._history, tag, anchor_only=self._anchor_only, long_replay=self._long_replay
                 )
                 if self._candidate:
                     # 候选仅引用历史标签。完整匹配前不省略任何内容。
@@ -187,7 +214,9 @@ class FlvTimeline:
         if packet:
             self._history.append(tag)
             self._history_size += len(tag)
-            while len(self._history) > MAX_REPLAY_TAGS or self._history_size > MAX_REPLAY_BYTES:
+            while (
+                len(self._history) > MAX_LONG_REPLAY_TAGS or self._history_size > MAX_REPLAY_BYTES
+            ):
                 self._history_size -= len(self._history.popleft())
 
     def _tag(self, tag: bytes) -> bytes:

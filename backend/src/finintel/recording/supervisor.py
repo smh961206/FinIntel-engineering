@@ -335,8 +335,61 @@ def _prepare_manifest(
     )
 
 
+class DamagedFinalVideo(ValueError):
+    def __init__(self, csv_digest: str, tail_digest: str) -> None:
+        super().__init__("尾片未通过独立核验，已公布前缀全部通过")
+        self.csv_digest = csv_digest
+        self.tail_digest = tail_digest
+
+
+def _decode_closed_segment(segment: Segment, row: list[str], i: int) -> None:
+    tracks = edges(segment.path)
+    start = round(Decimal(row[1]) * 1000)
+    end = round(Decimal(row[2]) * 1000)
+    video = tracks["video"]
+    if i:
+        # FFmpeg 按视频关键帧切片，音频包可能先于本片视频起点。
+        valid_start = abs(video.first - start) <= 5
+    else:
+        first = min(track.first for track in tracks.values())
+        # FLV 含 B 帧时，首片 CSV 仍从零开始，而展示时间包含编码重排延迟。
+        valid_start = abs(first - start) <= 5 or (start == 0 and 0 <= first <= 1000)
+    if not valid_start or abs(video.last + video.duration - end) > 5:
+        raise SpoolTimelineError("录像包时间与清单不符")
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-xerror",
+            "-threads",
+            "1",
+            "-protocol_whitelist",
+            "file",
+            "-i",
+            str(segment.path),
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0",
+            "-f",
+            "null",
+            "-",
+        ],
+        check=True,
+        timeout=180,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
 def verify_closed_videos(
-    folder: Path, origin: int, *, check_idle: Callable[[], None] | None = None
+    folder: Path,
+    origin: int,
+    *,
+    check_idle: Callable[[], None] | None = None,
+    published_prefix: tuple[Video, ...] = (),
 ) -> tuple[tuple[Video, ...], str]:
     """仅核验已关闭 CSV 中的原始 MKV，独立于 TS；不修改原件。"""
     csv_path = folder / "video.csv"
@@ -351,51 +404,26 @@ def verify_closed_videos(
     csv_digest = sealed_digest(csv_path)
     segments = _sealed(folder, "video", "mkv", origin, allow_gap=True)
     rows = list(csv.reader(csv_path.read_text().splitlines()))
-    verified = []
+    verified: list[Video] = []
     for i, (segment, row) in enumerate(zip(segments, rows, strict=True)):
         if check_idle:
             check_idle()
         digest = sealed_digest(segment.path)
         size = segment.path.stat().st_size
-        tracks = edges(segment.path)
-        start = round(Decimal(row[1]) * 1000)
-        end = round(Decimal(row[2]) * 1000)
-        video = tracks["video"]
-        if i:
-            # FFmpeg 按视频关键帧切片，音频包可能先于本片视频起点。
-            valid_start = abs(video.first - start) <= 5
-        else:
-            first = min(track.first for track in tracks.values())
-            # FLV 含 B 帧时，首片 CSV 仍从零开始，而展示时间包含编码重排延迟。
-            valid_start = abs(first - start) <= 5 or (start == 0 and 0 <= first <= 1000)
-        if not valid_start or abs(video.last + video.duration - end) > 5:
-            raise SpoolTimelineError("录像包时间与清单不符")
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-nostdin",
-                "-v",
-                "error",
-                "-xerror",
-                "-threads",
-                "1",
-                "-protocol_whitelist",
-                "file",
-                "-i",
-                str(segment.path),
-                "-map",
-                "0:v:0",
-                "-map",
-                "0:a:0",
-                "-f",
-                "null",
-                "-",
-            ],
-            check=True,
-            timeout=180,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        try:
+            _decode_closed_segment(segment, row, i)
+        except (ValueError, subprocess.CalledProcessError) as exc:
+            # 只有最后一片自身不可解码时才能返回已经逐片核验的滚动前缀。
+            # 超时、权限、文件变化、核验中途开播均不允许走此分支。
+            if (
+                not published_prefix
+                or i != len(segments) - 1
+                or tuple(verified) != published_prefix
+                or sealed_digest(csv_path) != csv_digest
+                or sealed_digest(segment.path) != digest
+            ):
+                raise
+            raise DamagedFinalVideo(csv_digest, digest) from exc
         if sealed_digest(segment.path) != digest or segment.path.stat().st_size != size:
             raise SpoolTimelineError("录像核验期间发生变化")
         verified.append(Video(segment.path.name, digest, size, segment.start_ms, segment.end_ms))

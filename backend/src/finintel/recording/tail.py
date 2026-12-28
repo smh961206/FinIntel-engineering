@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -103,7 +104,9 @@ def _final(folder: Path, run: RecordingRun, digest: str) -> tuple[tuple[Video, .
     return videos, (len(pieces) + 4) // 5, partial
 
 
-def verify_tail(root: Path, run: RecordingRun) -> Tail:
+def verify_tail(
+    root: Path, run: RecordingRun, *, check_idle: Callable[[], None] | None = None
+) -> Tail:
     info = run.process_info
     folder = root / run.id.hex
     prefix = tuple(Video(**v) for v in info.get("sealed_videos", []))
@@ -214,6 +217,8 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
     )
     gaps = []
     for i, video in enumerate(videos):
+        if check_idle:
+            check_idle()
         path = folder / video.name
         expected_name = TS_VIDEO if recovery and i == 0 else f"video-{i:06d}.mkv"
         recovered_tail_name = (
