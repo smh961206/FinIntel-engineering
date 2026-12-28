@@ -319,5 +319,6 @@
 | [ADR-315](ADR-315.md) | Worker 逐实例安全发布、断点续接与积压追赶 | accepted_scope_only |
 | [ADR-316](ADR-316.md) | 按实际交付判定任务成功，单列材料覆盖、恢复来源和评测结论 | accepted |
 | [ADR-317](ADR-317.md) | 直播详情只读短总结和校对稿，时间轴独立回放 | accepted_scope_only |
+| [ADR-318](ADR-318.md) | 封存音频在连续静音跳变两侧独立切分 | accepted_scope_only |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

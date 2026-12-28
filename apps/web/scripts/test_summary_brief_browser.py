@@ -44,8 +44,19 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "lag_ms": None,
         "revision": 1,
         "detected_at": "2026-12-24T00:00:00Z",
+        "recording_quality": {
+            "runs": 1,
+            "verified_gap_count": 1,
+            "verified_gap_ms": 523,
+            "incomplete": False,
+            "dns_failed_candidates": 0,
+            "hls_stalls": 0,
+        },
         "analysis_progress": {
-            "audio_bps": 10000,
+            "audio_bps": 9900,
+            "audio_gap_count": 1,
+            "audio_gaps": [{"start_ms": 1069973, "end_ms": 1081655}],
+            "transcript_gap_count": 2,
             "transcript_bps": 10000,
             "correction_bps": 10000,
             "timeline_bps": 9999,
@@ -199,6 +210,17 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     context.route("**/*", intercept)
     page.goto(ORIGIN + live_path)
+    diagnostic = page.get_by_role("button", name="录制诊断")
+    diagnostic.click()
+    dialog = page.get_by_role("dialog", name="录制诊断")
+    expect(dialog).to_contain_text("录像双轨 · 已确认 1 处缺失")
+    expect(dialog).to_contain_text("00:17:49.973–00:18:01.655")
+    expect(dialog).to_contain_text("已登记但转写待核验")
+    expect(dialog).not_to_contain_text("转写失败待处理")
+    assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(diagnostic).to_be_focused()
     volume = page.get_by_role("slider", name="音量")
     expect(volume).to_be_visible()
     volume.press("Home")
@@ -242,8 +264,13 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     if assembled:
         article = page.get_by_role("region", name="整场总结").get_by_role("article")
         expect(article.get_by_role("listitem")).to_have_text(
-            ["留意量能：观察量能变化。", "早盘板块：板块走强。", "尾盘表现：冲高回落。"]
+            ["留意量能：观察量能变化。", "板块走强。", "冲高回落。"]
         )
+        for heading, text in [("早盘板块", "板块走强。"), ("尾盘表现", "冲高回落。")]:
+            topic_card = article.get_by_role("heading", level=4, name=heading).locator(
+                ".."
+            )
+            expect(topic_card.get_by_role("listitem")).to_have_text([text])
         expect(article).not_to_contain_text("早盘回顾")
         expect(article.locator("details")).to_have_count(0)
         expect(page.get_by_text("下播分章汇编")).to_have_count(0)

@@ -1866,6 +1866,15 @@ it("录制诊断与处理进度同为页头按钮，分别打开录制核验和�
       HttpResponse.json({
         ...session,
         recording_stop_reason: "NETWORK",
+        analysis_progress: {
+          ...closedWithProgress.analysis_progress,
+          audio_gap_count: 2,
+          audio_gaps: [
+            { start_ms: 1056251, end_ms: 1061057 },
+            { start_ms: 1069973, end_ms: 1081655 },
+          ],
+          transcript_gap_count: 0,
+        },
         recording_quality: {
           runs: 1,
           last_protocol: "FLV",
@@ -1920,7 +1929,11 @@ it("录制诊断与处理进度同为页头按钮，分别打开录制核验和�
     "录制诊断",
   );
   await userEvent.setup().click(diagnostics);
-  expect(screen.getByRole("dialog", { name: "录制诊断" })).toHaveTextContent("暂无已确认缺口");
+  const report = screen.getByRole("dialog", { name: "录制诊断" });
+  expect(report).toHaveTextContent("暂无已确认缺口");
+  expect(report).toHaveTextContent("未登记音频2 处");
+  expect(report).toHaveTextContent("00:17:49.973–00:18:01.655");
+  expect(report).not.toHaveTextContent("转写失败待处理");
   await userEvent.setup().keyboard("{Escape}");
   await userEvent.setup().click(processing);
   expect(screen.getByRole("dialog", { name: "AI 处理进度" })).toHaveTextContent("直播转写");

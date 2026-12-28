@@ -169,6 +169,7 @@ class PacketJump:
     index: int
     cut_ms: int
     delta: Fraction
+    repeated: bool = False
 
 
 @dataclass(frozen=True)
@@ -190,15 +191,31 @@ class PacketClock:
             # 旧任务必须复用完全相同的切点和证据。
             item = self.jumps[0]
             return {"packet_jump": str(item.delta), "packet_index": item.index}
-        return {"packet_jumps": [[item.index, str(item.delta)] for item in self.jumps]}
+        return {
+            "packet_jumps": [[item.index, str(item.delta)] for item in self.jumps],
+            **({"resume_sample": self.jumps[-1].cut_ms * 16} if self.jumps[0].repeated else {}),
+        }
 
 
 def _split_at_jumps(
     sealed: DecodedAudio, jumps: tuple[PacketJump, ...], points: object
 ) -> tuple[list[int], list[DecodedAudio]]:
-    cuts = [0, *(item.cut_ms * 16 for item in jumps), sealed.sample_count]
+    # 连续零值区间不送识别，保留原批次的采样坐标与各跳变证据。
+    # points 仍按一项任务一个终点计数，第二项的实际起点由 resume_sample 记录。
+    silent_middle = len(jumps) > 1 and jumps[0].repeated
+    if silent_middle:
+        cuts = [0, jumps[0].cut_ms * 16, sealed.sample_count]
+    else:
+        cuts = [0, *(item.cut_ms * 16 for item in jumps), sealed.sample_count]
     if points is not None and points != cuts:
         raise ValueError("真实音频跳变与历史切点不符")
+    if silent_middle:
+        resume = jumps[-1].cut_ms * 16
+        first, middle, last = divide(sealed, [0, cuts[1], resume, sealed.sample_count], sealed.seq)
+        if any(middle.wav[44:]):
+            raise ValueError("真实音轨重采样后零值区间不符")
+        shift = round(sum(j.delta for j in jumps) * 1000)
+        return cuts, [first, replace(last, seq=sealed.seq + 1, start_ms=last.start_ms + shift)]
     chunks = divide(sealed, cuts, sealed.seq)
     elapsed = Fraction(0)
     for pos, item in enumerate(jumps, 1):
@@ -212,8 +229,8 @@ def _audio_span(parts: tuple[bytes, ...]) -> tuple[Fraction, Fraction, Fraction]
     return clock.first, clock.pcm_span, clock.end
 
 
-def _verify_he_aac_frames(
-    parts: tuple[bytes, ...], stream: dict[str, object], packet_pts: list[int]
+def _verify_aac_frames(
+    parts: tuple[bytes, ...], stream: dict[str, object], packet_pts: list[int], samples: int
 ) -> None:
     """包时长不能证明 SBR 输出。只有同一音轨逐包解出对应的 2048 样本帧才采纳。"""
     try:
@@ -232,7 +249,7 @@ def _verify_he_aac_frames(
                 "a:0",
                 "-show_frames",
                 "-show_entries",
-                "frame=pts,nb_samples:stream=time_base,codec_name,sample_rate,profile",
+                "frame=pts,nb_samples:stream=time_base,codec_name,sample_rate,profile,channels",
                 "-of",
                 "json",
                 "pipe:0",
@@ -244,7 +261,7 @@ def _verify_he_aac_frames(
         )
         data = json.loads(result.stdout)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        raise ValueError("真实音轨 HE-AAC 解码核验失败") from exc
+        raise ValueError("真实音轨 AAC 解码核验失败") from exc
     frames = data.get("frames") if isinstance(data, dict) else None
     if (
         result.stderr
@@ -256,11 +273,55 @@ def _verify_he_aac_frames(
             or type(frame.get("pts")) is not int
             or frame["pts"] != pts
             or type(frame.get("nb_samples")) is not int
-            or frame["nb_samples"] != 2048
+            or frame["nb_samples"] != samples
             for frame, pts in zip(frames, packet_pts, strict=True)
         )
     ):
-        raise ValueError("真实音轨 HE-AAC 逐帧采样与包时钟不符")
+        raise ValueError("真实音轨 AAC 逐帧采样与包时钟不符")
+
+
+def _verify_silent_frames(
+    parts: tuple[bytes, ...], channels: int, count: int, left: int, right: int
+) -> None:
+    """逐声道原采样浮点核验，避免降混抵消和量化吞掉微弱信号。"""
+    try:
+        result = subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-xerror",
+                "-nostdin",
+                "-threads",
+                "1",
+                "-protocol_whitelist",
+                "pipe",
+                "-f",
+                "mpegts",
+                "-i",
+                "pipe:0",
+                "-map",
+                "0:a:0",
+                "-t",
+                "61",
+                "-f",
+                "f32le",
+                "pipe:1",
+            ],
+            input=b"".join(parts),
+            capture_output=True,
+            timeout=10,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("真实音轨零值核验失败") from exc
+    stride = 1024 * channels * 4
+    if (
+        result.stderr
+        or len(result.stdout) != stride * count
+        or any(result.stdout[(left - 1) * stride : (right + 1) * stride])
+    ):
+        raise ValueError("真实音轨重复包及中间区间未证实全零")
 
 
 def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
@@ -280,7 +341,7 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
             "-show_data_hash",
             "sha256",
             "-show_entries",
-            "packet=pts,duration,flags,data_hash:stream=time_base,codec_name,sample_rate,profile",
+            "packet=pts,duration,flags,data_hash:stream=time_base,codec_name,sample_rate,profile,channels",
             "-of",
             "json",
             "pipe:0",
@@ -323,8 +384,11 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
                 and abs(length - Fraction(2048, rate)) <= time_base
             ):
                 frame_samples = 2048
+            repeated = packet.get("data_hash") == prior.get("data_hash")
             if (
-                len(jumps) >= 6
+                len(jumps) >= (32 if repeated else 6)
+                or (jumps and repeated != jumps[0].repeated)
+                or (repeated and (delta <= 0 or stream.get("profile") != "LC"))
                 or (frame_samples == 2048 and delta < 0)
                 or (jumps and (delta < 0 or jumps[0].delta < 0))
                 or stream.get("codec_name") != "aac"
@@ -333,11 +397,10 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
                 or pts <= Fraction(prior["pts"]) * time_base
                 or not packet.get("data_hash")
                 or not prior.get("data_hash")
-                or packet["data_hash"] == prior["data_hash"]
             ):
                 raise ValueError("真实音轨存在未解析的包边界或缺口")
             cut_ms = round(Fraction(frame_samples * index * 1000, rate))
-            jumps.append(PacketJump(index, cut_ms, delta))
+            jumps.append(PacketJump(index, cut_ms, delta, repeated))
         previous = pts + length
         duration += length
     assert previous is not None
@@ -360,12 +423,19 @@ def _packet_clock(parts: tuple[bytes, ...]) -> PacketClock:
             if abs(length - frame * (stop - start)) > tolerance:
                 raise ValueError("音频跳变两侧与样本时钟不符")
             start = stop
-        if frame_samples == 2048:
+        if frame_samples == 2048 or jumps[0].repeated:
             if abs(span - len(packets) * frame) > tolerance or any(
                 type(p["pts"]) is not int or not p.get("data_hash") for p in packets
             ):
-                raise ValueError("真实音轨 HE-AAC 缺少可靠的采样或包证据")
-            _verify_he_aac_frames(parts, stream, [p["pts"] for p in packets])
+                raise ValueError("真实音轨 AAC 缺少可靠的采样或包证据")
+            _verify_aac_frames(parts, stream, [p["pts"] for p in packets], frame_samples)
+            if jumps[0].repeated:
+                channels = stream.get("channels")
+                if type(channels) is not int or channels not in (1, 2) or span > 60:
+                    raise ValueError("真实音轨零值核验范围无效")
+                _verify_silent_frames(
+                    parts, channels, len(packets), jumps[0].index, jumps[-1].index
+                )
     return PacketClock(
         first,
         span,
@@ -584,6 +654,8 @@ async def dispatch_audio(
             try:
                 clock = await asyncio.to_thread(_packet_clock, parts)
             except ValueError:
+                if saved:
+                    raise  # 已封存部分切点，不能把未完成的后半批静默跳过。
                 # 不可核验的封存片只保留缺口，不猜测时间，也不阻断后续独立批次。
                 logging.getLogger(__name__).warning("真实音轨不可核验，保留缺口 batch=%s", batch_id)
                 skipped.add(batch_id)
@@ -651,6 +723,12 @@ async def dispatch_audio(
         # 单帧内重叠保留两包，解码时长与源包终点分别核验。
         jumps = clock.jumps if clock else ()
         use_plan = pilot or bool(saved) or bool(jumps)
+        if saved and clock:
+            evidence = clock.evidence()
+            if ("resume_sample" in saved or "resume_sample" in evidence) and any(
+                saved.get(key) != evidence.get(key) for key in ("resume_sample", "packet_jumps")
+            ):
+                raise ValueError("真实音频跳变与历史恢复位置不符")
         if jumps and jumps[0].delta > 0:
             cuts, chunks = _split_at_jumps(sealed, jumps, points)
             previous_end = chunks[-1].end_ms

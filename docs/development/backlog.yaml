@@ -416,6 +416,7 @@ tasks:
   offline_depends_on: [POC-01, M0-04]
   status: in_progress
 - id: M1-03
+  silent_packets_318: 逐帧核验连续零值跳变，提取两侧原声，保留历史缺口和已发布版本。
   continuity_306: ADR-306，识别完成但无文字按核验证据单列，不虚增正文覆盖。
   transcript_policy:
     decision: ADR-304

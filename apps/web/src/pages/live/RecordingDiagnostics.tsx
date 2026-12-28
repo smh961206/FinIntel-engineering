@@ -28,6 +28,7 @@ import {
 import { cn, formatBeijingTime } from "../../lib/utils";
 import { offset } from "./playbackTime";
 import { recordingInputStalled, showsRecordedDuration } from "./sessionPresentation";
+import { stageFailed } from "./stageStatus";
 import { liveTitle } from "./sessionTitle";
 
 type Session = ApiSchemas["LiveSession"];
@@ -346,6 +347,40 @@ export function RecordingDiagnostics({
   );
 }
 
+function audioDiagnostics(session: Session) {
+  const progress = session.analysis_progress;
+  const asr = session.stage_health?.find((row) => row.kind === "live_segment.asr");
+  const gaps = progress?.audio_gaps ?? [];
+  const missing = progress?.audio_gap_count ?? gaps.length;
+  const unverified = progress?.transcript_gap_count ?? progress?.transcript_gaps?.length;
+  const rows: string[][] = [];
+  if (missing) {
+    rows.push(["未登记音频", `${missing} 处`]);
+    const longest = gaps.reduce<(typeof gaps)[number] | undefined>(
+      (best, gap) =>
+        !best || gap.end_ms - gap.start_ms > best.end_ms - best.start_ms ? gap : best,
+      undefined,
+    );
+    if (longest) {
+      rows.push([
+        gaps.length < missing ? "已列区间中最长" : "最长区间",
+        `${offset(longest.start_ms, true)}–${offset(longest.end_ms, true)}`,
+      ]);
+    }
+  }
+  if (unverified) rows.push(["已登记但转写待核验", `${unverified} 处`]);
+  if (asr && stageFailed(asr)) {
+    rows.push([
+      "转写失败待处理",
+      asr.unrecovered_failures ? `${asr.unrecovered_failures} 项` : "请查看 AI 处理进度",
+    ]);
+  }
+  const note = missing
+    ? "音频按转写分片登记。未登记区间可能和录像缺口重叠，也可能仍有原声。可在 AI 处理进度查看区间。"
+    : "请在 AI 处理进度核对转写任务。";
+  return { rows, note };
+}
+
 function DiagnosticReport({
   session: s,
   rows,
@@ -363,17 +398,19 @@ function DiagnosticReport({
 }) {
   const q = s.recording_quality;
   const gap = q && q.verified_gap_count > 0;
+  const audio = audioDiagnostics(s);
   // 回放索引的待核验标记还涵盖临时分片和延期归档。
   // 缺口扫描的结论单独取自录制质量汇总，避免把已核验结果覆盖为未知。
   const incomplete = pending || q?.incomplete;
   const Icon = gap ? CircleAlert : q && !incomplete ? CircleCheck : Info;
-  const result = !q
+  const recordingResult = !q
     ? "暂无缺口核验数据"
     : gap
       ? `已确认 ${q.verified_gap_count} 处缺失 · 共 ${seconds(q.verified_gap_ms)}`
       : q.incomplete
         ? "暂无已确认缺口"
         : "已核验范围内未发现缺口";
+  const result = q && audio.rows.length ? "录像双轨 · " + recordingResult : recordingResult;
   const note = incomplete
     ? gap
       ? "上述缺失已确认。整场直播的漏录总时长仍无法确定。"
@@ -431,6 +468,8 @@ function DiagnosticReport({
       ...durationRows.map((row) => row.join(" ")),
       durationNote,
       ...rows.map((row) => row.join(" ")),
+      ...audio.rows.map((row) => row.join(" ")),
+      audio.rows.length ? audio.note : "",
       ...groups.flatMap((group) => group.rows.map((row) => row.join(" "))),
     ]
       .filter(Boolean)
@@ -480,6 +519,12 @@ function DiagnosticReport({
         {rows.length > 0 && (
           <DiagnosticCard title="录制结果与核验" icon={ClipboardList}>
             <DiagnosticRows rows={rows} />
+          </DiagnosticCard>
+        )}
+        {audio.rows.length > 0 && (
+          <DiagnosticCard title="音频登记与转写" icon={Activity}>
+            <DiagnosticRows rows={audio.rows} />
+            <p className="pb-3 text-xs leading-5 text-secondary">{audio.note}</p>
           </DiagnosticCard>
         )}
         {groups.length > 0 && (
