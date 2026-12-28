@@ -8,6 +8,9 @@ import {
   useState,
 } from "react";
 import {
+  Headphones,
+  RectangleHorizontal,
+  PanelsTopLeft,
   Captions,
   CaptionsOff,
   CircleAlert,
@@ -33,6 +36,8 @@ import { InlineLoading } from "../../components/ui/skeleton";
 import { usePlayerWorkspace } from "./workspacePlayback";
 import { confirmedGap, isDiscontinuity } from "./confirmedGap";
 import { GapMode, type GapTransition } from "./GapMode";
+import { BookmarkActions } from "./BookmarkActions";
+import { useBookmarks } from "./useBookmarks";
 import { MediaVideo } from "./MediaVideo";
 import { markIntentionalPictureInPictureExit } from "./pictureInPicture";
 import { playbackArrowTarget, playbackKeyBlocked } from "./playbackKeys";
@@ -145,7 +150,12 @@ function mediaSessionOwner(frame: HTMLDivElement | null): HTMLVideoElement | nul
   return background ? null : video;
 }
 
+export type PlayerMode = "normal" | "audio" | "theater";
+
 export function Playback({
+  mode = "normal",
+  changeModeView,
+  bookmarkLabel,
   playback,
   topics = [],
   narrow = false,
@@ -163,6 +173,9 @@ export function Playback({
   liveConfirmed,
   retrying,
 }: {
+  mode?: PlayerMode;
+  changeModeView?: (mode: PlayerMode) => void;
+  bookmarkLabel?: (ms: number) => string | undefined;
   title?: string;
   topics?: ApiSchemas["TimelineEntry"][];
   narrow?: boolean;
@@ -181,6 +194,9 @@ export function Playback({
   retrying: boolean;
 }) {
   const { live, session_id, resolve } = playback;
+  const audio = mode === "audio";
+  const theater = mode === "theater";
+  const bookmarks = useBookmarks(session_id);
   const origin = playback.origin_ms;
   const shown = (ms: number, precise = false) => clock(Math.max(0, ms - origin), precise);
   const items: Span[] = live
@@ -738,6 +754,10 @@ export function Playback({
       playbackKeyBlocked(e)
     )
       return;
+    if (e.key === "Escape" && theater && !fullscreen) {
+      changeModeView?.("normal");
+      return;
+    }
     const target = e.target instanceof Element ? e.target : document.activeElement;
     if (
       target !== rail.current &&
@@ -755,7 +775,7 @@ export function Playback({
     }
     if (arrowTarget !== null) jump(arrowTarget);
     else if (!e.repeat && key === " " && playable) toggle();
-    else if (!e.repeat && key === "f") expand();
+    else if (!e.repeat && key === "f" && !audio) expand();
     else if (!e.repeat && key === "m") toggleMuted();
     else return;
     e.preventDefault();
@@ -974,8 +994,26 @@ export function Playback({
   }
   const action = finished ? "重新播放" : wantsPlay ? "暂停" : "播放";
   // 收起只改变布局。保留原画面节点、音量、播放意图、进度和缺口处置能力。
-  const collapsible = narrow && !fullscreen && !!playable && !gap && !error;
-  const compact = collapsible && collapsed;
+  const canReplay = (ms: number) => ms >= windowStart && ms < end && canLoadAt(ms);
+  function currentTime() {
+    const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
+    if (!video || !current || video.readyState < 2 || video.seeking || readingTime === null)
+      return null;
+    const elapsed = Math.round(video.currentTime * 1000);
+    const ms = renderArchive
+      ? archiveSessionMs(archiveProgram ?? [], elapsed)
+      : current.start_ms + elapsed;
+    return canReplay(ms) ? ms : null;
+  }
+  function toggleAudio() {
+    if (following) reloadLive();
+    else if ((playable && !gap) || error) jump(currentTime() ?? position, wantsPlay);
+    setCollapsed(false);
+    changeModeView?.(audio ? "normal" : "audio");
+    wake();
+  }
+  const collapsible = mode === "normal" && narrow && !fullscreen && !!playable && !gap && !error;
+  const compact = (collapsible && collapsed) || (audio && !!playable && !gap && !error);
   const showGapMode =
     !playback.media_gap_pending &&
     !archivePending &&
@@ -1005,13 +1043,15 @@ export function Playback({
           "@container player-frame isolate flex items-center justify-center overflow-hidden bg-black text-white " +
           (fullscreen
             ? "fixed inset-0 z-50 h-dvh w-screen"
-            : compact
-              ? "relative w-full flex-col rounded-[11px] pt-14"
-              : portrait
-                ? narrow
-                  ? "relative aspect-[3/4] max-h-[44dvh] min-h-60 w-full rounded-[11px]"
-                  : "relative aspect-[3/4] max-h-[68dvh] min-h-60 w-full rounded-[11px]"
-                : "relative aspect-video max-h-[68vh] min-h-60 w-full rounded-[11px]")
+            : theater
+              ? "relative h-[min(76dvh,var(--reading-space,76dvh))] min-h-60 w-full rounded-[11px]"
+              : compact
+                ? "relative w-full flex-col rounded-[11px] " + (skipped ? "pt-24" : "pt-14")
+                : portrait
+                  ? narrow
+                    ? "relative aspect-[3/4] max-h-[44dvh] min-h-60 w-full rounded-[11px]"
+                    : "relative aspect-[3/4] max-h-[68dvh] min-h-60 w-full rounded-[11px]"
+                  : "relative aspect-video max-h-[68vh] min-h-60 w-full rounded-[11px]")
         }
       >
         {playable &&
@@ -1028,6 +1068,7 @@ export function Playback({
             return (
               <MediaVideo
                 key={
+                  (audio ? "audio:" : "") +
                   (renderArchive ? "archive:" : "") +
                   span.segment_id +
                   ":" +
@@ -1043,11 +1084,11 @@ export function Playback({
                 report={reportError}
                 onFailure={renderArchive ? archiveFailure : clipFailure}
                 url={
-                  stream
+                  (stream
                     ? base + "/hls/" + id + "/index.m3u8"
                     : renderArchive
                       ? base + "/archive-hls/" + id + "/index.m3u8"
-                      : base + "/playback/" + id
+                      : base + "/playback/" + id) + (audio ? "?audio_only=true" : "")
                 }
                 hidden={!active}
                 aria-hidden={!active || compact}
@@ -1348,7 +1389,7 @@ export function Playback({
         )}
         <div
           className={cn(
-            "player-actions pointer-events-none absolute inset-x-2 top-2 flex items-center gap-1 text-xs transition-opacity [&>*]:pointer-events-auto",
+            "player-actions pointer-events-none absolute inset-x-2 @max-[20rem]:inset-x-1 @max-[20rem]:gap-0.5 top-2 flex items-center gap-1 text-xs transition-opacity [&>*]:pointer-events-auto",
             controlsHidden &&
               "opacity-0 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [&:not(:focus-within)>*]:pointer-events-none",
           )}
@@ -1358,7 +1399,7 @@ export function Playback({
               type="button"
               aria-expanded={!compact}
               title={compact ? "展开画面" : "收起画面，保留声音和播放控制"}
-              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-control bg-black/70 px-2 text-white hover:bg-black/90"
+              className="inline-flex min-h-11 min-w-8 shrink-0 items-center justify-center gap-1 rounded-control bg-black/70 px-2 text-white hover:bg-black/90"
               onClick={() => {
                 setCollapsed(!compact);
                 wake();
@@ -1369,9 +1410,7 @@ export function Playback({
               ) : (
                 <ChevronsUp aria-hidden className="size-4" />
               )}
-              <span className={cn(skipped && "@max-[32rem]:sr-only")}>
-                {compact ? "展开画面" : "收起画面"}
-              </span>
+              <span className="@max-[36rem]:sr-only">{compact ? "展开画面" : "收起画面"}</span>
             </button>
           )}
           {skipped && (
@@ -1379,7 +1418,12 @@ export function Playback({
               type="button"
               aria-label="回看缺口"
               title={"回到 " + shown(skipped.start, true) + " 查看原始缺口"}
-              className="inline-flex min-h-8 min-w-0 flex-wrap items-center justify-center gap-x-2 rounded-control bg-black/75 px-2 text-white hover:bg-black/90 pointer-coarse:min-h-11"
+              className={cn(
+                "inline-flex min-h-8 min-w-0 flex-wrap items-center justify-center gap-x-2 rounded-control bg-black/75 px-2 text-white hover:bg-black/90 pointer-coarse:min-h-11",
+                compact
+                  ? "absolute top-full left-0 z-10"
+                  : "@max-[36rem]:absolute @max-[36rem]:top-12 @max-[36rem]:left-0",
+              )}
               onClick={() => jump(skipped.start, false)}
             >
               <span role="status">
@@ -1394,23 +1438,69 @@ export function Playback({
               <span className="text-sky-300">回看缺口</span>
             </button>
           )}
-          <div className="ml-auto flex shrink-0 items-center gap-1">
+          <div className="ml-auto flex shrink-0 items-center gap-1 @max-[20rem]:gap-0.5">
+            <BookmarkActions
+              bookmarks={bookmarks}
+              position={pendingSeek === null && !finished ? readingTime : null}
+              current={currentTime}
+              available={canReplay}
+              format={shown}
+              label={(ms) => bookmarkLabel?.(ms)}
+              jump={(ms) => jump(ms, true)}
+              fullscreen={fullscreen}
+            />
+            {changeModeView && !fullscreen && (
+              <>
+                <button
+                  type="button"
+                  className="inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-control bg-black/70 px-2 text-white hover:bg-black/90 aria-pressed:text-sky-300 disabled:opacity-40 pointer-coarse:h-11"
+                  title={audio ? "恢复视频" : "纯音频，仅传输声音"}
+                  aria-label={audio ? "恢复视频" : "纯音频"}
+                  aria-pressed={audio}
+                  disabled={!audio && (!playable || !!gap || !!checking || !!error)}
+                  onClick={toggleAudio}
+                >
+                  <Headphones aria-hidden className="size-4" />
+                  <span className="@max-[36rem]:sr-only">{audio ? "恢复视频" : "纯音频"}</span>
+                </button>
+                {!audio && (
+                  <button
+                    type="button"
+                    className="grid size-8 place-items-center rounded-control bg-black/70 hover:bg-black/90 aria-pressed:text-sky-300 pointer-coarse:h-11"
+                    title={theater ? "退出剧场模式（Esc）" : "剧场模式"}
+                    aria-label={theater ? "退出剧场模式" : "剧场模式"}
+                    aria-pressed={theater}
+                    onClick={() => {
+                      setCollapsed(false);
+                      changeModeView(theater ? "normal" : "theater");
+                      wake();
+                    }}
+                  >
+                    {theater ? (
+                      <PanelsTopLeft aria-hidden className="size-4" />
+                    ) : (
+                      <RectangleHorizontal aria-hidden className="size-4" />
+                    )}
+                  </button>
+                )}
+              </>
+            )}
             {workspace.toggleBackground && (
               <button
                 type="button"
-                className="inline-flex min-h-8 items-center justify-center gap-1 rounded-control bg-black/70 px-2 text-white hover:bg-black/90 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                className="inline-flex min-h-8 items-center justify-center gap-1 rounded-control bg-black/70 px-2 text-white hover:bg-black/90 pointer-coarse:min-h-11 pointer-coarse:min-w-8"
                 aria-pressed={workspace.enabled}
                 aria-label="允许后台播放"
                 title={workspace.enabled ? "关闭后台播放，切走时暂停" : "切换应用标签后继续播放"}
                 onClick={workspace.toggleBackground}
               >
                 <AudioLines aria-hidden className="size-4" />
-                <span className={cn((gap || !playable || skipped) && "@max-[32rem]:sr-only")}>
+                <span className="@max-[36rem]:sr-only">
                   {workspace.enabled ? "后台播放已开" : "后台播放"}
                 </span>
               </button>
             )}
-            {showGapMode && <GapMode automatic={automatic} change={changeMode} />}
+            {showGapMode && <GapMode compact={compact} automatic={automatic} change={changeMode} />}
           </div>
         </div>
         {hint && (
@@ -1419,7 +1509,7 @@ export function Playback({
             className={cn(
               "rounded-md bg-black/80 px-3 py-1 text-xs",
               !compact && "absolute left-2 max-w-[calc(100%-8rem)]",
-              !compact && (collapsible ? "top-14" : "top-3"),
+              !compact && "top-14",
             )}
           >
             {hint}
@@ -1438,8 +1528,14 @@ export function Playback({
           )}
         >
           <PlaybackRail
+            bookmarks={bookmarks.marks.filter(canReplay)}
             previewBase={
-              compact || indexFailure || error || archivePending || playback.media_gap_pending
+              audio ||
+              compact ||
+              indexFailure ||
+              error ||
+              archivePending ||
+              playback.media_gap_pending
                 ? undefined
                 : base
             }
@@ -1533,22 +1629,24 @@ export function Playback({
                   返回直播
                 </button>
               )}
-              <button
-                type="button"
-                aria-label="字幕"
-                aria-pressed={subtitlesEnabled}
-                title={subtitlesEnabled ? "关闭字幕" : "开启字幕"}
-                className={cn(
-                  iconButton,
-                  "ml-auto transition-colors aria-pressed:text-sky-300 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
-                )}
-                onClick={() => {
-                  setSubtitlesEnabled(!subtitlesEnabled);
-                  rememberSubtitles(!subtitlesEnabled);
-                }}
-              >
-                {subtitlesEnabled ? <Captions aria-hidden /> : <CaptionsOff aria-hidden />}
-              </button>
+              {!audio && (
+                <button
+                  type="button"
+                  aria-label="字幕"
+                  aria-pressed={subtitlesEnabled}
+                  title={subtitlesEnabled ? "关闭字幕" : "开启字幕"}
+                  className={cn(
+                    iconButton,
+                    "ml-auto transition-colors aria-pressed:text-sky-300 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+                  )}
+                  onClick={() => {
+                    setSubtitlesEnabled(!subtitlesEnabled);
+                    rememberSubtitles(!subtitlesEnabled);
+                  }}
+                >
+                  {subtitlesEnabled ? <Captions aria-hidden /> : <CaptionsOff aria-hidden />}
+                </button>
+              )}
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-0.5 @md:gap-2">
               <div className="flex shrink-0 items-center">
@@ -1602,7 +1700,7 @@ export function Playback({
                   ))}
                 </select>
               )}
-              {document.pictureInPictureEnabled && playable && (
+              {!audio && document.pictureInPictureEnabled && playable && (
                 <button
                   className={iconButton}
                   aria-label="画中画"
@@ -1612,14 +1710,16 @@ export function Playback({
                   <PictureInPicture2 />
                 </button>
               )}
-              <button
-                className={iconButton}
-                title="全屏 / 退出全屏（F）"
-                aria-label={fullscreen ? "退出全屏" : "全屏"}
-                onClick={expand}
-              >
-                {fullscreen ? <Minimize /> : <Maximize />}
-              </button>
+              {!audio && (
+                <button
+                  className={iconButton}
+                  title="全屏 / 退出全屏（F）"
+                  aria-label={fullscreen ? "退出全屏" : "全屏"}
+                  onClick={expand}
+                >
+                  {fullscreen ? <Minimize /> : <Maximize />}
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -46,6 +46,9 @@ def test_archive_program_joins_ms_boundaries_and_stops_at_real_gap() -> None:
     assert playlist.count("#EXTINF:60.000,\n") == 2
     assert playlist.endswith("0.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:60.000,\n1.ts\n#EXT-X-ENDLIST\n")
     assert str(first) not in playlist
+    assert archive_playlist(program, True).decode() == playlist.replace(
+        ".ts", ".ts?audio_only=true"
+    )
 
 
 def test_archive_program_ignores_unavailable_and_non_anchor_request() -> None:

@@ -29,7 +29,7 @@ import { TranscriptSearchProgress, type TranscriptPagination } from "./Transcrip
 import { useReading } from "./useReading";
 import { SelectionActions } from "./ReadingTools";
 import { advanceSubtitle, buildSubtitleTracks, type SubtitleCue } from "./subtitleTracks";
-import { Playback } from "./Playback";
+import { Playback, type PlayerMode } from "./Playback";
 import {
   canReadSummary,
   defaultReadingPanel,
@@ -156,6 +156,8 @@ export function LiveWorkbench({
     () => (current?.entries ?? []).map(readingTopic).sort((a, b) => a.position - b.position),
     [current],
   );
+  const [playerMode, setPlayerMode] = useState<PlayerMode>("normal");
+  const mode = hasVideo ? playerMode : "normal";
   const topicPlayback = useMemo(() => {
     const targets = new Map<string, number>();
     const markers: Topic[] = [];
@@ -892,11 +894,23 @@ export function LiveWorkbench({
       <div
         ref={splitLayout}
         style={{ "--split-left": `${splitPercent}%` } as React.CSSProperties}
-        className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-3 @[48rem]:h-full @[48rem]:min-h-[26rem] @[48rem]:grid-cols-[minmax(18rem,var(--split-left))_0.75rem_minmax(22rem,1fr)] @[48rem]:grid-rows-[minmax(0,1fr)] @[48rem]:gap-x-0 @[48rem]:gap-y-0"
+        data-player-mode={mode}
+        className={cn(
+          "grid min-w-0 grid-cols-1 gap-x-4 gap-y-3 @[48rem]:h-full @[48rem]:min-h-[26rem]",
+          mode === "normal" &&
+            "@[48rem]:grid-cols-[minmax(18rem,var(--split-left))_0.75rem_minmax(22rem,1fr)] @[48rem]:gap-x-0 @[48rem]:gap-y-0",
+          mode === "audio"
+            ? "@[48rem]:grid-rows-[auto_minmax(0,1fr)]"
+            : "@[48rem]:grid-rows-[minmax(0,1fr)]",
+        )}
       >
         <div
           ref={hasVideo ? measurePlayer : undefined}
-          className={cn("min-w-0 @[48rem]:col-start-3", hasVideo && "live-player self-start z-10")}
+          className={cn(
+            "min-w-0",
+            mode === "normal" && "@[48rem]:col-start-3",
+            hasVideo && "live-player self-start z-10",
+          )}
         >
           {(loading?.playback || awaitingTarget) && (
             <div className="surface-panel flex items-center px-4 py-3">
@@ -920,6 +934,15 @@ export function LiveWorkbench({
               )}
               <Playback
                 title={liveTitle(session)}
+                mode={mode}
+                changeModeView={setPlayerMode}
+                bookmarkLabel={(ms) => {
+                  const source = lines.find((line) => covers(line, ms));
+                  return (
+                    (source && subtitleAt(source.id, ms, undefined, false).corrected) ||
+                    topics.find((topic) => covers(topic, ms))?.heading
+                  );
+                }}
                 narrow={narrow}
                 topics={topicPlayback.markers}
                 subtitle={subtitle}
@@ -960,7 +983,9 @@ export function LiveWorkbench({
             } as React.CSSProperties
           }
           className={cn(
-            "surface-panel relative min-w-0 rounded-lg @[48rem]:col-start-1 @[48rem]:row-start-1 @[48rem]:h-auto @[48rem]:min-h-0",
+            "surface-panel relative min-w-0 rounded-lg @[48rem]:h-auto @[48rem]:min-h-0",
+            mode === "normal" && "@[48rem]:col-start-1 @[48rem]:row-start-1",
+            mode === "theater" && "hidden",
             compact ? "h-64" : "h-[clamp(28rem,68dvh,46rem)]",
             hasVideo &&
               "@max-[48rem]:h-[max(15rem,calc(var(--reading-space,calc(100dvh_-_11rem))_-_var(--detail-height,0px)_-_var(--player-height,clamp(15rem,56.25cqw,68vh))))]",
@@ -1402,7 +1427,10 @@ export function LiveWorkbench({
           tabIndex={0}
           title="拖动调整宽度；方向键微调；Home 或双击恢复默认"
           {...separatorHandlers}
-          className="group relative hidden min-h-0 cursor-col-resize touch-none items-stretch justify-center select-none @[48rem]:col-start-2 @[48rem]:row-start-1 @[48rem]:flex"
+          className={cn(
+            "group relative hidden min-h-0 cursor-col-resize touch-none items-stretch justify-center select-none @[48rem]:col-start-2 @[48rem]:row-start-1",
+            mode === "normal" && "@[48rem]:flex",
+          )}
         >
           <span
             aria-hidden

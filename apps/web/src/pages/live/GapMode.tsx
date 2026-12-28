@@ -11,9 +11,11 @@ export interface GapTransition {
 }
 
 export function GapMode({
+  compact,
   automatic,
   change,
 }: {
+  compact?: boolean;
   automatic: boolean;
   change: (auto: boolean) => void;
 }) {
@@ -25,11 +27,16 @@ export function GapMode({
         <PopoverTrigger
           aria-label="回放设置"
           title={automatic ? "回放设置 · 连续观看" : "回放设置 · 核对原始时间"}
-          className="grid size-8 place-items-center rounded-control bg-black/70 text-white hover:bg-black/90 data-[state=open]:bg-white/20 pointer-coarse:size-11"
+          className="grid size-8 place-items-center rounded-control bg-black/70 text-white hover:bg-black/90 data-[state=open]:bg-white/20 pointer-coarse:h-11"
         >
           <Settings aria-hidden className="size-4" />
         </PopoverTrigger>
-        <PopoverContent container={container} align="end" aria-label="回放设置" className="p-2">
+        <PopoverContent
+          container={compact ? null : container}
+          align="end"
+          aria-label="回放设置"
+          className="p-2"
+        >
           <p className="mb-1.5 text-sm font-medium">遇到断流时</p>
           <SegmentedControl<boolean>
             label="回放缺口处理"

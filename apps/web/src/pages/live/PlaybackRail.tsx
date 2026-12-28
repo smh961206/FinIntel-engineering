@@ -16,6 +16,7 @@ function knownTopic(topic: ApiSchemas["TimelineEntry"]): topic is KnownTopic {
 export function PlaybackRail({
   ref,
   topics,
+  bookmarks = [],
   items,
   end,
   origin = 0,
@@ -26,6 +27,7 @@ export function PlaybackRail({
   previewBase,
   captionVisible,
 }: {
+  bookmarks?: number[];
   topics: ApiSchemas["TimelineEntry"][];
   ref: Ref<HTMLInputElement>;
   items: Span[];
@@ -196,6 +198,15 @@ export function PlaybackRail({
             }}
           />
         )}
+        {bookmarks.map((ms) => (
+          <span
+            aria-hidden
+            key={ms}
+            data-bookmark={ms}
+            className="absolute -top-2 size-1.5 -translate-x-1/2 rotate-45 rounded-[1px] bg-amber-300 ring-1 ring-black/50"
+            style={{ left: pct(ms) }}
+          />
+        ))}
         {gaps.map((g) => (
           <button
             type="button"

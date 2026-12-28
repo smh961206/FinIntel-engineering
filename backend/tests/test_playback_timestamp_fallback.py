@@ -47,3 +47,59 @@ def test_duplicate_source_dts_retries_only_derived_copy(
     assert calls[1][position + 1] == "+igndts"
     assert calls[1].index("-protocol_whitelist") > position
     assert source.read_bytes() == raw
+
+
+def test_audio_only_copies_only_audio_on_all_three_paths(tmp_path: Path) -> None:
+    from finintel.recording.live_hls import _audio_part
+
+    source = tmp_path / "0123456789abcdef0123456789abcdef/video-000000.mkv"
+    source.parent.mkdir()
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=size=128x72:duration=1",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=1",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            str(source),
+        ],
+        check=True,
+        timeout=10,
+    )
+    raw = source.read_bytes()
+    blob = Mock()
+    blob.relative_path = str(source.relative_to(tmp_path))
+    blob.size_bytes = len(raw)
+    blob.sha256 = hashlib.sha256(raw).hexdigest()
+    mp4, ts, live = (tmp_path / name for name in ("audio.mp4", "archive.ts", "live.ts"))
+    _derive(tmp_path, blob, mp4, 0, True)
+    _derive_ts(tmp_path, blob, ts, 0, True)
+    video = tmp_path / "source.ts"
+    _derive_ts(tmp_path, blob, video, 0)
+    live.write_bytes(_audio_part(video.read_bytes()))
+    for path in (mp4, ts, live, video):
+        tracks = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type",
+                "-of",
+                "csv=p=0",
+                str(path),
+            ],
+            timeout=5,
+        ).split()
+        assert set(tracks) == ({b"video", b"audio"} if path == video else {b"audio"})
+    assert source.read_bytes() == raw

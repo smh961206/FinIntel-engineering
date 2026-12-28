@@ -138,7 +138,8 @@ def archive_program(index: LivePlayback, anchor: UUID) -> tuple[PlaybackSpan, ..
     return tuple(program) if found else None
 
 
-def archive_playlist(program: tuple[PlaybackSpan, ...]) -> bytes:
+def archive_playlist(program: tuple[PlaybackSpan, ...], audio_only: bool = False) -> bytes:
+    suffix = "?audio_only=true" if audio_only else ""
     if not program or any(
         span.kind != "VIDEO" or span.segment_id is None or span.end_ms is None for span in program
     ):
@@ -156,7 +157,7 @@ def archive_playlist(program: tuple[PlaybackSpan, ...]) -> bytes:
         if sequence:
             # 每个正式录像独立转封装，时间戳由播放器按不连续点归一化。
             lines.append("#EXT-X-DISCONTINUITY")
-        lines.extend((f"#EXTINF:{duration / 1000:.3f},", f"{sequence}.ts"))
+        lines.extend((f"#EXTINF:{duration / 1000:.3f},", f"{sequence}.ts{suffix}"))
     lines.append("#EXT-X-ENDLIST")
     return ("\n".join(lines) + "\n").encode()
 
@@ -509,7 +510,9 @@ async def playback_index(
     )
 
 
-def _derive(root: Path, blob: MediaBlob, output: Path, run_start_ms: int) -> None:
+def _derive(
+    root: Path, blob: MediaBlob, output: Path, run_start_ms: int, audio_only: bool = False
+) -> None:
     if not re.fullmatch(r"[a-f0-9]{32}/(?:video|recovered-tail)-[0-9]{6}\.mkv", blob.relative_path):
         raise HTTPException(409, "录像位置无效")
     path = root / blob.relative_path
@@ -539,8 +542,7 @@ def _derive(root: Path, blob: MediaBlob, output: Path, run_start_ms: int) -> Non
         "matroska",
         "-i",
         "pipe:0",
-        "-map",
-        "0:v:0",
+        *([] if audio_only else ["-map", "0:v:0"]),
         "-map",
         "0:a:0",
         "-map_metadata",
@@ -581,7 +583,9 @@ def _derive(root: Path, blob: MediaBlob, output: Path, run_start_ms: int) -> Non
         raise HTTPException(409, "派生片大小无效")
 
 
-def _derive_ts(root: Path, blob: MediaBlob, output: Path, run_start_ms: int) -> None:
+def _derive_ts(
+    root: Path, blob: MediaBlob, output: Path, run_start_ms: int, audio_only: bool = False
+) -> None:
     """把已核验的正式 MKV 临时转封装为独立 HLS 分片，不写回原片。"""
     if not re.fullmatch(r"[a-f0-9]{32}/(?:video|recovered-tail)-[0-9]{6}\.mkv", blob.relative_path):
         raise HTTPException(409, "录像位置无效")
@@ -611,8 +615,7 @@ def _derive_ts(root: Path, blob: MediaBlob, output: Path, run_start_ms: int) -> 
         "matroska",
         "-i",
         "pipe:0",
-        "-map",
-        "0:v:0",
+        *([] if audio_only else ["-map", "0:v:0"]),
         "-map",
         "0:a:0",
         "-map_metadata",
@@ -679,6 +682,7 @@ def build_playback_router(
         segment_id: UUID,
         request: Request,
         output: Annotated[Path, Depends(workspace)],
+        audio_only: bool = False,
     ) -> FileResponse:
         if "," in request.headers.get("range", ""):
             raise HTTPException(416, "仅支持单个字节区间")
@@ -712,7 +716,7 @@ def build_playback_router(
             db.add(hold)
         try:
             await asyncio.to_thread(
-                _derive, root, blob, output, seg.start_ms - run.process_info["start_ms"]
+                _derive, root, blob, output, seg.start_ms - run.process_info["start_ms"], audio_only
             )
         except FileNotFoundError as exc:
             raise HTTPException(
@@ -728,7 +732,9 @@ def build_playback_router(
                     .values(released_at=func.clock_timestamp())
                 )
         return FileResponse(
-            output, media_type="video/mp4", headers={"Cache-Control": "private, no-store"}
+            output,
+            media_type="audio/mp4" if audio_only else "video/mp4",
+            headers={"Cache-Control": "private, no-store"},
         )
 
     @router.get(
@@ -736,13 +742,15 @@ def build_playback_router(
         operation_id="readArchivePlaylist",
         response_class=Response,
     )
-    async def archive_playlist_route(session_id: UUID, program_id: UUID) -> Response:
+    async def archive_playlist_route(
+        session_id: UUID, program_id: UUID, audio_only: bool = False
+    ) -> Response:
         index = await playback_index(database, session_id, root=root)
         program = archive_program(index, program_id)
         if not program or program[0].segment_id != program_id:
             raise HTTPException(404, "连续回放段不存在")
         return Response(
-            archive_playlist(program),
+            archive_playlist(program, audio_only),
             media_type="application/vnd.apple.mpegurl",
             headers={"Cache-Control": "private, no-store"},
         )
@@ -757,6 +765,7 @@ def build_playback_router(
         program_id: UUID,
         sequence: int,
         output: Annotated[Path, Depends(workspace)],
+        audio_only: bool = False,
     ) -> FileResponse:
         index = await playback_index(database, session_id, root=root)
         program = archive_program(index, program_id)
@@ -797,7 +806,12 @@ def build_playback_router(
             db.add(hold)
         try:
             await asyncio.to_thread(
-                _derive_ts, root, blob, output, seg.start_ms - run.process_info["start_ms"]
+                _derive_ts,
+                root,
+                blob,
+                output,
+                seg.start_ms - run.process_info["start_ms"],
+                audio_only,
             )
         except FileNotFoundError as exc:
             raise HTTPException(
