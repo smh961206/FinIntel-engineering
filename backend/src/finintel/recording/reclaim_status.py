@@ -55,20 +55,6 @@ async def recording_protected(db: AsyncSession) -> bool:
 
 def protections(sid: UUID | InstrumentedAttribute[UUID]) -> dict[str, ColumnElement[bool]]:
     other = aliased(MediaArtifact)
-    successful = (
-        select(MediaHold.id)
-        .join(Task, Task.id == MediaHold.task_id)
-        .where(
-            MediaHold.artifact_id == MediaSegment.artifact_id,
-            MediaHold.reason == "asr",
-            MediaHold.released_at.is_not(None),
-            Task.kind == "live_segment.asr",
-            Task.state == "SUCCESS",
-            Task.content_id == MediaArtifact.content_id,
-        )
-        .correlate(MediaSegment, MediaArtifact)
-        .exists()
-    )
     audio = (
         select(MediaSegment.id)
         .where(MediaSegment.run_id == RecordingRun.id, MediaSegment.track == "audio")
@@ -93,6 +79,23 @@ def protections(sid: UUID | InstrumentedAttribute[UUID]) -> dict[str, ColumnElem
         .where(RecordingRun.session_id == sid)
         .correlate(LiveSession)
     )
+    # 对本场音频引用和成功证据做集合差。逐片关联 EXISTS 或反连接在长场
+    # 可能重复扫描历史占用。匹配键必须同时包含引用和内容，重复成功只能抵一片。
+    refs = links.with_only_columns(MediaSegment.artifact_id, MediaArtifact.content_id).where(
+        MediaSegment.track == "audio"
+    )
+    successful = (
+        refs.join(MediaHold, MediaHold.artifact_id == MediaSegment.artifact_id)
+        .join(Task, Task.id == MediaHold.task_id)
+        .where(
+            MediaHold.reason == "asr",
+            MediaHold.released_at.is_not(None),
+            Task.kind == "live_segment.asr",
+            Task.state == "SUCCESS",
+            Task.content_id == MediaArtifact.content_id,
+        )
+    )
+    missing = refs.except_(successful)
     return {
         RECOVERY_BLOCK: select(RecordingRun.id)
         .where(
@@ -108,9 +111,7 @@ def protections(sid: UUID | InstrumentedAttribute[UUID]) -> dict[str, ColumnElem
         .where(RecordingRun.session_id == sid, ~confirmed_audio_clause() | ~audio)
         .correlate(LiveSession)
         .exists(),
-        "转写未全部成功或仍占用音频": links.where(
-            MediaSegment.track == "audio", ~successful
-        ).exists(),
+        "转写未全部成功或仍占用音频": missing.exists(),
         "有其他媒体引用同一文件": links.where(shared).exists(),
     }
 

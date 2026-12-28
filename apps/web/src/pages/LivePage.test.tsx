@@ -2865,6 +2865,36 @@ async function renderReprocess(
   return user;
 }
 
+it.each([
+  ["SUCCESS", 1],
+  ["RUNNING", 2],
+  ["FAILED", 2],
+] as const)("重开进度时仅复用新鲜的已完成明细 %s", async (ai_state, expected) => {
+  const user = await renderReprocess({ ai_state });
+  const requests: string[] = [];
+  server.use(
+    http.get(directory + "/" + session.id, ({ request }) => {
+      requests.push(new URL(request.url).search);
+      return HttpResponse.json({
+        ...session,
+        session_state: "CLOSED",
+        ended_at: "2026-12-17T00:03:00Z",
+        recording_state: "STOPPED",
+        ai_state,
+        stage_health: [],
+        processing: { duration_ms: 31000, audio_pieces: 2, recognized: 2 },
+      });
+    }),
+  );
+  const button = screen.getByRole("button", { name: "AI 处理进度" });
+  await user.click(button);
+  await screen.findByLabelText("本场处理概况");
+  await user.keyboard("{Escape}");
+  await user.click(button);
+  await screen.findByLabelText("本场处理概况");
+  await waitFor(() => expect(requests).toEqual(Array(expected).fill("?include_processing=true")));
+});
+
 async function openReprocess(extra: Partial<ApiSchemas["LiveSession"]> = {}) {
   const user = await renderReprocess(extra);
   expect(screen.queryByRole("button", { name: "重新生成总结" })).toBeNull();
