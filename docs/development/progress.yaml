@@ -1280,7 +1280,7 @@ tasks:
       - backend/tests/integration/test_live_pipeline.py
   M1-04:
     release_f0c9fa27: 跨场返回时先复核场次详情与回放索引再预载已上线。窄屏首次详情替代响应已核验，跨场不一致数据仍待核验。
-    playback_controls_319: 字幕图标一键开关与五档回看已通过合成 Chrome，未部署，真机与真实长场待验。
+    playback_controls_319: 5e25f5a4 已部署本机 Web。字幕一键开关与五档回看经隔离 Chrome 合成视频复验通过，真机与真实长场待验。见 docs/development/R2.md。
     status: in_progress
     delivery_316: bec666b1 已合入空识别开关、总结精简、旧标题与同场导航。12 月 28 日首轮本机 API 和 Web 已发布。首轮真实登录后直播查询超时，fb2b8345 上线后未再现。分组标题与总结发布归属通过。02:50 受限预载中 390 像素首次访问样本时索引先到，3 次预载被隔离，首次告警保留，03:35～03:37 终验通过。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-04.yaml
