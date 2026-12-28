@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from finintel.ai.errors import FailureStage, ProviderCallError
 from finintel.ai.models import ASRRequest, ASRResponse, ProviderEstimate, ProviderUsage
+from finintel.recording.access import lock_fd
 from finintel.recording.diagnostics import _folder
 from finintel.transcription.audio import AudioSegment
 from finintel.transcription.quality import enhance_pcm16, measure_pcm16
@@ -130,6 +131,7 @@ class DeepSeekASRProvider:
                 digest + ".wav", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder
             )
             with os.fdopen(fd, "rb") as stream:
+                lock_fd(fd)
                 info = os.fstat(fd)
                 if not stat.S_ISREG(info.st_mode) or info.st_size != size:
                     raise ValueError("音频文件类型或大小不符")

@@ -1,4 +1,4 @@
-"""按场次和封存清单只读预览。不枚举目录，不持锁，不写回收计划。"""
+"""按场次和封存清单只读预览。不枚举目录，只持短时共享读锁，不写回收计划。"""
 
 import asyncio
 import hashlib
@@ -24,7 +24,13 @@ from finintel.live_media_cleanup import recording_media_delete_blocker
 from .diagnostics import _folder
 from .dispatch import _sealed_bytes
 from .input_journal import InputEvidence, input_name
-from .reclaim_status import PLAN_PREFIX, RECOVERY_BLOCK, protections, recording_protected
+from .reclaim_status import (
+    ENVELOPE_PREFIX,
+    PLAN_PREFIX,
+    RECOVERY_BLOCK,
+    protections,
+    recording_protected,
+)
 from .replicas import Boundaries, CoverageError, read_archive_manifest
 from .retirement import LIVE_DELETE_PREFIX
 
@@ -235,6 +241,13 @@ async def _snapshot(database: Database, sid: UUID) -> tuple[list[str], list[Reco
             if value is not False
         ]
         details = [reason for run in runs for reason in _verification_blocks(run)]
+        keys = {ENVELOPE_PREFIX + str(run.id): run.run_no for run in runs}
+        for key, state in await db.execute(
+            select(Setting.key, Setting.value["state"].astext).where(Setting.key.in_(keys.keys()))
+        ):
+            if state != "READY":
+                reason = "封装尚未提交" if state == "PENDING" else "封装校验异常"
+                details.append(f"第 {keys[key]} 次运行{reason}，保留全部副本")
         if RECOVERY_BLOCK in blocks or details:
             return ["封存或恢复证据不完整，已跳过文件检查", *details, *blocks], []
         if await recording_media_delete_blocker(db, live):

@@ -11,6 +11,7 @@ from typing import Literal
 from uuid import UUID
 
 from finintel.db.models import MediaArtifact, MediaBlob, MediaSegment
+from finintel.recording.access import lock_fd
 from finintel.recording.diagnostics import _folder
 from finintel.transcription import AudioSegment
 
@@ -46,6 +47,7 @@ class AudioProbe:
                     return "CORRUPT"
                 fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=folder)
                 with os.fdopen(fd, "rb") as stream:
+                    lock_fd(fd)
                     if not os.path.samestat(before, os.fstat(fd)):
                         return "UNAVAILABLE"
                     data = stream.read(self.size + 1)

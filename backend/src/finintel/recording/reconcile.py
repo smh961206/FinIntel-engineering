@@ -7,6 +7,7 @@ import json
 import logging
 import subprocess
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import asdict
 from decimal import Decimal
 from pathlib import Path
@@ -32,6 +33,7 @@ from finintel.db.session import Database
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
+from .access import media_directory
 from .audio_status import spool_confirmed
 from .input_journal import InputEvidence, materialize_checkpoint
 from .input_recovery import recover_input
@@ -207,9 +209,11 @@ async def reconcile_page(
                     or run.process_info.get("synthetic") is not True
                 ):
                     raise LeaseConflict("锁或运行类型不符")
-                terminal = await asyncio.to_thread(verify_prefix, root, run)
-                tail = await asyncio.to_thread(verify_tail, root, run)
-                await _finish(database, live.creator_id, run, terminal, tail)
+                folder = root / run.id.hex
+                with media_directory(folder) if folder.exists() else nullcontext():
+                    terminal = await asyncio.to_thread(verify_prefix, root, run)
+                    tail = await asyncio.to_thread(verify_tail, root, run)
+                    await _finish(database, live.creator_id, run, terminal, tail)
         except (
             LeaseConflict,
             OSError,
@@ -448,7 +452,10 @@ async def recover_real_prefix(
         def check_idle() -> None:
             asyncio.run_coroutine_threadsafe(require_idle(database), loop).result()
 
-    with claim_existing(root, scope, account_scope=account_id) as (fd, lock_id):
+    with (
+        claim_existing(root, scope, account_scope=account_id) as (fd, lock_id),
+        media_directory(root / run_id.hex) if (root / run_id.hex).exists() else nullcontext(),
+    ):
         async with database.session() as db:
             lease = await db.scalar(
                 select(RecordingLease).where(RecordingLease.account_id == account_id)

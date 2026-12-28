@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, Protocol
 
 from finintel.db.models import RecordingRun
 
@@ -71,7 +71,11 @@ def _extract(folder: Path, videos: tuple[Video, ...], video: BinaryIO, audio: Bi
     audio.seek(0)
 
 
-def _transfer(source: BinaryIO, output: BinaryIO, tracks: dict[int, BinaryIO] | None = None) -> int:
+class _Reader(Protocol):
+    def read(self, size: int, /) -> bytes: ...
+
+
+def _transfer(source: _Reader, output: BinaryIO, tracks: dict[int, BinaryIO] | None = None) -> int:
     """打包时跳过全部媒体负载，解包时只从 MKV 的两条轨道读取负载。"""
     header = source.read(HEADER_SIZE)
     if len(header) != HEADER_SIZE or header[:3] != b"FLV":
@@ -105,7 +109,8 @@ def _transfer(source: BinaryIO, output: BinaryIO, tracks: dict[int, BinaryIO] | 
             raise ValueError("封装信息超限")
         output.write(tag + prefix)
         if media and tracks is None:
-            source.seek(count, 1)
+            if len(source.read(count)) != count:
+                raise ValueError("FLV 媒体数据缺失")
         else:
             payload = tracks[tag[0]] if media and tracks is not None else source
             body = payload.read(count)

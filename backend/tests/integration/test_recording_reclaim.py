@@ -30,6 +30,7 @@ from finintel.db.session import Database, DatabaseSettings
 from finintel.live_media_cleanup import recording_media_delete_blocker
 from finintel.live_read import detail_query
 from finintel.recording import reclaim
+from finintel.recording.access import export_video
 from finintel.recording.archive_check import check_run
 from finintel.recording.cleanup_preview import cleanup_preview
 from finintel.recording.input_journal import InputEvidence, input_name, verify_input
@@ -420,6 +421,11 @@ async def _exercise(root: Path, container: str, *, priming: bool = False) -> Non
         if container == "flv":
             await _late_hold(database, root, sid, artifact.id, "playback")
             assert ts.exists()
+            with export_video(root, rid, 0, retained.sha256) as stream:
+                with pytest.raises(BlockingIOError):
+                    await advance(database, root, sid)
+                assert ts.exists()
+                assert stream.read(1)
             await _interrupt(database, root, sid, ts, remove=False)
         else:
             ts.rename(folder / (".reclaim-" + ts.name))

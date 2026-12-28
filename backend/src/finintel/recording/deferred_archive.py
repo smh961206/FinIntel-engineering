@@ -23,6 +23,7 @@ from finintel.db.session import Database
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
+from .access import media_directory
 from .deferred_gap import reconcile_boundary
 from .input_journal import InputEvidence
 from .input_reservation import INPUT_KIND, valid_reservation
@@ -212,11 +213,12 @@ async def finalize_deferred(database: Database, root: Path, run_id: UUID) -> Non
             return
         result: Capture
         videos: tuple[Video, ...]
-        job = asyncio.create_task(asyncio.to_thread(_prepare, folder, snapshot, ticket, lock))
-        try:
-            result, videos, manifest, digest = await asyncio.shield(job)
-        finally:
-            await asyncio.gather(job, return_exceptions=True)
+        with media_directory(folder):
+            job = asyncio.create_task(asyncio.to_thread(_prepare, folder, snapshot, ticket, lock))
+            try:
+                result, videos, manifest, digest = await asyncio.shield(job)
+            finally:
+                await asyncio.gather(job, return_exceptions=True)
         async with database.session() as db, db.begin():
             live = await db.get(LiveSession, ticket.session_id, with_for_update=True)
             if await recording_is_retired(db, run_id):

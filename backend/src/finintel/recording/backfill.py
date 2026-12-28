@@ -2,6 +2,7 @@
 
 import asyncio
 import csv
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from decimal import Decimal
@@ -26,6 +27,7 @@ from finintel.db.models import (
 from finintel.db.session import Database
 from finintel.history import visible
 
+from .access import media_directory
 from .archive_check import check_clip
 from .lease import LeaseConflict, Ticket, Video, _register_video
 from .packet_edges import edges
@@ -357,22 +359,25 @@ async def backfill(
         raise LeaseConflict("已有补登记，请核对原始范围")
     if not selected or len(selected) != len(copies):
         raise LeaseConflict("补登记运行不属于指定场次")
-    plans = [await asyncio.to_thread(prepare, root, r, copies[r.id]) for r in selected]
-    if any(p.run.process_info.get("video_backfill") for p in plans) and any(
-        len(p.videos) > p.count for p in plans
-    ):
-        raise LeaseConflict("已有补登记，禁止追加新范围")
-    if not apply:
-        return sum(len(p.videos) - p.count for p in plans)
-    with claim_recorded_runs(root, live, [p.run for p in plans]):
-        for p in plans:
-            folder = root / p.run.id.hex
-            if (
-                folder.is_symlink()
-                or await asyncio.to_thread(sealed_digest, folder / "video.csv") != p.csv_digest
-            ):
-                raise LeaseConflict("复核期间清单或原锁变化")
-            for v in p.videos:
-                if await asyncio.to_thread(sealed_digest, folder / v.name) != v.digest:
-                    raise LeaseConflict("复核期间原片变化")
-        return await _commit(database, sid, live.creator_id, runs, plans)
+    with ExitStack() as locks:
+        for run in selected:
+            locks.enter_context(media_directory(root / run.id.hex))
+        plans = [await asyncio.to_thread(prepare, root, r, copies[r.id]) for r in selected]
+        if any(p.run.process_info.get("video_backfill") for p in plans) and any(
+            len(p.videos) > p.count for p in plans
+        ):
+            raise LeaseConflict("已有补登记，禁止追加新范围")
+        if not apply:
+            return sum(len(p.videos) - p.count for p in plans)
+        with claim_recorded_runs(root, live, [p.run for p in plans]):
+            for p in plans:
+                folder = root / p.run.id.hex
+                if (
+                    folder.is_symlink()
+                    or await asyncio.to_thread(sealed_digest, folder / "video.csv") != p.csv_digest
+                ):
+                    raise LeaseConflict("复核期间清单或原锁变化")
+                for v in p.videos:
+                    if await asyncio.to_thread(sealed_digest, folder / v.name) != v.digest:
+                        raise LeaseConflict("复核期间原片变化")
+            return await _commit(database, sid, live.creator_id, runs, plans)

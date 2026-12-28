@@ -343,6 +343,8 @@ def retry_launch(previous: RecordingRun, failed: RecordingRun) -> bool:
 
 
 def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]) -> None:
+    from .access import media_directory
+
     info = run.process_info
     elapsed = info.get("input_elapsed_ms")
     if (
@@ -353,6 +355,21 @@ def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]
         raise ValueError("正式录像尚未覆盖已保存的原始输入时长")
     if info.get("media_gap_validation") == "PENDING":
         raise ValueError("媒体缺口待核验")
+    if (
+        run.state == "INTERRUPTED"
+        and info.get("recovered_video_end_ms")
+        and info.get("ts_recovery")
+        and (info.get("input_capture") or info.get("input_checkpoint"))
+        and not info.get("video_tail_recovery")
+        and type(elapsed) is not int
+    ):
+        raise ValueError("原始输入仍有待核验尾段，不能验收回退前缀")
+    with media_directory(root / run.id.hex):
+        _check_locked(root, run, rows)
+
+
+def _check_locked(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]) -> None:
+    info = run.process_info
     if info.get("media_gap_validation") == "VERIFIED":
         joins: list[list[int]] = []
         actual = scan_media_gaps(
@@ -363,13 +380,6 @@ def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]
         if "audio_joins" in info and info["audio_joins"] != joins:
             raise ValueError("音频片界核验与运行证据不一致")
     if run.state == "INTERRUPTED" and info.get("recovered_video_end_ms"):
-        if (
-            info.get("ts_recovery")
-            and (info.get("input_capture") or info.get("input_checkpoint"))
-            and not info.get("video_tail_recovery")
-            and type(elapsed) is not int
-        ):
-            raise ValueError("原始输入仍有待核验尾段，不能验收回退前缀")
         verify_prefix(root, run)
         tail = verify_tail(root, run)
         if (
@@ -397,14 +407,19 @@ def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]
         },
     )
     folder = root / run.id.hex
-    if (
-        info.get("synthetic") is True
-        and info.get("reclaimed_manifest_sha256") == info["manifest_sha256"]
+    if info.get("synthetic") is True and (
+        info.get("reclaimed_manifest_sha256") == info["manifest_sha256"]
+        or "reclaimed_envelope" in info
     ):
         # 不能只凭核销标记放行，仍须从保留录像重建并逐片验证原清单。
         with TemporaryDirectory() as temp:
             rebuilt = Path(temp).resolve()
-            rebuild(folder, run, rebuilt, include_input=info["reclaimed_input"])
+            if "reclaimed_envelope" in info:
+                from .envelope_store import restore
+
+                restore(folder, run, info["reclaimed_envelope"], rebuilt)
+            else:
+                rebuild(folder, run, rebuilt, include_input=info["reclaimed_input"])
             (rebuilt / "manifest.json").write_bytes((folder / "manifest.json").read_bytes())
             videos, batches, partial = _final(rebuilt, identity, info["manifest_sha256"])
     else:

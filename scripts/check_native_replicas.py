@@ -17,6 +17,7 @@ from uuid import UUID
 import check_live_recovery as guard
 
 from finintel.db.models import RecordingRun
+from finintel.recording.access import media_directory
 from finintel.recording.cleanup_preview import _verification_blocks, inspect_run
 from finintel.recording.equivalence import NativeComparison, verify_native_replicas
 from finintel.recording.independent import NAME, Seal, prepare
@@ -203,15 +204,18 @@ def check(
         if _verification_blocks(run):
             raise ValueError("保护生效")
         folder = root / run.id.hex
-        inspect_run(folder, run, deadline=time.monotonic() + 2, remaining=8192)
-        _, videos, _ = read_archive_manifest(folder, run)
-        if before["videos"] != [
-            [v.start_ms, v.end_ms, v.digest, v.size, run.id.hex + "/" + v.name] for v in videos
-        ]:
-            raise ValueError("录像登记与清单不符")
-        result = (
-            independent_check(folder, run) if independent else verify_native_replicas(folder, run)
-        )
+        with media_directory(folder):
+            inspect_run(folder, run, deadline=time.monotonic() + 2, remaining=8192)
+            _, videos, _ = read_archive_manifest(folder, run)
+            if before["videos"] != [
+                [v.start_ms, v.end_ms, v.digest, v.size, run.id.hex + "/" + v.name] for v in videos
+            ]:
+                raise ValueError("录像登记与清单不符")
+            result = (
+                independent_check(folder, run)
+                if independent
+                else verify_native_replicas(folder, run)
+            )
         if snapshot() != before:
             raise ValueError("登记发生变化")
         idle()

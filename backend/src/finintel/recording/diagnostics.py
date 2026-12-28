@@ -21,6 +21,7 @@ from sqlalchemy import func, select, text
 from finintel.db.models import RecordingLease, RecordingRun
 from finintel.db.session import Database
 
+from .access import media_directory
 from .retirement import recording_is_retired
 
 type Status = Literal[
@@ -95,19 +96,8 @@ class TailDiagnostics(BaseModel):
 
 @contextmanager
 def _folder(path: Path) -> Iterator[int]:
-    # 按目录描述符逐级打开，不先 resolve，也不在检查后重新按完整路径打开。
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    fd = os.open(path.anchor or ".", flags)
-    try:
-        for part in path.parts[1:] if path.anchor else path.parts:
-            if part == "..":
-                raise NotADirectoryError
-            child = os.open(part, flags, dir_fd=fd)
-            os.close(fd)
-            fd = child
+    with media_directory(path) as fd:
         yield fd
-    finally:
-        os.close(fd)
 
 
 def _ffmpeg(

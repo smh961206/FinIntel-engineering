@@ -15,6 +15,7 @@ from finintel.app_runtime import (
 from finintel.config.models import Role
 from finintel.heartbeat import write_heartbeat
 from finintel.notice_inspection import patrol
+from finintel.recording.envelope_store import watch_envelopes
 from finintel.runtime.bootstrap import (
     require_recovery_marker,
     runtime_config_from_environment,
@@ -61,6 +62,10 @@ async def run_scheduler_service() -> None:
             await asyncio.sleep(5)
 
     heartbeat_task = asyncio.create_task(heartbeat_loop())
+    envelopes = asyncio.create_task(
+        watch_envelopes(context.database, context.settings.deployment.media_dir),
+        name="recording-envelopes",
+    )
     patrol_task = asyncio.create_task(patrol(context.database), name="business-inspection")
     try:
         await run_scheduler_loop(
@@ -72,6 +77,9 @@ async def run_scheduler_service() -> None:
             poll_seconds=config.queues.limits.outbox_poll_seconds,
         )
     finally:
+        envelopes.cancel()
+        with suppress(asyncio.CancelledError):
+            await envelopes
         patrol_task.cancel()
         with suppress(asyncio.CancelledError):
             await patrol_task

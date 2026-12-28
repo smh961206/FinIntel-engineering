@@ -7,6 +7,7 @@ import errno
 import logging
 import os
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import batched
@@ -31,6 +32,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database
 from finintel.heartbeat import count_activity
+from finintel.recording.access import lock_fd, media_directory
 from finintel.recording.retirement import (
     DIRECTORIES,
     LIVE_DELETE_PREFIX,
@@ -368,12 +370,28 @@ def _prune(path: Path, retained: set[Path]) -> bool:
 
 def _remove_plan_files(media_root: Path, plan: LiveMediaCleanupPlan) -> bool:
     root = media_root.resolve(strict=False)
+    with ExitStack() as locks:
+        # 先取得本场全部目录的独占锁，任一冲突都不开始删除。
+        for name in sorted(set(plan.run_directories)):
+            path = _safe_path(root, name)
+            if os.path.lexists(path):
+                locks.enter_context(media_directory(path, exclusive=True))
+        return _remove_locked(root, plan)
+
+
+def _remove_locked(root: Path, plan: LiveMediaCleanupPlan) -> bool:
     changed = False
     for relative in plan.deleting_paths:
         path = _safe_path(root, relative)
-        if path.is_file() or path.is_symlink():
-            path.unlink()
-            changed = True
+        if path.is_file():
+            # 音频按内容共享，按文件锁定，不能阻塞同分片目录下其他博主的音频。
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb"):
+                lock_fd(fd, exclusive=True)
+                if not os.path.samestat(os.fstat(fd), path.stat(follow_symlinks=False)):
+                    raise OSError("待清理媒体身份变化")
+                path.unlink()
+                changed = True
     retained = {_safe_path(root, relative) for relative in plan.retained_paths}
     for directory in plan.run_directories:
         path = _safe_path(root, directory)

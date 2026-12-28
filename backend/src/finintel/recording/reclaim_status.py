@@ -25,6 +25,7 @@ from .audio_status import confirmed_audio_clause
 from .retirement import recording_files_retired
 
 RECOVERY_BLOCK = "存在退役、未结束或待恢复的录制"
+ENVELOPE_PREFIX = "recording.envelope.v1."
 PLAN_PREFIX = "recording.reclaim.v1."
 
 
@@ -135,7 +136,7 @@ def cleanup_columns() -> tuple[ColumnElement[Any], ...]:
         .where(
             LiveSession.state == "CLOSED",
             Setting.key == PLAN_PREFIX + cast(LiveSession.id, Text),
-            Setting.value["status"].astext == "DONE",
+            Setting.value["status"].astext.in_(("DONE", "TS_DONE")),
         )
         .correlate(LiveSession)
         .scalar_subquery()

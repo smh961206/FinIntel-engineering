@@ -17,6 +17,7 @@ from finintel.db.models import (
     UsageLedger,
     UsageReservation,
 )
+from finintel.recording.access import lock_fd
 from finintel.runtime.service import TaskRuntime, TaskView
 
 from .checkpoint import KEY
@@ -36,6 +37,7 @@ def _verify_wav(root: Path, spec: Input) -> str:
     ):
         raise ValueError("封存音频不可用")
     with path.open("rb") as source:
+        lock_fd(source.fileno())
         if hashlib.sha256(source.read(size + 1)).hexdigest() != audio.sha256:
             raise ValueError("音频摘要不符")
     return str(relative)

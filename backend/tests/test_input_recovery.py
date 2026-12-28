@@ -696,6 +696,8 @@ def test_native_review_yields_to_new_recording(
     root = tmp_path.resolve()
     media = root / "data/finintel-demo/media"
     media.mkdir(parents=True)
+    rid = uuid4()
+    (media / rid.hex).mkdir()
     monkeypatch.setattr(guard, "ROOT", root)
     monkeypatch.setattr(guard, "target", lambda: "fake")
     monkeypatch.setattr(guard, "docker", lambda *_: "bind false " + str(media))
@@ -707,7 +709,7 @@ def test_native_review_yields_to_new_recording(
             calls += 1
             return {"time": "now", "objects": [{"kind": "录制租约"}] if calls == protect_at else []}
         return {
-            "id": str(uuid4()),
+            "id": str(rid),
             "fence": 2,
             "state": "STOPPED",
             "videos": [],
