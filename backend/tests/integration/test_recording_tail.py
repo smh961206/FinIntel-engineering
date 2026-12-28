@@ -635,11 +635,28 @@ def test_deferred_spool_recovers_independently_closed_video(
                     await retry_closed_flv(database, tmp_path, attempted)
                 assert not attempted
                 assert not (await playback_index(database, session)).items
+                # 全套临时库还可能保有别的测试创建的直播。此时必须让行，
+                # 使用原有指定运行的整批预检路径完成本测试的对账验证。
+                from finintel.recording.reclaim_status import recording_protected
+
+                async with database.session() as db:
+                    busy = await recording_protected(db)
                 with patch(
                     "finintel.recording.reconcile.recover_input", side_effect=AssertionError
                 ):
                     await retry_closed_flv(database, tmp_path, attempted)
-                assert attempted == {ticket.run_id}
+                    if busy:
+                        assert not attempted
+                        assert not (await playback_index(database, session)).items
+                        await recover_real_prefix(
+                            database,
+                            tmp_path,
+                            session,
+                            ticket.run_id,
+                            expected_closed_videos=expected,
+                        )
+                    else:
+                        assert attempted == {ticket.run_id}
                 async with database.session() as db:
                     row = (await db.execute(detail_query(session))).mappings().one()
                     view = _session_view(row)
