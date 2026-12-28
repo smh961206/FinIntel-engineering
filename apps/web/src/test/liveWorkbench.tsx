@@ -36,7 +36,7 @@ export const first: ApiSchemas["TranscriptSegment"] = {
   end_ms: 31250,
   precision: "SEGMENT",
   raw_version_id: "raw",
-  corrected_version_id: null,
+  corrected_version_id: "corrected",
   anchor_id: "anchor",
   text: "目标 A+B",
 };

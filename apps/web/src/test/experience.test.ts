@@ -95,7 +95,6 @@ it("新增业务页面用语义色，固定媒体色与平台标识的例外须�
     "components/PlatformAuthStatus.tsx",
     "components/PlatformLogo.tsx",
     "components/themeController.tsx",
-    "pages/live/LiveSummary.tsx",
     "pages/live/Playback.tsx",
     "pages/live/PlaybackRail.tsx",
     "pages/live/ReadingItems.tsx",

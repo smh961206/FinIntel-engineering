@@ -58,7 +58,7 @@ it("按 Unicode 码点只标对应原文，差异、原因和候选独立呈现�
 });
 
 it("未校对不显示依据，原稿不可用、依据缺失和已核验零修改分别说明", () => {
-  const view = render(<TranscriptChanges lines={[first]} />);
+  const view = render(<TranscriptChanges lines={[{ ...first, corrected_version_id: null }]} />);
   expect(screen.queryByRole("group")).toBeNull();
   view.rerender(
     <TranscriptChanges

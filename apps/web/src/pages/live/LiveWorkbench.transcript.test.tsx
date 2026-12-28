@@ -74,7 +74,8 @@ it("键盘切换与空状态返回保留搜索，清空后焦点回到输入框"
   await user.keyboard("{ArrowRight}");
   expect(topics).toHaveFocus();
   expect(topics).toHaveAttribute("aria-pressed", "true");
-  await user.click(screen.getByRole("button", { name: "查看逐字稿" }));
+  expect(screen.queryByRole("button", { name: "查看逐字稿" })).toBeNull();
+  await user.keyboard("{ArrowLeft}");
   expect(text).toHaveFocus();
   expect(text).toHaveAttribute("aria-pressed", "true");
   expect(input).toHaveValue("不存在");
@@ -142,9 +143,9 @@ it("播放进度双向联动，手动滚动后保持自由阅读，主动返回�
     await act(() => vi.advanceTimersByTimeAsync(60000));
     expect(panel.scrollTop).toBe(5);
     expect(slider).toHaveValue("3500");
-    expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("自由阅读");
+    expect(screen.getByRole("button", { name: /回到当前播放位置|回到最新内容/ })).toBeVisible();
     fireEvent.click(returnButton());
-    expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("跟随播放");
+    expect(screen.queryByRole("status", { name: "阅读模式" })).toBeNull();
     expect(screen.queryByRole("button", { name: "回到当前播放位置" })).toBeNull();
     expect(panel.scrollTop).toBeGreaterThan(100);
     expect(slider).toHaveValue("3500");
@@ -1036,7 +1037,7 @@ const emptyProgress = {
   summary_message: "",
 };
 
-it("相邻空识别默认隐藏，按需显示一次，补稿后以正文为准", async () => {
+it("相邻空识别始终隐藏，补稿后以正文为准", async () => {
   const user = userEvent.setup();
   const view = (restored: boolean) => (
     <LiveWorkbench
@@ -1065,15 +1066,9 @@ it("相邻空识别默认隐藏，按需显示一次，补稿后以正文为准"
     />
   );
   const { rerender } = render(view(false));
-  const toggle = screen.getByRole("switch", { name: "显示无文字时段" });
-  expect(toggle).not.toBeChecked();
+  expect(screen.queryByRole("switch", { name: "显示无文字时段" })).toBeNull();
   expect(screen.queryByText("已识别，未返回文字")).toBeNull();
-  expect(screen.queryByText("转写缺失")).toBeNull();
   expect(screen.queryByRole("button", { name: /定位未返回文字的录像/ })).toBeNull();
-  await user.click(toggle);
-  expect(toggle).toBeChecked();
-  expect(screen.getByText("已识别，未返回文字")).toBeVisible();
-  expect(screen.getByTitle("00:00:25.544 – 00:01:02.998")).toBeVisible();
   expect(screen.getAllByRole("article")).toHaveLength(2);
   expect(screen.queryByText("转写缺失")).toBeNull();
   await user.click(screen.getByRole("button", { name: "复制整场逐字稿" }));
@@ -1090,9 +1085,8 @@ it("相邻空识别默认隐藏，按需显示一次，补稿后以正文为准"
   await user.type(screen.getByRole("searchbox"), "未返回文字");
   expect(screen.getByText("没有找到匹配的内容")).toBeVisible();
   await user.keyboard("{Escape}");
-  fireEvent.click(screen.getByRole("button", { name: /定位未返回文字的录像/ }));
   rerender(view(true));
-  expect(toggle).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "新稿" }));
   expect(screen.queryByText("已识别，未返回文字")).toBeNull();
   expect(screen.queryByText("转写缺失")).toBeNull();
   expect(screen.getByRole("button", { name: "新稿" })).toHaveAttribute(
@@ -1102,8 +1096,7 @@ it("相邻空识别默认隐藏，按需显示一次，补稿后以正文为准"
   expect(screen.getByRole("note", { name: "视频字幕" })).toHaveTextContent("新稿");
 });
 
-it("全空旧场次读完后仍能定位无文字时段，窄屏键盘操作保留焦点，选择不带到另一场", async () => {
-  const user = userEvent.setup();
+it("全空旧场次和切场后均无空识别开关或定位入口", () => {
   const view = (id: string, hasMore = false) => (
     <LiveWorkbench
       session={{
@@ -1130,23 +1123,17 @@ it("全空旧场次读完后仍能定位无文字时段，窄屏键盘操作保�
   const layout = screen.getByRole("separator", { name: "调整逐字稿与播放器宽度" }).parentElement;
   Object.defineProperty(layout, "clientWidth", { configurable: true, value: 320 });
   fireEvent(window, new Event("resize"));
-  const toggle = screen.getByRole("switch", { name });
-  toggle.focus();
-  await user.keyboard(" ");
-  expect(toggle).toHaveFocus();
-  expect(toggle).toBeChecked();
+  expect(screen.queryByRole("switch", { name })).toBeNull();
   expect(screen.getByText("未形成可用逐字稿")).toBeVisible();
   expect(screen.queryByRole("searchbox")).toBeNull();
   expect(screen.queryByRole("button", { name: /复制整场逐字稿/ })).toBeNull();
-  await user.click(screen.getByRole("button", { name: /定位未返回文字的录像/ }));
-  expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("25544");
+  expect(screen.queryByRole("button", { name: /定位未返回文字的录像/ })).toBeNull();
   rerender(view("other"));
-  expect(screen.getByRole("switch", { name })).not.toBeChecked();
+  expect(screen.queryByRole("switch", { name })).toBeNull();
   expect(screen.queryByText("已识别，未返回文字")).toBeNull();
 });
 
-it("开关只控制核验空识别，真实转写缺失和播放器断流标记始终可见", async () => {
-  const user = userEvent.setup();
+it("隐藏空识别后真实转写缺失和播放器断流标记始终可见", () => {
   const empty = { start_ms: first.end_ms, end_ms: 40000 };
   render(
     <LiveWorkbench
@@ -1175,15 +1162,11 @@ it("开关只控制核验空识别，真实转写缺失和播放器断流标记�
       }}
     />,
   );
-  const toggle = screen.getByRole("switch", { name: "显示无文字时段" });
   const panel = within(screen.getByLabelText("逐字稿分片"));
-  for (const checked of [false, true, false]) {
-    if (toggle.getAttribute("aria-checked") !== String(checked)) await user.click(toggle);
-    expect(panel.getByText("转写缺失")).toBeVisible();
-    expect(screen.getByRole("button", { name: /断流 ·/ })).toBeVisible();
-    expect(!!panel.queryByText("已识别，未返回文字")).toBe(checked);
-    expect(panel.queryByRole("button", { name: /定位未返回文字的录像/ })).toBeNull();
-  }
+  expect(panel.getByText("转写缺失")).toBeVisible();
+  expect(screen.getByRole("button", { name: /断流 ·/ })).toBeVisible();
+  expect(panel.queryByText("已识别，未返回文字")).toBeNull();
+  expect(panel.queryByRole("button", { name: /定位未返回文字的录像/ })).toBeNull();
 });
 
 it.each(["滚轮", "触屏", "空格", "翻页", "清空搜索"])(
@@ -1219,7 +1202,7 @@ it.each(["滚轮", "触屏", "空格", "翻页", "清空搜索"])(
         fireEvent.click(screen.getByRole("button", { name: "清空逐字稿搜索" }));
       } else fireEvent.keyDown(panel, { key: method === "空格" ? " " : "PageDown" });
       const top = panel.scrollTop;
-      expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("自由阅读");
+      expect(screen.getByRole("button", { name: /回到当前播放位置|回到最新内容/ })).toBeVisible();
       expect(screen.getByRole("button", { name: "播放" })).toBeEnabled();
       fireEvent.change(slider, { target: { value: "62000" } });
       await act(() => vi.advanceTimersByTimeAsync(12000));
@@ -1227,7 +1210,7 @@ it.each(["滚轮", "触屏", "空格", "翻页", "清空搜索"])(
       expect(panel.scrollTop).toBe(top);
       fireEvent.click(screen.getByRole("button", { name: "回到当前播放位置" }));
       expect(panel.scrollTop).toBeGreaterThan(top);
-      expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("跟随播放");
+      expect(screen.queryByRole("status", { name: "阅读模式" })).toBeNull();
       expect(slider).toHaveValue("62000");
       expect(screen.getByRole("button", { name: "播放" })).toBeEnabled();
     } finally {
@@ -1243,13 +1226,13 @@ it("时间轴和逐字稿独立保持自由阅读，主动回到最新内容不�
   fireEvent.click(screen.getByRole("button", { name: "时间轴" }));
   const topic = screen.getByText("板块观察").closest(".app-scrollbar");
   if (!topic) throw new Error("未找到时间轴");
-  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("跟随最新");
+  expect(screen.queryByRole("button", { name: "回到最新内容" })).toBeNull();
   fireEvent.keyDown(topic, { key: "PageDown" });
-  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("自由阅读");
+  expect(screen.getByRole("button", { name: /回到当前播放位置|回到最新内容/ })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "回到最新内容" }));
-  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("跟随最新");
+  expect(screen.queryByRole("button", { name: "回到最新内容" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "逐字稿" }));
-  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("自由阅读");
+  expect(screen.getByRole("button", { name: /回到当前播放位置|回到最新内容/ })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "回到最新内容" }));
-  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("跟随最新");
+  expect(screen.queryByRole("button", { name: "回到最新内容" })).toBeNull();
 });

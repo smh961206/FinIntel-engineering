@@ -7,11 +7,8 @@ export const transcriptAnchorKey = "live.reading.transcriptAnchor";
 const maxPages = 10;
 type Anchor = { content: string; source: string; start: number; offset: number; comparison?: true };
 
-// 修改依据本身不是正文。只有查看对照时才把它作为独立的阅读位置。
-export function firstReadingRow(panel: HTMLDivElement, top: number, compare: boolean) {
-  const rows = compare
-    ? panel.querySelectorAll<HTMLElement>("article, [data-comparison-source]")
-    : panel.getElementsByTagName("article");
+export function firstReadingRow(panel: HTMLDivElement, top: number) {
+  const rows = panel.getElementsByTagName("article");
   let lo = 0;
   let hi = rows.length;
   while (lo < hi) {
@@ -32,9 +29,8 @@ export function transcriptAnchor(
 ): Anchor | null {
   if (!panel?.clientHeight || !readSessionFilter(content)) return null;
   const bounds = panel.getBoundingClientRect();
-  const row = firstReadingRow(panel, bounds.top, panel.hasAttribute("data-reading-compare"));
+  const row = firstReadingRow(panel, bounds.top);
   if (!row) return null;
-  const evidence = row.dataset.comparisonSource;
   const ids = row.dataset.sourceSegmentIds?.split(" ");
   // 仅在显式定位的合句仍位于视口首行时保留次片。次片从零开始，不沿用首片字位。
   const secondary =
@@ -44,14 +40,12 @@ export function transcriptAnchor(
     ids?.includes(lookupSource)
       ? lookupSource
       : undefined;
-  const source = readSessionFilter(evidence ?? secondary ?? ids?.[0] ?? null);
-  const start = evidence || secondary ? 0 : Number(row.dataset.sourceCharStart);
+  const source = readSessionFilter(secondary ?? ids?.[0] ?? null);
+  const start = secondary ? 0 : Number(row.dataset.sourceCharStart);
   const offset = row.getBoundingClientRect().top - bounds.top;
   if (!source || !Number.isSafeInteger(start) || start < 0 || offset >= panel.clientHeight)
     return null;
-  return evidence
-    ? { content, source, start, offset, comparison: true }
-    : { content, source, start, offset };
+  return { content, source, start, offset };
 }
 
 function validAnchor(value: unknown, content: string): value is Anchor {
@@ -81,14 +75,9 @@ function locate(panel: HTMLDivElement, anchor: Anchor) {
     found = row;
   }
   if (!found) return null;
-  // 只有当前仍有同源正文时才允许续读依据。若依据已撤下，回到原句开头。
-  const proof =
-    anchor.comparison &&
-    Array.from(panel.querySelectorAll<HTMLElement>("[data-comparison-source]")).find(
-      (node) => node.dataset.comparisonSource === anchor.source,
-    );
-  const rect = (proof || found).getBoundingClientRect();
-  const oldOffset = anchor.comparison && !proof ? 0 : anchor.offset;
+  // 兼容旧对照位置，只恢复同源校对正文。
+  const rect = found.getBoundingClientRect();
+  const oldOffset = anchor.comparison ? 0 : anchor.offset;
   const offset = Math.min(panel.clientHeight - 1, Math.max(1 - rect.height, oldOffset));
   return Math.max(0, panel.scrollTop + rect.top - panel.getBoundingClientRect().top - offset);
 }

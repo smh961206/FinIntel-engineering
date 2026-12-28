@@ -111,7 +111,7 @@ it("重叠、非整数或正文不符的修改不影响定位，也不显示为�
 });
 
 it("来源缺稿时不拼接前后句，不移动校对断点，未校对分片保留原稿", () => {
-  const a = { ...first, text: "开盘", audio_gap_after: false };
+  const a = { ...first, corrected_version_id: null, text: "开盘", audio_gap_after: false };
   const b = {
     ...revised,
     id: "middle",
@@ -121,7 +121,7 @@ it("来源缺稿时不拼接前后句，不移动校对断点，未校对分片�
     sequence_no: 1,
     word_times: [{ offset: 0, until: 1, start_ms: 32000, end_ms: 33000 }],
   };
-  const raw = originalSegments([a, b, last]);
+  const raw = originalSegments([a, b, { ...last, corrected_version_id: null }]);
   expect(raw[1]).toMatchObject({ text: "", word_times: [], reading_breaks: null });
   expect(transcriptSentences(raw, []).map((row) => row.text)).toEqual([a.text, last.text]);
   expect(b.word_times).toHaveLength(1);

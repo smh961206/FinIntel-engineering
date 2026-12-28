@@ -189,10 +189,10 @@ it("向上回看暂停跟随，重复事件和修订不重复计数，滚到底�
   fireEvent.scroll(panel, { target: { scrollTop: 500 } });
   rerender(view([first, last, { ...last, id: "new" }]));
   expect(panel.scrollTop).toBe(500);
-  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("自由阅读");
+  expect(screen.getByRole("button", { name: /回到当前播放位置|回到最新内容/ })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "回到最新内容" }));
   expect(screen.queryByText(/段新内容/)).toBeNull();
-  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("跟随最新");
+  expect(screen.queryByRole("button", { name: "回到最新内容" })).toBeNull();
   expect(panel.scrollTop).toBe(600);
 });
 it("快照缺少回看分片时提示，不按时间猜测替代位置，原片恢复或手动关闭后清除", async () => {

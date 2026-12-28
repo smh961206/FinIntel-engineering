@@ -5,15 +5,7 @@ import { SummaryStatus } from "./SummaryStatus";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { measurePlayer } from "../../lib/stickyOffset";
 import { PanelHeading } from "../../components/PanelHeader";
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FileText, ListTree, Film, AudioLines, ArrowRight, LocateFixed, X } from "lucide-react";
 
 import { documentGaps, readingListGaps, withGaps } from "./InlineGaps";
@@ -46,17 +38,8 @@ import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import { cn } from "../../lib/utils";
 import { readTabValue, useTabIdentity, useTabState } from "../../stores/tabState";
 import { useLayoutStore } from "../../stores/layoutStore";
-import { SegmentedControl } from "../../components/ui/segmented-control";
-import { Switch } from "../../components/ui/switch-track";
-import {
-  editionSearchHit,
-  editionSentence,
-  editions,
-  type Edition,
-  type ReadingChoice,
-} from "./readingEdition";
+import { editionSentence } from "./readingEdition";
 import { useTranscriptEdition } from "./useTranscriptEdition";
-import { TranscriptChanges } from "./TranscriptChanges";
 import { TranscriptPanel } from "./TranscriptPanel";
 import { transcriptAnchor, transcriptAnchorKey, useTranscriptResume } from "./useTranscriptResume";
 import { useWorkbenchSplit } from "./useWorkbenchSplit";
@@ -75,12 +58,6 @@ function ResumeReading({ onClick, latest = false }: { onClick: () => void; lates
 }
 
 type Topic = ApiSchemas["TimelineEntry"];
-
-function followLabel(held: boolean, playing: boolean, latest: boolean) {
-  if (held) return "自由阅读";
-  if (playing) return "跟随播放";
-  return latest ? "跟随最新" : "自由阅读";
-}
 
 const maxSliceLookupPages = 10;
 
@@ -130,8 +107,6 @@ export function LiveWorkbench({
     session.analysis_progress?.summary_state === "UNAVAILABLE" && lines.length === 0;
   const current = timeline?.content_id === session.content_id ? timeline : undefined;
   const reportedEmpty = session.analysis_progress?.empty_asr_ranges;
-  const [showEmptyFor, setShowEmptyFor] = useState<string | null>(null);
-  const showEmpty = showEmptyFor === session.id;
   // 旧场次可能没有空白分片行。只有全稿读取完成后才可使用末行以后的已核验时段。
   const limitToLoaded =
     hasMore ||
@@ -151,26 +126,15 @@ export function LiveWorkbench({
   // 仅过滤阅读提示。排版和字幕仍使用完整边界。
   const listGaps = useMemo(
     () => ({
-      hasEmpty: gaps.transcript.some((gap) => gap.emptyAsr),
-      transcript: readingListGaps(gaps.transcript, showEmpty),
+      transcript: readingListGaps(gaps.transcript),
       topics: readingListGaps(gaps.topics),
     }),
-    [gaps, showEmpty],
+    [gaps],
   );
-  const {
-    edition,
-    setEdition,
-    raw,
-    sources,
-    rows,
-    sentences,
-    paragraphs,
-    comparisons,
-    hasCorrections,
-    mixed,
-    missingRaw,
-    copyLines,
-  } = useTranscriptEdition(lines, gaps.transcript);
+  const { corrected, incomplete, sentences, paragraphs, copyLines, sources } = useTranscriptEdition(
+    lines,
+    gaps.transcript,
+  );
   const topics = useMemo(
     () => (current?.entries ?? []).map(readingTopic).sort((a, b) => a.position - b.position),
     [current],
@@ -216,7 +180,7 @@ export function LiveWorkbench({
   const [subtitle, setSubtitle] = useState<SubtitleCue>();
   const [needsPlaybackPage, setNeedsPlaybackPage] = useState(false);
   const lastPlaybackCursor = useRef<string | null>(null);
-  const preferredPlaybackLine = useRef<ReadingChoice | undefined>(undefined);
+  const preferredPlaybackLine = useRef<ReadingSentence | undefined>(undefined);
   const [playingTopic, setPlayingTopic] = useState<string | undefined>();
   const [replaying, setReplaying] = useState(false);
   const playbackIntent = useRef({ play: false, muted: null as boolean | null });
@@ -241,7 +205,7 @@ export function LiveWorkbench({
       setNeedsPlaybackPage(ms !== null && hasMore && ms >= loadedEnd);
       const preferred = preferredPlaybackLine.current;
       const preferredSentence = preferred
-        ? editionSentence(preferred, raw, sentences, sources)
+        ? editionSentence({ line: preferred, raw: false }, false, sentences, sources)
         : undefined;
       const source =
         (preferredSentence &&
@@ -253,18 +217,17 @@ export function LiveWorkbench({
         source && ms !== null
           ? playingSentence(sentences, source, ms, preferredSentence)
           : undefined;
-      const selected = preferred?.line.sourceIds.includes(source?.id ?? "") ? preferred : undefined;
+      const selected = preferredSentence?.sourceIds.includes(source?.id ?? "")
+        ? preferredSentence
+        : undefined;
       if (!selected || (preferredSentence && activeSentence?.id !== preferredSentence.id))
         preferredPlaybackLine.current = undefined;
-      const cue =
-        source && ms !== null
-          ? subtitleAt(source.id, ms, selected?.line, selected?.raw)
-          : undefined;
+      const cue = source && ms !== null ? subtitleAt(source.id, ms, selected, false) : undefined;
       setSubtitle((previous) => advanceSubtitle(previous, cue, wantsPlay));
       setPlayingLine(activeSentence?.id);
       setPlayingTopic(topics.find((topic) => covers(topic, ms))?.entry_key);
     },
-    [lines, sources, raw, sentences, subtitleAt, topics, hasMore, loadedEnd],
+    [lines, sources, sentences, subtitleAt, topics, hasMore, loadedEnd],
   );
   const tab = useTabIdentity();
   const savedTranscriptScroll = readTabValue<number>(tab, "live.reading.transcriptScroll", 0);
@@ -334,18 +297,11 @@ export function LiveWorkbench({
   const [search, setSearch] = useTabState("live.reading.search", "");
   const [composing, setComposing] = useState(false);
   const restoreSearch = useRef<{ top: number; id?: string } | null>(null);
-  const [resultId, setResultId] = useState<
-    string | (ReadingChoice & { occurrence: number }) | null
-  >(null);
-  const [clicked, setClickedLine] = useState<
-    | (ReadingChoice & {
-        lookup?: {
-          topic: boolean;
-          source: Pick<Segment, "id" | "anchor_id" | "raw_version_id" | "corrected_version_id">;
-        };
-      })
-    | null
-  >(null);
+  const [resultId, setResultId] = useState<string | null>(null);
+  const [clicked, setClickedLine] = useState<{
+    line: ReadingSentence;
+    lookup?: Pick<Segment, "id" | "anchor_id" | "raw_version_id" | "corrected_version_id">;
+  } | null>(null);
   const [missingRow, setMissingRow] = useState<string | null>(null);
   // 原行重新出现即结束本次提示，避免它以后在别处消失时再次误报。
   if (missingRow && sentences.some((line) => line.id === missingRow)) setMissingRow(null);
@@ -353,36 +309,6 @@ export function LiveWorkbench({
   const summaryPanel = useRef<HTMLDivElement>(null);
   const [manualTimeline, setManualTimeline] = useState<string | null>(null);
   const chronology = useRef<HTMLDivElement>(null);
-  const [topicOrigin, setTopicOrigin] = useState<{
-    sessionId: string;
-    version: string;
-    entry: string;
-    anchor: string;
-  }>();
-  // 主题的第一个锚点才是原句出处。时间相同、次要引用命中均不能替代它。
-  const linked = useMemo(() => {
-    if (!topicOrigin) return;
-    const valid =
-      topicOrigin.sessionId === session.id &&
-      current?.version_id === topicOrigin.version &&
-      current.entries.some(
-        (item) => item.entry_key === topicOrigin.entry && item.anchor_ids[0] === topicOrigin.anchor,
-      );
-    const matches = valid ? lines.filter((item) => item.anchor_id === topicOrigin.anchor) : [];
-    const segment = matches.length === 1 ? matches[0] : undefined;
-    return { valid, ambiguous: matches.length > 1, segment, entry: topicOrigin.entry };
-  }, [current, lines, session.id, topicOrigin]);
-  const returnEntry = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    const entry = returnEntry.current;
-    if (panelName !== "时间轴" || !entry) return;
-    returnEntry.current = null;
-    const button = Array.from(
-      chronology.current?.querySelectorAll<HTMLButtonElement>("[data-topic-entry]") ?? [],
-    ).find((item) => item.dataset.topicEntry === entry);
-    button?.scrollIntoView({ block: "nearest" });
-    button?.focus({ preventScroll: true });
-  }, [panelName]);
   const shouldLocate =
     openPanel !== "时间轴" &&
     openPanel !== "总结" &&
@@ -392,31 +318,29 @@ export function LiveWorkbench({
     "checking" | "pending" | "paused" | "missing" | "done"
   >(origin?.pending ? "checking" : shouldLocate ? "pending" : "done");
   // 连续补读分片时，来源失效也必须停止后续自动定位。
-  if ((linked ? !linked.valid : origin?.issue) && sliceStatus !== "done") setSliceStatus("done");
+  if (origin?.issue && sliceStatus !== "done") setSliceStatus("done");
   else if (sliceStatus === "checking" && !origin?.pending)
     setSliceStatus(shouldLocate ? "pending" : "done");
   const requestedCursors = useRef(new Set<string>());
-  const lookupSource = linked ? linked.segment : taskSource;
   const lookupLine = useMemo(
-    () => lookupSource && sentences.find((item) => item.sourceIds.includes(lookupSource.id)),
-    [lookupSource, sentences],
+    () => taskSource && sentences.find((item) => item.sourceIds.includes(taskSource.id)),
+    [taskSource, sentences],
   );
-  // 显式跳转指向原分片，合句拆开后主引用可能不在句首。手选句仍按字位换稿。
+  // 显式跳转指向原分片，合句拆开后主引用可能不在句首。手选句仍按版本核对。
   const clickedLine = useMemo(() => {
     if (!clicked) return;
     if (clicked.lookup) return lookupLine?.id;
-    return editionSentence(clicked, raw, sentences, sources)?.id;
-  }, [clicked, lookupLine, raw, sentences, sources]);
-  const original = clicked?.lookup?.source;
+    return editionSentence({ line: clicked.line, raw: false }, false, sentences, sources)?.id;
+  }, [clicked, lookupLine, sentences, sources]);
+  const original = clicked?.lookup;
   if (
     clicked &&
-    ((!clickedLine && clicked.raw === raw) ||
+    (!clickedLine ||
       (original &&
-        (clicked.lookup?.topic !== !!linked ||
-          lookupSource?.id !== original.id ||
-          lookupSource.anchor_id !== original.anchor_id ||
-          lookupSource.raw_version_id !== original.raw_version_id ||
-          (!clicked.raw && lookupSource.corrected_version_id !== original.corrected_version_id))))
+        (taskSource?.id !== original.id ||
+          taskSource.anchor_id !== original.anchor_id ||
+          taskSource.raw_version_id !== original.raw_version_id ||
+          taskSource.corrected_version_id !== original.corrected_version_id)))
   )
     setClickedLine(null);
   const transcriptPending = !!(
@@ -427,26 +351,16 @@ export function LiveWorkbench({
     failures?.transcript ||
     nextPageFailed
   );
-  // 已加载的主题原句可独立阅读，后续分页的失败不应阻止定位。
-  const waitForSlice = linked && lookupSource ? !!loading?.transcript : transcriptPending;
   useEffect(() => {
     if (
       (sliceStatus !== "pending" && sliceStatus !== "paused") ||
       panelName !== "逐字稿" ||
-      waitForSlice
+      transcriptPending
     )
       return;
     const line = lookupLine;
-    if (!line || !lookupSource) {
-      if (raw && lookupSource?.corrected_version_id && !lookupSource.raw_text?.trim()) {
-        // 原分片已经读到，继续翻页也不会补出缺少的原稿。
-        setSliceStatus("missing");
-        Array.from(transcript.current?.getElementsByTagName("article") ?? [])
-          .find((item) => item.dataset.segmentId === lookupSource.id)
-          ?.scrollIntoView({ block: "center" });
-        return;
-      }
-      if (!hasMore || linked?.ambiguous) setSliceStatus("missing");
+    if (!line || !taskSource) {
+      if (!hasMore || taskSource) setSliceStatus("missing");
       else if (sliceStatus === "paused") return;
       else if (!pagination?.cursor || requestedCursors.current.size >= maxSliceLookupPages)
         setSliceStatus("paused");
@@ -457,43 +371,15 @@ export function LiveWorkbench({
       return;
     }
     setSliceStatus("done");
-    setClickedLine({
-      line,
-      raw,
-      lookup: { topic: !!linked, source: lookupSource },
-    });
+    setClickedLine({ line, lookup: taskSource });
     const row = Array.from(transcript.current?.getElementsByTagName("article") ?? []).find(
       (item) => item.dataset.segmentId === line.id,
     );
     row?.scrollIntoView({ block: "center" });
-    if (linked) row?.querySelector<HTMLElement>("[data-source]")?.focus({ preventScroll: true });
-  }, [
-    hasMore,
-    pagination,
-    panelName,
-    sliceStatus,
-    lookupLine,
-    lookupSource,
-    waitForSlice,
-    linked,
-    raw,
-  ]);
+  }, [hasMore, pagination, panelName, sliceStatus, lookupLine, taskSource, transcriptPending]);
 
-  function topicStatus() {
-    if (!linked?.valid) return "时间轴已更新，无法返回原主题";
-    if (linked.ambiguous) return "关联分片不唯一，无法定位";
-    if (raw && lookupSource?.corrected_version_id && !lookupSource.raw_text?.trim())
-      return "关联原稿暂不可用，可切换校对稿";
-    if (sliceStatus === "pending")
-      return pagination?.failed || failures?.transcript || nextPageFailed
-        ? "关联分片读取失败"
-        : "正在查找关联分片";
-    if (!lookupLine && (sliceStatus === "missing" || (!hasMore && !transcriptPending)))
-      return "未找到关联分片";
-    return lookupLine && lookupLine.id === clickedLine ? "已定位关联分片" : "来自时间轴";
-  }
   const keyword = search.trim();
-  const searchMore = !!keyword && (!linked || transcriptHold === "inspect");
+  const searchMore = !!keyword;
   const results = useMemo(() => {
     if (!keyword) return [];
     const pattern = keywordPattern(keyword);
@@ -505,31 +391,10 @@ export function LiveWorkbench({
       })),
     );
   }, [sentences, keyword]);
-  const resultIndex = useMemo(() => {
-    if (typeof resultId === "string")
-      return Math.max(
-        0,
-        results.findIndex((hit) => hit.key === resultId),
-      );
-    if (!resultId) return 0;
-    const exact = editionSearchHit(resultId, keyword, raw, sentences, sources);
-    if (exact) {
-      const index = results.findIndex(
-        (hit) => hit.lineId === exact.lineId && hit.occurrence === exact.occurrence,
-      );
-      if (index >= 0) return index;
-    }
-    const mapped = editionSentence(resultId, raw, sentences, sources);
-    const same = results.findIndex(
-      (hit) => hit.lineId === mapped?.id && hit.occurrence === resultId.occurrence,
-    );
-    return same >= 0
-      ? same
-      : Math.max(
-          0,
-          results.findIndex((hit) => hit.lineId === mapped?.id),
-        );
-  }, [resultId, results, keyword, raw, sentences, sources]);
+  const resultIndex = Math.max(
+    0,
+    results.findIndex((hit) => hit.key === resultId),
+  );
   const result = results[resultIndex];
   // 迟到的修订可能在当前命中之前插入文字，继续保留当前命中。
   if (result && result.key !== resultId) setResultId(result.key);
@@ -541,8 +406,8 @@ export function LiveWorkbench({
   const playingLineId = playback ? playingLine : undefined;
 
   const pause = useCallback(() => {
-    setRead((snapshot) => snapshot ?? new Set(lines.map((line) => line.id)));
-  }, [lines]);
+    setRead((snapshot) => snapshot ?? new Set(corrected.map((line) => line.id)));
+  }, [corrected]);
 
   const reviewPlayback = useCallback(
     (reason?: "seek") => {
@@ -556,32 +421,11 @@ export function LiveWorkbench({
   );
 
   function switchPanel(name: typeof panelName) {
-    setTopicOrigin(undefined);
     if (origin?.pending) openedPanel.current = true;
     setSliceStatus("done");
     setPanelName(name);
     const tab = name === "总结" ? summaryTab : name === "逐字稿" ? transcriptTab : timelineTab;
     tab.current?.focus({ preventScroll: true });
-  }
-
-  function openTopicTranscript(topic: Topic) {
-    const anchor = topic.anchor_ids[0];
-    if (!current || !anchor) return;
-    resume.cancel();
-    pause();
-    holdTranscript("manual");
-    setTimelineHold(true);
-    setClickedLine(null);
-    setMissingRow(null);
-    requestedCursors.current.clear();
-    switchPanel("逐字稿");
-    setTopicOrigin({
-      sessionId: session.id,
-      version: current.version_id,
-      entry: topic.entry_key,
-      anchor,
-    });
-    setSliceStatus("pending");
   }
 
   function changeSearch(value: string) {
@@ -641,20 +485,20 @@ export function LiveWorkbench({
       pause();
       const target = lineTargets.get(line.start_ms);
       const playable = target !== undefined && target < line.end_ms;
-      setClickedLine(playable ? null : { line, raw });
+      setClickedLine(playable ? null : { line });
       if (keyword && keywordPattern(keyword).test(line.text) && result?.lineId !== line.id) {
         setResultId(`${line.id}:0`);
       }
       if (playable) {
-        preferredPlaybackLine.current = { line, raw };
+        preferredPlaybackLine.current = line;
         setPlayingLine(line.id);
         seek(target, true);
       } else holdTranscript("inspect");
     },
-    [pause, lineTargets, keyword, seek, result?.lineId, holdTranscript, raw],
+    [pause, lineTargets, keyword, seek, result?.lineId, holdTranscript],
   );
 
-  const unseen = read ? lines.filter((line) => !read.has(line.id)).length : 0;
+  const unseen = read ? corrected.filter((line) => !read.has(line.id)).length : 0;
 
   function resetReview() {
     setSliceStatus("done");
@@ -751,22 +595,6 @@ export function LiveWorkbench({
     setSliceStatus("done");
     pause();
     if (!(keyword && transcriptHoldRef.current === "inspect")) holdTranscript("manual");
-  }
-
-  function switchEdition(next: Edition) {
-    if (next === edition) return;
-    // 切换文字只接管阅读位置，不通过播放器重新定位。
-    resume.cancel();
-    pause();
-    holdTranscript("manual");
-    setSliceStatus("done");
-    setMissingRow(null);
-    if (raw !== (next === "raw")) {
-      const line = result && sentences.find((item) => item.id === result.lineId);
-      setResultId(line ? { line, raw, occurrence: result.occurrence } : null);
-      restoreSearch.current = null;
-    }
-    setEdition(next);
   }
 
   function reviewScroll({ currentTarget: panel }: React.UIEvent<HTMLDivElement>) {
@@ -961,21 +789,19 @@ export function LiveWorkbench({
     !!playingLineId || (needsPlaybackPage && !!pagination?.cursor && !pagination.failed);
   const latest = !session.ended_at && !replaying;
   const latestLine =
-    latest && !hasMore && !needsPlaybackPage && !keyword && !!lines.length && !failures?.transcript;
+    latest &&
+    !hasMore &&
+    !needsPlaybackPage &&
+    !keyword &&
+    !!corrected.length &&
+    !failures?.transcript;
   const latestTopic = latest && !!topics.length && !failures?.timeline;
-  const readingMode =
-    panelName === "逐字稿" && lines.length
-      ? followLabel(!!transcriptHold, followLine, latestLine && !read)
-      : panelName === "时间轴" && topics.length
-        ? followLabel(timelineHold, !!playingTopic, latestTopic)
-        : null;
-
   const resource =
     openPanel === "总结" ? "summary" : openPanel === "时间轴" ? "timeline" : "transcript";
   const versionMessage = origin?.task
     ? failures?.[resource]
       ? "直播资料读取失败，暂时无法核对版本。"
-      : loading?.[resource] || (!linked && sliceStatus === "pending" && !taskSource && hasMore)
+      : loading?.[resource] || (sliceStatus === "pending" && !taskSource && hasMore)
         ? "正在核对任务结果版本…"
         : taskVersionMessage(origin.task, session, taskSource, current, summary)
     : undefined;
@@ -1107,15 +933,6 @@ export function LiveWorkbench({
                   )}
                 </ContentTab>
               ))}
-              {readingMode && (
-                <span
-                  role="status"
-                  aria-label="阅读模式"
-                  className="ml-auto self-center px-2 text-xs text-secondary @max-[22rem]/reader:sr-only"
-                >
-                  {readingMode}
-                </span>
-              )}
             </ContentTabs>
             {ended && (
               <section
@@ -1173,9 +990,9 @@ export function LiveWorkbench({
             )}
             {panelName !== "总结" && (
               <SelectionActions
-                key={[session.id, session.content_id, panelName, edition].join(":")}
+                key={[session.id, session.content_id, panelName].join(":")}
                 root={panelName === "逐字稿" ? transcript : chronology}
-                revision={panelName === "逐字稿" ? rows : topics}
+                revision={panelName === "逐字稿" ? paragraphs : topics}
                 onSelection={
                   panelName === "逐字稿" ? holdManualReading : () => setTimelineHold(true)
                 }
@@ -1194,46 +1011,12 @@ export function LiveWorkbench({
               aria-label="逐字稿"
             >
               <div className="space-y-2 px-4 pt-1 pb-1.5 empty:hidden">
-                {linked && (
-                  <div className="flex items-center justify-between gap-1 text-xs text-muted">
-                    <span role="status">{topicStatus()}</span>
-                    <Button
-                      size="compact"
-                      className="pointer-coarse:min-h-11"
-                      onClick={() => {
-                        if (linked.valid) returnEntry.current = linked.entry;
-                        switchPanel("时间轴");
-                      }}
-                    >
-                      {linked.valid ? "返回原主题" : "查看当前时间轴"}
-                    </Button>
-                  </div>
+                {incomplete && !loading?.transcript && (
+                  <p role="status" className="px-1 text-xs text-muted">
+                    {corrected.length ? "仅显示已校对的内容。" : "暂无校对稿。"}
+                  </p>
                 )}
-                {(hasCorrections || edition !== "corrected") && (
-                  <div className="space-y-1">
-                    <SegmentedControl
-                      label="逐字稿版本"
-                      options={editions}
-                      value={edition}
-                      onChange={switchEdition}
-                      className="grid w-full grid-cols-3 [&_button]:px-1 pointer-coarse:[&_button]:min-h-11"
-                    />
-                    {edition === "corrected" && mixed && (
-                      <p className="px-1 text-xs text-muted">未校对的部分显示原稿。</p>
-                    )}
-                    {missingRaw && (
-                      <p role="status" className="px-1 text-xs text-muted">
-                        部分原稿暂不可用，搜索和复制仅包含可用原稿。
-                      </p>
-                    )}
-                    {edition === "compare" && (
-                      <p className="px-1 text-xs text-muted">
-                        搜索和复制以校对稿为准，待核对的候选词未写入正文。
-                      </p>
-                    )}
-                  </div>
-                )}
-                {(lines.length > 0 || hasMore || !!search) && (
+                {(corrected.length > 0 || hasMore || !!search) && (
                   <ReadingSearch
                     label="逐字稿"
                     searchInput={searchInput}
@@ -1250,12 +1033,8 @@ export function LiveWorkbench({
                       <TranscriptCopy
                         className="-mr-1"
                         label={
-                          raw
-                            ? hasMore || pagination?.failed
-                              ? "已加载的可用原稿"
-                              : missingRaw
-                                ? "可用原稿"
-                                : "整场原稿"
+                          incomplete
+                            ? "已加载的校对稿"
                             : hasMore || pagination?.failed
                               ? "已加载逐字稿"
                               : "整场逐字稿"
@@ -1265,30 +1044,16 @@ export function LiveWorkbench({
                     )}
                   </ReadingSearch>
                 )}
-                {listGaps.hasEmpty && !loading?.transcript && (
-                  <Switch
-                    label="显示无文字时段"
-                    checked={showEmpty}
-                    onChange={(checked) => setShowEmptyFor(checked ? session.id : null)}
-                    className="max-w-full px-1 text-xs text-secondary pointer-coarse:min-h-11"
-                  >
-                    显示无文字时段
-                  </Switch>
-                )}
-                {!linked && resume.notice && (
+                {resume.notice && (
                   <p role="status" className="px-1 text-xs text-muted">
                     {resume.notice}
                   </p>
                 )}
-                {!linked &&
-                  sliceStatus === "missing" &&
-                  !taskSource &&
-                  !transcriptPending &&
-                  !hasMore && (
-                    <p role="status" className="px-1 text-xs text-muted">
-                      无法确认任务对应的文字，已打开本场逐字稿。
-                    </p>
-                  )}
+                {sliceStatus === "missing" && !taskSource && !transcriptPending && !hasMore && (
+                  <p role="status" className="px-1 text-xs text-muted">
+                    无法确认任务对应的文字，已打开本场逐字稿。
+                  </p>
+                )}
                 {sliceStatus === "paused" && hasMore && !transcriptPending && (
                   <p role="status" className="px-1 text-xs text-muted">
                     已暂停自动加载。手动加载更多逐字稿可继续定位。
@@ -1296,7 +1061,7 @@ export function LiveWorkbench({
                 )}
                 {keyword && !composing && !result && !searchIncomplete && (
                   <p role="status" className="px-1 text-xs text-muted">
-                    {missingRaw ? "可用原稿中未找到匹配内容" : "没有找到匹配的内容"}
+                    没有找到匹配的内容
                   </p>
                 )}
               </div>
@@ -1305,7 +1070,7 @@ export function LiveWorkbench({
                   key={keyword}
                   pagination={pagination}
                   active={panelName === "逐字稿"}
-                  hasContent={!!lines.length}
+                  hasContent={!!corrected.length}
                 />
               )}
               {failures?.transcript && !nextPageFailed && (
@@ -1327,12 +1092,6 @@ export function LiveWorkbench({
               )}
               <div className="relative flex min-h-0 flex-1 flex-col">
                 <TranscriptPanel
-                  edition={edition}
-                  sources={sources}
-                  sentences={sentences}
-                  onEditionPosition={(top) =>
-                    saveReadingScroll("live.reading.transcriptScroll", top)
-                  }
                   panel={transcript}
                   onAutoScroll={recordAutoScroll}
                   onManualScroll={holdManualReading}
@@ -1343,54 +1102,34 @@ export function LiveWorkbench({
                 >
                   {loading?.transcript && <TextSkeleton label="正在加载分片" />}
                   {withGaps(
-                    rows,
+                    paragraphs,
                     loading?.transcript ? [] : listGaps.transcript,
-                    (paragraph) =>
-                      "missing" in paragraph ? (
-                        <article
-                          key={paragraph.missing}
-                          data-segment-id={paragraph.missing}
-                          data-source-segment-ids={paragraph.missing}
-                          data-source-char-start={0}
-                          className="my-2 rounded-md bg-surface-muted px-3 py-2 text-xs text-secondary"
-                        >
-                          {offset(paragraph.start_ms - (playback?.origin_ms ?? 0))} · 原稿暂不可用
-                        </article>
-                      ) : (
-                        <Fragment key={paragraph.lines[0]?.id}>
-                          <TranscriptParagraph
-                            lines={paragraph.lines}
-                            origin={playback?.origin_ms ?? 0}
-                            currentId={
-                              paragraph.lines.some((line) => line.id === currentLineId)
-                                ? currentLineId
-                                : undefined
-                            }
-                            playingId={
-                              paragraph.lines.some((line) => line.id === playingLineId)
-                                ? playingLineId
-                                : undefined
-                            }
-                            keyword={keyword}
-                            activeHit={
-                              !composing &&
-                              paragraph.lines.some((line) => line.id === result?.lineId)
-                                ? result
-                                : undefined
-                            }
-                            onSelect={selectLine}
-                            canSeek={canSeekLine}
-                          />
-                          {comparisons?.has(paragraph) && (
-                            <TranscriptChanges lines={comparisons.get(paragraph) ?? []} />
-                          )}
-                        </Fragment>
-                      ),
+                    (paragraph) => (
+                      <TranscriptParagraph
+                        key={paragraph.lines[0]?.id}
+                        lines={paragraph.lines}
+                        origin={playback?.origin_ms ?? 0}
+                        currentId={
+                          paragraph.lines.some((line) => line.id === currentLineId)
+                            ? currentLineId
+                            : undefined
+                        }
+                        playingId={
+                          paragraph.lines.some((line) => line.id === playingLineId)
+                            ? playingLineId
+                            : undefined
+                        }
+                        keyword={keyword}
+                        activeHit={
+                          !composing && paragraph.lines.some((line) => line.id === result?.lineId)
+                            ? result
+                            : undefined
+                        }
+                        onSelect={selectLine}
+                        canSeek={canSeekLine}
+                      />
+                    ),
                     playback?.origin_ms,
-                    (gap) => {
-                      const target = readingTarget(playback, gap);
-                      return target === null ? undefined : () => showPlayback(target);
-                    },
                   )}
                   {!loading?.transcript &&
                   !keyword &&
@@ -1409,7 +1148,7 @@ export function LiveWorkbench({
                           ? "已登记的音频没有形成可用文字，可能为静音、空识别或分片未完成。"
                           : hasVideo
                             ? "可以先通过播放器回看本场录像。"
-                            : "转写完成后，可在这里阅读和搜索原文。"
+                            : "校对完成后，可在这里阅读和搜索。"
                       }
                     >
                       {topics.length > 0 && (
@@ -1532,17 +1271,7 @@ export function LiveWorkbench({
                                 ? "直播期间约每 3～5 分钟生成一次主题更新。"
                                 : "主题生成后，可按时间查看内容摘要。"
                           }
-                        >
-                          {lines.length > 0 && (
-                            <Button
-                              variant="primary"
-                              size="compact"
-                              onClick={() => switchPanel("逐字稿")}
-                            >
-                              查看逐字稿 <ArrowRight aria-hidden />
-                            </Button>
-                          )}
-                        </ReadingPlaceholder>
+                        ></ReadingPlaceholder>
                       )
                     )}
                     {withGaps(
@@ -1555,7 +1284,6 @@ export function LiveWorkbench({
                             key={topic.entry_key}
                             origin={playback?.origin_ms ?? 0}
                             topic={topic}
-                            onTranscript={openTopicTranscript}
                             playing={!!playback && topic.entry_key === playingTopic}
                             onSeek={target === undefined ? undefined : () => showPlayback(target)}
                           />

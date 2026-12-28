@@ -1117,26 +1117,12 @@ def empty_asr(page: Page, guard: Guard) -> bool:
     panel.wait_for()
     toggle = page.get_by_role("switch", name="显示无文字时段", exact=True)
     mark("empty_toggle_count", toggle.count())
-    if toggle.count() != 1 or toggle.get_attribute("aria-checked") != "false":
-        return False
     labels = panel.get_by_text("已识别，未返回文字", exact=True)
-    missing = panel.get_by_text(re.compile("转写缺失|音频缺失"))
-    before = missing.count()
-    if labels.count():
-        return False
-    toggle.press("Space")
-    labels.first.wait_for(timeout=1800)
-    shown = toggle.get_attribute("aria-checked") == "true" and missing.count() == before
-    toggle.press("Space")
-    labels.first.wait_for(state="hidden", timeout=1800)
-    focused = toggle.evaluate("node=>node===document.activeElement")
-    mark("empty_focus", focused)
-    mark("empty_visible_changed", shown)
+    mark("empty_inline_count", labels.count())
     return (
-        shown
-        and focused
-        and toggle.get_attribute("aria-checked") == "false"
-        and missing.count() == before
+        toggle.count() == 0
+        and labels.count() == 0
+        and not page.get_by_role("group", name="逐字稿版本", exact=True).count()
         and measure(page, "empty")
     )
 
@@ -1433,13 +1419,21 @@ def historical_headings(page: Page, guard: Guard) -> bool:
     page.get_by_role("button", name="总结", exact=True).click()
     article = page.locator('[aria-label="整场总结"]:visible article').first
     article.wait_for()
-    headings = article.locator("h3").filter(has_text="资金观察")
-    mark("funds_headings", headings.count())
-    grouped = headings.count() == 1 and headings.first.locator("..").locator("h4").count() >= 2
+    points = article.locator("li")
+    mark("historical_summary_points", points.count())
+    compact = (
+        article.locator("h2").count() == 1
+        and not article.locator("h3, h4, details").count()
+        and points.count() <= 3
+        and article.locator("p, li").evaluate_all(
+            "nodes => {const n = nodes.reduce((s, x) => s + x.textContent.length, 0);"
+            "return n > 0 && n <= 360;}"
+        )
+    )
     matched = guard.report_matches(sid)
     mark("headings_report_verified", matched)
     ready = player_ready(page, guard, sid)
-    return measure(page, "historical_summary") and grouped and matched and ready
+    return measure(page, "historical_summary") and compact and matched and ready
 
 
 def visit_day(page: Page, guard: Guard, day: date, name: str) -> bool:

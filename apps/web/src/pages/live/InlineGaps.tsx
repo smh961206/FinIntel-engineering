@@ -1,7 +1,6 @@
-import { AudioLines, ClockAlert } from "lucide-react";
+import { ClockAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ApiSchemas } from "../../api/client";
-import { Button } from "../../components/ui/button";
 import { gapLabel, offset } from "./playbackTime";
 
 type Gap = { start_ms: number; end_ms: number | null; reason: string; emptyAsr?: true };
@@ -73,9 +72,9 @@ export function documentGaps(
 
 const recordingReasons = new Set(["断流", "录像缺口", "录制暂停", "手动停录"]);
 
-export function readingListGaps(gaps: Gap[], showEmpty = false) {
+export function readingListGaps(gaps: Gap[]) {
   return gaps.flatMap((gap) => {
-    if (gap.emptyAsr && !showEmpty) return [];
+    if (gap.emptyAsr) return [];
     const kept = gap.reason.split("、").filter((reason) => !recordingReasons.has(reason));
     return kept.length ? [{ ...gap, reason: kept.join("、") }] : [];
   });
@@ -86,22 +85,18 @@ export function withGaps<T extends { start_ms: number | null }>(
   gaps: Gap[],
   render: (row: T) => ReactNode,
   origin = 0,
-  locateEmpty?: (gap: Gap) => (() => void) | undefined,
 ) {
   if (!gaps.length) return rows.map(render);
   const entries = rows.map((row) => ({ time: row.start_ms ?? Infinity, node: render(row) }));
   for (const gap of gaps) {
-    const empty = gap.emptyAsr;
-    const locate = empty && locateEmpty?.(gap);
-    const Icon = empty ? AudioLines : ClockAlert;
     entries.push({
       time: gap.start_ms,
       node: (
         <div
           key={["gap", gap.start_ms, gap.end_ms].join("/")}
-          className={`my-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-3 py-2 text-xs ${empty ? "bg-surface-muted text-muted select-none" : "bg-warning/10 text-warning"}`}
+          className="my-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning"
         >
-          <Icon aria-hidden className="size-3.5 shrink-0" />
+          <ClockAlert aria-hidden className="size-3.5 shrink-0" />
           <span
             className="tabular-nums"
             title={
@@ -114,17 +109,6 @@ export function withGaps<T extends { start_ms: number | null }>(
             {gap.end_ms === null ? "尚未恢复" : offset(gap.end_ms - origin)}
           </span>
           <span className="break-words">{gap.reason}</span>
-          {locate && (
-            <Button
-              size="compact"
-              variant="ghost"
-              aria-label={`定位未返回文字的录像 ${offset(gap.start_ms - origin)}`}
-              onClick={locate}
-              className="ml-auto text-accent pointer-coarse:min-h-11"
-            >
-              定位录像
-            </Button>
-          )}
         </div>
       ),
     });

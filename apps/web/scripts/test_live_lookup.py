@@ -25,7 +25,7 @@ def line(index: int) -> dict[str, object]:
         "id": key(100 + index),
         "anchor_id": key(200 + index),
         "raw_version_id": key(300 + index),
-        "corrected_version_id": None,
+        "corrected_version_id": key(600 + index),
         "part_no": 1,
         "sequence_no": index,
         "start_ms": index * 1000,
@@ -146,6 +146,37 @@ def verify(
         },
         **CONFIG_STATUS_API,
     }
+    if check_reference:
+        session.update(
+            platform_state="OFFLINE",
+            session_state="CLOSED",
+            recording_state="STOPPED",
+            ai_state="SUCCEEDED",
+            ended_at="2026-12-17T00:02:00Z",
+        )
+        block = {"heading": "核心摘要", "text": "只看要点。", "anchor_ids": [key(201)]}
+        api[content + "/live-summary"] = {
+            "session_id": key(1),
+            "content_id": key(2),
+            "title": "合成总结",
+            "version": "a" * 64,
+            "brief": block,
+            "sections": [
+                {
+                    **block,
+                    "heading": "结论｜预期",
+                    "text": "如果条件改变，判断也会改变。",
+                },
+                {**block, "heading": "逐字稿原文", "text": "不应展示的原句。" * 200},
+            ],
+            "partial": True,
+            "simulated": True,
+            "citations": [],
+            "gaps": [],
+            "limitations": [],
+            "transcribed_bps": 10000,
+            "task_id": None,
+        }
     playback = f"/api/v1/live-sessions/{key(1)}/playback"
     if clip:
         api[playback] = {
@@ -190,12 +221,10 @@ def verify(
     def respond(route: Route, n: int) -> None:
         items = [line(i) for i in range(n, n + 25)]
         items = [item for item in items if item["id"] != removed]
-        if (check_captions or check_editions) and n == 0:
+        if check_captions and n == 0:
             query = parse_qs(urlsplit(route.request.url).query)
             if query.get("include_raw") != ["true"]:
-                errors.append(
-                    "逐字稿版本未请求原稿" if check_editions else "双行字幕未请求原稿"
-                )
+                errors.append("双行字幕未请求原稿")
                 route.fulfill(json={"items": [], "next_cursor": None})
                 return
         if check_editions and n == 0:
@@ -354,30 +383,29 @@ def verify(
         print(width, "重载后按原分片跨三页恢复位置通过")
         return
     if check_reference:
-        # 主引用在第 3 页，主题时间特意与引用错开，防止按邻近时间猜句。
+        # 主引用在第 3 页，阅读主题不应触发追读。
         tabs = page.get_by_role("group", name="切换工作区")
         activate(tabs.get_by_role("button", name="时间轴", exact=True))
         region = page.get_by_role("region", name="主题时间轴")
         searchbox = region.get_by_role("searchbox", name="搜索整场时间轴")
         searchbox.fill("合成")
         reference = region.get_by_role("button", name="查看关联逐字稿", exact=True)
-        expect(reference).to_be_visible()
-        check_width()
-        activate(reference)
-        expect(page.get_by_text("已定位关联分片", exact=False)).to_be_visible()
-        pane = page.get_by_label("逐字稿分片", exact=True)
-        expect(pane.get_by_text("离线分片 51", exact=True)).to_be_in_viewport()
-        assert calls == [0, 25, 50], calls
-        check_width()
-        activate(page.get_by_role("button", name="返回原主题", exact=True))
+        expect(reference).to_have_count(0)
+        expect(region.get_by_text("未保留关联逐字稿")).to_have_count(0)
+        expect(page.get_by_label("逐字稿分片", exact=True)).to_be_hidden()
         expect(searchbox).to_have_value("合成")
-        expect(reference).to_be_focused()
-        expect(reference).to_be_in_viewport()
-        expect(pane).to_be_hidden()
+        activate(tabs.get_by_role("button", name="总结", exact=True))
+        summary = page.get_by_role("region", name="整场总结")
+        expect(summary).to_contain_text("只看要点。")
+        expect(summary).to_contain_text("如果条件改变，判断也会改变。")
+        expect(summary).not_to_contain_text("不应展示的原句")
+        expect(summary.locator("details")).to_have_count(0)
+        expect(summary.get_by_role("button", name="查看原稿")).to_have_count(0)
+        assert calls == [0], calls
         check_width()
         assert not errors, errors
         context.close()
-        print(width, "无视频按主引用跨三页，返回原主题恢复搜索和焦点通过")
+        print(width, "总结排除整段原文，时间轴独立搜索，无跨页追读或跳稿入口")
         return
     if clip:
         video = page.get_by_label("录像播放器")
@@ -394,9 +422,7 @@ def verify(
             evidence = page.get_by_role("group", name="修改依据", exact=True)
             subtitle = media.get_by_role("note", name="视频字幕")
             rail = media.get_by_role("slider", name="会话回放位置")
-            expect(
-                versions.get_by_role("button", name="校对稿", exact=True)
-            ).to_have_attribute("aria-pressed", "true")
+            expect(versions).to_have_count(0)
             expect(first).to_have_text("财经观察华兴。")
             expect(evidence).to_have_count(0)
             expect(subtitle).to_have_text("财经观察华兴。")
@@ -412,61 +438,24 @@ def verify(
             page.wait_for_function("v => !v.seeking && v.paused", arg=node)
             before = node.evaluate("v => v.currentTime")
 
-            def choose_edition(label: str, expected: str) -> None:
-                button = versions.get_by_role("button", name=label, exact=True)
-                activate(button)
-                expect(button).to_have_attribute("aria-pressed", "true")
-                expect(first).to_have_text(expected)
-                expect(subtitle).to_have_text("财经观察华兴。")
-                expect(rail).to_have_value("400")
-                assert node.evaluate("v => v.isConnected && v.paused && !v.seeking")
-                assert node.evaluate("v => v.currentTime") == before
-                assert versions.evaluate("v => v.scrollWidth <= v.clientWidth + 1")
-                check_width()
-
-            choose_edition("原稿", "财静观察华兴。")
-            expect(evidence).to_have_count(0)
-            choose_edition("修改对照", "财经观察华兴。")
-            expect(evidence).to_be_visible()
             for detail in ("财静观察华兴。", "财经术语同音误识", "华星", "华新"):
-                expect(evidence).to_contain_text(detail)
-            assert evidence.evaluate("v => v.scrollWidth <= v.clientWidth + 1")
+                expect(pane).not_to_contain_text(detail)
+            expect(page.get_by_role("switch", name="显示无文字时段")).to_have_count(0)
+            expect(page.get_by_role("status", name="阅读模式")).to_have_count(0)
             pane.scroll_into_view_if_needed()
-            # 对照说明处于视口开头时，应回到这段的原文，不应定位下一段。
-            pane.dispatch_event("wheel", {"deltaY": 120})
-            evidence.evaluate("""node => {
-                const panel = node.closest('[aria-label="逐字稿分片"]');
-                panel.scrollTop += node.getBoundingClientRect().top - panel.getBoundingClientRect().top + 15;
-            }""")
-            choose_edition("原稿", "财静观察华兴。")
-            # 除了逐字稿面板内的位置，手机点按版本按钮后还应能在外层工作区读到原句。
             expect(first).to_be_in_viewport()
-            first_offset = first.evaluate("""node => node.getBoundingClientRect().top -
-                node.closest('[aria-label="逐字稿分片"]').getBoundingClientRect().top""")
-            assert abs(first_offset) <= 1, first_offset
-            choose_edition("修改对照", "财经观察华兴。")
-            # 移除首片修改依据会改变上文高度。自由阅读时按真实来源测量当前行。
-            pane.dispatch_event("wheel", {"deltaY": 120})
-            target = pane.locator(
-                f'article[data-source-segment-ids~="{key(111)}"]'
-            ).first
-            target.evaluate("""node => {
-                const panel = node.closest('[aria-label="逐字稿分片"]');
-                panel.scrollTop += node.getBoundingClientRect().top - panel.getBoundingClientRect().top + 8;
-            }""")
-            offset = """node => node.getBoundingClientRect().top -
-                node.closest('[aria-label="逐字稿分片"]').getBoundingClientRect().top"""
-            expect(page.get_by_role("status", name="阅读模式")).to_have_text("自由阅读")
-            top = target.evaluate(offset)
-            assert abs(top + 8) <= 1, top
-            choose_edition("校对稿", "财经观察华兴。")
-            expect(evidence).to_have_count(0)
-            restored = target.evaluate(offset)
-            assert abs(restored - top) <= 1, (top, restored)
+            activate(tabs.get_by_role("button", name="时间轴", exact=True))
+            activate(tabs.get_by_role("button", name="逐字稿", exact=True))
+            expect(first).to_have_text("财经观察华兴。")
+            expect(subtitle).to_have_text("财经观察华兴。")
+            expect(rail).to_have_value("400")
+            assert node.evaluate("v => v.isConnected && v.paused && !v.seeking")
+            assert node.evaluate("v => v.currentTime") == before
+            check_width()
             assert calls == [0], calls
             assert not errors, errors
             context.close()
-            print(width, "逐字稿版本、修改依据与候选、同源阅读位置及字幕播放隔离通过")
+            print(width, "仅校对稿、无额外控件及字幕播放隔离通过")
             return
         if check_captions:
             subtitle = media.get_by_role("note", name="视频字幕")
@@ -1046,14 +1035,13 @@ def verify(
             transcript.evaluate(away)
             expect(return_to_playback).to_be_visible()
             free_position = transcript.evaluate("node=>node.scrollTop")
-            expect(page.get_by_role("status", name="阅读模式")).to_have_text("自由阅读")
+            expect(page.get_by_role("status", name="阅读模式")).to_have_count(0)
             # 跨过旧版的五秒计时，确认没有迟到的滚动。
             page.wait_for_timeout(5300)
             assert transcript.evaluate("node=>node.scrollTop") == free_position
             expect(return_to_playback).to_be_visible()
             activate(return_to_playback)
             page.wait_for_function(visible_playback)
-            expect(page.get_by_role("status", name="阅读模式")).to_have_text("跟随播放")
             expect(return_to_playback).to_have_count(0)
             assert timeline_slider.input_value() == current_position
             print(width, "手动阅读保持原位、主动恢复跟随通过")
@@ -1145,11 +1133,9 @@ def verify(
         expect(transcript).to_be_hidden()
         prior_position = timeline_slider.input_value()
         expect(video).to_have_js_property("paused", True)
-        activate(timeline.get_by_role("button", name="查看关联逐字稿", exact=True))
-        expect(page.get_by_text("已定位关联分片", exact=False)).to_be_visible()
-        expect(transcript.get_by_text("离线分片 7", exact=True)).to_be_in_viewport()
+        expect(timeline.get_by_role("button", name="查看关联逐字稿")).to_have_count(0)
+        expect(topic).to_have_attribute("aria-current", "time")
         check_width()
-        activate(page.get_by_role("button", name="返回原主题", exact=True))
         expect(transcript).to_be_hidden()
         expect(video).to_have_js_property("paused", True)
         assert timeline_slider.input_value() == prior_position

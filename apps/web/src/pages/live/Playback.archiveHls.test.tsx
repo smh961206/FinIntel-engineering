@@ -282,7 +282,7 @@ it("主题和逐字稿早于片内恢复点9毫秒时，定位同一可播起点
     end_ms: 290000,
     precision: "SEGMENT",
     raw_version_id: "raw",
-    corrected_version_id: null,
+    corrected_version_id: "corrected",
     anchor_id: "anchor",
     text: "恢复后的原文。",
   };

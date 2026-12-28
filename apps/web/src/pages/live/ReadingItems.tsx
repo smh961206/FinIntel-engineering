@@ -2,7 +2,6 @@ import { ReadingText } from "./ReadingNavigation";
 import { AudioLines } from "lucide-react";
 import { memo, useState } from "react";
 import type { ApiSchemas } from "../../api/client";
-import { Button } from "../../components/ui/button";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import { cn } from "../../lib/utils";
 import { offset } from "./playbackTime";
@@ -228,13 +227,11 @@ export function TimelineRow({
   topic,
   playing,
   onSeek,
-  onTranscript,
 }: {
   origin?: number;
   topic: Topic;
   playing: boolean;
   onSeek: Seek;
-  onTranscript?: (topic: Topic) => void;
 }) {
   return (
     <div
@@ -262,21 +259,6 @@ export function TimelineRow({
         </strong>{" "}
         <ReadingText text={topic.summary} />
       </button>
-      {onTranscript &&
-        (topic.anchor_ids[0] ? (
-          <Button
-            type="button"
-            size="compact"
-            variant="ghost"
-            className="col-start-2 justify-self-start px-0 text-accent pointer-coarse:min-h-11"
-            data-topic-entry={topic.entry_key}
-            onClick={() => onTranscript(topic)}
-          >
-            查看关联逐字稿
-          </Button>
-        ) : (
-          <span className="col-start-2 text-xs leading-6 text-muted">未保留关联逐字稿</span>
-        ))}
       <CopyValue
         compact
         className={cn("absolute top-1 right-1", showOnHover)}

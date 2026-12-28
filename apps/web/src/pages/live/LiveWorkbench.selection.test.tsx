@@ -27,7 +27,7 @@ it("页签切换时关闭选文工具，隐藏的旧选区事件不能带到新�
   expect(copy()).toBeNull();
   select(old);
   expect(copy()).toBeNull();
-  expect(screen.getByRole("status", { name: "阅读模式" })).toHaveTextContent("跟随最新");
+  expect(screen.queryByRole("button", { name: "回到最新内容" })).toBeNull();
   select(screen.getByText("板块观察"));
   expect(quote()).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "逐字稿" }));
@@ -118,13 +118,13 @@ it.each(["逐字稿", "时间轴"] as const)(
     view.rerender(page(true));
     expect(scroller.scrollTop).toBe(93);
     expect(copy()).toBeVisible();
-    const mode = screen.getByRole("status", { name: "阅读模式" });
-    expect(mode).toHaveTextContent("自由阅读");
+    expect(screen.queryByRole("status", { name: "阅读模式" })).toBeNull();
+    expect(screen.getByRole("button", { name: /回到当前播放位置|回到最新内容/ })).toBeVisible();
     window.getSelection()?.removeAllRanges();
     fireEvent(document, new Event("selectionchange"));
     expect(copy()).toBeNull();
-    expect(mode).toHaveTextContent("自由阅读");
+    expect(screen.getByRole("button", { name: /回到当前播放位置|回到最新内容/ })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "回到最新内容" }));
-    expect(mode).toHaveTextContent("跟随最新");
+    expect(screen.queryByRole("button", { name: "回到最新内容" })).toBeNull();
   },
 );

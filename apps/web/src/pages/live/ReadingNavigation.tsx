@@ -205,9 +205,6 @@ export function SearchableReading({
       hit.setAttribute("data-current", "true");
       if (hit !== selected.current) {
         selected.current = hit;
-        // 折叠的总结正文也参与检索。先展开命中所在区域，再按实际位置滚动。
-        const fold = hit.closest<HTMLDetailsElement>("details[data-reading-fold]");
-        if (fold && box.contains(fold)) fold.open = true;
         scrollReading(
           box,
           box.scrollTop +

@@ -42,7 +42,7 @@ const first: ApiSchemas["TranscriptSegment"] = {
   end_ms: 30100,
   precision: "SEGMENT",
   raw_version_id: "04ca9466-0eeb-4b03-873a-88a2a540b538",
-  corrected_version_id: null,
+  corrected_version_id: "3db989a9-46b2-49f5-8473-e420ef2d692d",
   anchor_id: "ed4878e3-4534-4fb7-a13f-bf8359b8ec66",
   text: "第一段已加载",
 };
@@ -3232,7 +3232,7 @@ it.each([
       revoked ? HttpResponse.json({}, { status }) : HttpResponse.json(originTask),
     ),
   );
-  openTaskResult();
+  openTaskResult(originState, { ...first, corrected_version_id: null });
   const match = await screen.findByText("当前原始转写版本与任务结果一致。");
   revoked = true;
   const source = BrowserEventSource.instances.at(-1);
@@ -3299,7 +3299,7 @@ it("暂时无法读取任务时可原地重试，当前分片没有校对版本�
         : HttpResponse.json({ ...originTask, kind: "live_segment.correct" }),
     ),
   );
-  openTaskResult();
+  openTaskResult(originState, { ...first, corrected_version_id: null });
   const retry = await screen.findByRole("button", { name: "重新核对" });
   expect(screen.queryByRole("link", { name: "返回任务详情" })).toBeNull();
   offline = false;

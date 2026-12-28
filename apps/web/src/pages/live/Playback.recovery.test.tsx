@@ -374,7 +374,7 @@ it.each(["新运行", "同一运行新片"])(
       precision: "SEGMENT" as const,
       raw_version_id: "original",
       anchor_id: "anchor",
-      corrected_version_id: null,
+      corrected_version_id: "corrected",
       text: "先到原句。稍后新句。",
       word_times: [
         { offset: 0, until: 1, start_ms: 95834, end_ms: 96200 },

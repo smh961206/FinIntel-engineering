@@ -240,8 +240,12 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(page.get_by_role("heading", name=title)).to_be_visible(timeout=8000)
     expect(processing).to_have_count(0)
     if assembled:
-        for heading in ("核心结论", "重点专题", "一、开场"):
-            expect(page.get_by_role("heading", name=heading)).to_be_visible()
+        article = page.get_by_role("region", name="整场总结").get_by_role("article")
+        expect(article.get_by_role("listitem")).to_have_text(
+            ["留意量能：观察量能变化。", "早盘板块：板块走强。", "尾盘表现：冲高回落。"]
+        )
+        expect(article).not_to_contain_text("早盘回顾")
+        expect(article.locator("details")).to_have_count(0)
         expect(page.get_by_text("下播分章汇编")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     expect(page.get_by_role("article", name="下播速报")).to_have_count(0)
