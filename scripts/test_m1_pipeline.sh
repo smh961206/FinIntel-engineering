@@ -118,7 +118,7 @@ if [[ "${1:-}" == --ai-progress ]]; then
   exit 0
 fi
 if [[ "${1:-}" == --recording-reclaim ]]; then
-  python -m pytest -q -s --tb=short -m integration tests/integration/test_recording_reclaim.py
+  PYTHONPATH="$PYTHONPATH:$PWD/../scripts" python -m pytest -q -s --tb=short -m integration tests/integration/test_recording_reclaim.py
   exit 0
 fi
 if [[ "${1:-}" == --worker-resume || "${1:-}" == --worker-stream ]]; then

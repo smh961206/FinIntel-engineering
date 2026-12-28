@@ -464,7 +464,7 @@ function DiagnosticReport({
             </ProcessTimeline>
           </TabsContent>
           <TabsContent value="files" className="space-y-4">
-            <RecordingFiles data={process} />
+            <RecordingFiles data={process} sessionId={s.id} />
           </TabsContent>
           <TabsContent value="verify" className="space-y-4">
             <section className="surface-panel space-y-2 p-3 sm:p-4">

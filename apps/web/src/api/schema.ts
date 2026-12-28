@@ -515,6 +515,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/live-sessions/{session_id}/cleanup-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 仅核对本场已封存的副本及文件大小，不运行解码或删除 */
+        get: operations["previewLiveCleanup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/live-sessions/{session_id}/polls": {
         parameters: {
             query?: never;
@@ -3201,6 +3218,30 @@ export interface components {
             reason: "AUTH" | "BINDING" | "ERROR" | "LIMITED" | "PAUSED" | "VERIFY" | null;
             /** Format: date-time */
             next_at: string | null;
+        };
+        LiveCleanupPreview: {
+            /** Format: uuid */
+            session_id: string;
+            /** Format: date-time */
+            checked_at: string;
+            blocks: string[];
+            groups: components["schemas"]["ReplicaGroup"][];
+            /** @description 待核对副本的文件长度上限，不含正式录像 */
+            candidate_bytes: number | null;
+            /** @description 当前满足全部回收条件的字节数 */
+            releasable_bytes: number;
+        };
+        ReplicaGroup: {
+            run_no: number;
+            /** @enum {string} */
+            kind: "MKV" | "TS" | "FLV" | "MP4" | "MPEGTS";
+            count: number;
+            size_bytes: number;
+            allocated_bytes: number | null;
+            /** @enum {string} */
+            equivalence: "ARCHIVE" | "UNCHECKED" | "MATCH" | "MISMATCH";
+            /** @enum {string} */
+            reconstruction: "ARCHIVE" | "UNCHECKED" | "EXACT" | "FAILED";
         };
         LivePollPage: {
             /** Format: uuid */
@@ -6665,6 +6706,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    previewLiveCleanup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅查询已知清单，无删除权限。保护期间不访问媒体。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveCleanupPreview"];
+                };
             };
             400: components["responses"]["HTTP400"];
             401: components["responses"]["HTTP401"];

@@ -25,9 +25,10 @@ from finintel.db.models import (
 from finintel.db.session import Database, DatabaseSettings
 from finintel.live_read import detail_query
 from finintel.recording.archive_check import check_run
+from finintel.recording.cleanup_preview import cleanup_preview
 from finintel.recording.input_journal import InputEvidence, input_name, verify_input
 from finintel.recording.lease import Video
-from finintel.recording.reclaim import advance, prepare
+from finintel.recording.reclaim import advance, prepare, preview_isolated
 from finintel.recording.replicas import _remux, rebuild
 from finintel.recording.rolling import publish_manifest, sealed_digest
 
@@ -42,7 +43,12 @@ def test_reclaim(tmp_path: Path, container: str) -> None:
     asyncio.run(_exercise(tmp_path.resolve(), container))
 
 
-async def _exercise(root: Path, container: str) -> None:
+def test_exact_remux_missing_audio_packet(tmp_path: Path) -> None:
+    """旧样本能精确重建，但裁掉了负时间戳的首个 AAC 包。"""
+    asyncio.run(_exercise(tmp_path.resolve(), "flv", priming=True))
+
+
+async def _exercise(root: Path, container: str, *, priming: bool = False) -> None:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     try:
         _, content, sid = await create_live(database)
@@ -57,6 +63,8 @@ async def _exercise(root: Path, container: str) -> None:
         sentinel = protected / "spool-000000.ts"
         sentinel.write_bytes(b"other creator")
         mkv = folder / "video-000000.mkv"
+        source_path = mkv if priming else root / "complete.ts"
+        duration = 4000 if priming else 4064
         await asyncio.to_thread(
             subprocess.run,
             [
@@ -80,15 +88,32 @@ async def _exercise(root: Path, container: str) -> None:
                 "0",
                 "-c:a",
                 "aac",
-                str(mkv),
+                str(source_path),
             ],
             check=True,
             timeout=15,
         )
+        if not priming:
+            await asyncio.to_thread(
+                subprocess.run,
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-i",
+                    str(source_path),
+                    "-c",
+                    "copy",
+                    str(mkv),
+                ],
+                check=True,
+                timeout=15,
+            )
         ts = folder / "spool-000000.ts"
         raw = folder / input_name(container)
-        _remux(mkv, ts, "mpegts", 0, 4000)
-        _remux(mkv, raw, container, 0, 4000)
+        _remux(mkv, ts, "mpegts", 0, duration)
+        _remux(mkv, raw, container, 0, duration)
         source = raw.read_bytes()
         raw.write_bytes(source[:1000])
         part = folder / "capture-input-000001.part"
@@ -108,14 +133,14 @@ async def _exercise(root: Path, container: str) -> None:
             "digest": sealed_digest(mkv),
             "size": mkv.stat().st_size,
             "start_ms": 0,
-            "end_ms": 4000,
+            "end_ms": duration,
         }
         digest = publish_manifest(
             folder / "manifest.json",
             {
                 **identity,
                 "videos": [video],
-                "segments": [[file.name, 0, 4000, file.stat().st_size] for file in (mkv, ts)],
+                "segments": [[file.name, 0, duration, file.stat().st_size] for file in (mkv, ts)],
                 "spool_sha256": [sealed_digest(ts)],
                 "input_capture": proof.metadata(),
             },
@@ -140,7 +165,7 @@ async def _exercise(root: Path, container: str) -> None:
                     "lock_account_id": str(live.account_id),
                     "synthetic": True,
                     "start_ms": 0,
-                    "last_end_ms": 4000,
+                    "last_end_ms": duration,
                     "manifest": "manifest.json",
                     "manifest_sha256": digest,
                     "media_gap_validation": "VERIFIED",
@@ -185,7 +210,7 @@ async def _exercise(root: Path, container: str) -> None:
                         track=track,
                         sequence_no=0,
                         start_ms=0,
-                        end_ms=4000,
+                        end_ms=duration,
                         precision="PTS",
                     )
                 )
@@ -197,6 +222,10 @@ async def _exercise(root: Path, container: str) -> None:
                             artifact_id=artifact.id, reason="asr", task_id=task.id, released_at=now
                         )
                     )
+        preview = await cleanup_preview(database, root, sid)
+        assert not preview.groups
+        assert preview.candidate_bytes is None
+        assert "已跳过文件检查" in preview.blocks[0]
         with pytest.raises(ValueError, match="直播、录制或租约"):
             await prepare(database, root, sid)
         async with database.session() as db, db.begin():
@@ -204,6 +233,21 @@ async def _exercise(root: Path, container: str) -> None:
             live2.state = "CLOSED"
             live2.ended_at = now
             live2.platform_state = "OFFLINE"
+        preview = await cleanup_preview(database, root, sid)
+        assert preview.releasable_bytes == 0
+        assert preview.candidate_bytes == total, preview.blocks
+        assert "尚未确认相关任务全部成功" in preview.blocks
+        assert [(g.kind, g.count) for g in preview.groups] == [
+            ("MKV", 1),
+            ("TS", 1),
+            (container.upper(), 2),
+        ]
+        assert (
+            preview.groups[-1].allocated_bytes
+            == (raw.stat().st_blocks + part.stat().st_blocks) * 512
+        )
+        assert preview.groups[-1].equivalence == "UNCHECKED"
+        assert str(root) not in preview.model_dump_json()
         with pytest.raises(ValueError, match="任务未成功"):
             await prepare(database, root, sid)
         async with database.session() as db, db.begin():
@@ -212,12 +256,16 @@ async def _exercise(root: Path, container: str) -> None:
                 content_id=other, blob_id=blob.id, kind="audio", retention_class="seven_days"
             )
             db.add(shared)
+        assert "有其他媒体引用同一文件" in (await cleanup_preview(database, root, sid)).blocks
         with pytest.raises(ValueError, match="其他媒体引用"):
             await prepare(database, root, sid)
         async with database.session() as db, db.begin():
             (await db.get_one(MediaArtifact, shared.id)).released_at = now
             current = await db.get_one(RecordingRun, rid)
             current.process_info = {**current.process_info, "synthetic": False}
+        preview = await cleanup_preview(database, root, sid)
+        assert preview.candidate_bytes == total
+        assert preview.releasable_bytes == 0
         with pytest.raises(ValueError, match="合成样本"):
             await prepare(database, root, sid)
         async with database.session() as db, db.begin():
@@ -227,7 +275,29 @@ async def _exercise(root: Path, container: str) -> None:
         os.link(ts, alias)
         with pytest.raises(ValueError, match="独占"):
             await prepare(database, root, sid)
+        assert (await cleanup_preview(database, root, sid)).candidate_bytes is None
         alias.unlink()
+        ts.rename(alias)
+        ts.symlink_to(sentinel)
+        assert (await cleanup_preview(database, root, sid)).candidate_bytes is None
+        ts.unlink()
+        alias.rename(ts)
+        assert sentinel.read_bytes() == b"other creator"
+        verified = await preview_isolated(database, root, sid)
+        assert verified.candidate_bytes == total
+        assert verified.groups[1].reconstruction == "EXACT"
+        assert verified.groups[-1].reconstruction == "EXACT"
+        if priming:
+            assert verified.releasable_bytes == 0
+            assert verified.groups[1].equivalence == "MISMATCH"
+            assert verified.groups[-1].equivalence == "MISMATCH"
+            with pytest.raises(ValueError, match="音视频包或时间轴不一致"):
+                await prepare(database, root, sid, include_input=True)
+            assert ts.exists()
+            assert raw.read_bytes() + part.read_bytes() == source
+            return
+        assert verified.releasable_bytes == total
+        assert all(g.equivalence == "MATCH" for g in verified.groups[1:])
         assert await prepare(database, root, sid, include_input=True) == total
         # 计划后其他账号开播，同样禁止进入文件阶段。
         _, _, another = await create_live(database)
@@ -296,7 +366,7 @@ async def _exercise(root: Path, container: str) -> None:
             check_run,
             root,
             completed,
-            [(Video(mkv.name, retained.sha256, retained.size_bytes, 0, 4000), retained)],
+            [(Video(mkv.name, retained.sha256, retained.size_bytes, 0, duration), retained)],
         )
         assert not ts.exists()
         assert not raw.exists()
@@ -312,12 +382,14 @@ def test_poll_history_scope() -> None:
 async def _history() -> None:
     from datetime import timedelta
 
+    from check_recording_evidence import evidence
     from fastapi import HTTPException
 
     from finintel.collection.poll_history import poll_entry, poll_page
 
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     try:
+        since = datetime.now(UTC)
         _, _, sid = await create_live(database)
         _, _, other = await create_live(database)
         now = datetime.now(UTC)
@@ -341,6 +413,11 @@ async def _history() -> None:
             db.add(foreign)
         async with database.session() as db:
             one = await poll_page(db, sid, None)
+        sample = await evidence(database, since)
+        assert sample["轮询次数"] == 37
+        assert sample["结果计数"] == {"UNKNOWN": 37}
+        assert str(account) not in str(sample)
+        assert await evidence(database, now + timedelta(days=1)) == {"样本": None}
         assert len(one.items) == 30
         assert one.next_cursor
         async with database.session() as db:

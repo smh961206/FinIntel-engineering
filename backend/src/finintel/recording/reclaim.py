@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import (
@@ -20,58 +20,42 @@ from finintel.db.models import (
     MediaArtifact,
     MediaBlob,
     MediaSegment,
-    MonitorCursor,
-    RecordingLease,
     RecordingRun,
     Setting,
     Task,
 )
+from finintel.db.pagination import page_snapshot
 from finintel.db.session import Database
 from finintel.live_media_cleanup import recording_media_delete_blocker
 
 from .archive_check import check_run
+from .cleanup_preview import LiveCleanupPreview, cleanup_preview
 from .diagnostics import _folder
-from .reclaim_status import PLAN_PREFIX, protections
+from .equivalence import Comparison, compare_replicas
+from .reclaim_status import PLAN_PREFIX, protections, recording_protected
 from .replicas import Replica, _archive, _fingerprint, _identity, prove_replicas
 from .retirement import LIVE_DELETE_PREFIX
 from .supervisor import claim_recorded_runs
 
 
 async def _snapshot(
-    db: AsyncSession, sid: UUID
+    db: AsyncSession, sid: UUID, *, lock: bool = True
 ) -> tuple[LiveSession, list[RecordingRun], dict[UUID, list[MediaBlob]]]:
-    live = await db.get(LiveSession, sid, with_for_update={"nowait": True})
+    def guarded[*Ts](query: Select[*Ts]) -> Select[*Ts]:
+        return query.with_for_update(nowait=True) if lock else query
+
+    live = await db.get(LiveSession, sid, with_for_update={"nowait": True} if lock else None)
     if not live or live.state != "CLOSED" or not live.ended_at or live.platform_state != "OFFLINE":
         raise ValueError("未确认关场")
-    if (
-        await db.scalar(
-            select(LiveSession.id)
-            .where(LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")))
-            .limit(1)
-        )
-        or await db.scalar(
-            select(MonitorCursor.id)
-            .where(
-                MonitorCursor.kind == "live",
-                MonitorCursor.state.in_(("LIVE", "UNKNOWN"))
-                | (MonitorCursor.cursor_data["last_known"].astext == "LIVE"),
-            )
-            .limit(1)
-        )
-        or await db.scalar(select(RecordingRun.id).where(RecordingRun.ended_at.is_(None)).limit(1))
-        or await db.scalar(
-            select(RecordingLease.id)
-            .where(RecordingLease.expires_at > func.clock_timestamp())
-            .limit(1)
-        )
-    ):
+    if await recording_protected(db):
         raise ValueError("有直播、录制或租约受保护")
     runs = list(
         await db.scalars(
-            select(RecordingRun)
-            .where(RecordingRun.session_id == sid)
-            .order_by(RecordingRun.run_no)
-            .with_for_update(nowait=True)
+            guarded(
+                select(RecordingRun)
+                .where(RecordingRun.session_id == sid)
+                .order_by(RecordingRun.run_no)
+            )
         )
     )
     if not runs or any(
@@ -98,21 +82,20 @@ async def _snapshot(
         raise ValueError("存在整场删除计划")
     tasks = (
         await db.execute(
-            select(Task.kind, Task.state)
-            .where(Task.content_id == live.content_id)
-            .with_for_update(nowait=True)
+            guarded(select(Task.kind, Task.state).where(Task.content_id == live.content_id))
         )
     ).all()
     if not tasks or any(state != "SUCCESS" for _, state in tasks):
         raise ValueError("仍有任务未成功")
     rows = (
         await db.execute(
-            select(MediaSegment, MediaArtifact, MediaBlob)
-            .join(MediaArtifact, MediaSegment.artifact_id == MediaArtifact.id)
-            .join(MediaBlob, MediaArtifact.blob_id == MediaBlob.id)
-            .where(MediaSegment.run_id.in_([r.id for r in runs]))
-            .order_by(MediaSegment.run_id, MediaSegment.sequence_no)
-            .with_for_update(nowait=True)
+            guarded(
+                select(MediaSegment, MediaArtifact, MediaBlob)
+                .join(MediaArtifact, MediaSegment.artifact_id == MediaArtifact.id)
+                .join(MediaBlob, MediaArtifact.blob_id == MediaBlob.id)
+                .where(MediaSegment.run_id.in_([r.id for r in runs]))
+                .order_by(MediaSegment.run_id, MediaSegment.sequence_no)
+            )
         )
     ).all()
     videos: dict[UUID, list[MediaBlob]] = {r.id: [] for r in runs}
@@ -155,9 +138,9 @@ async def _snapshot(
     return live, runs, videos
 
 
-def _prove(
+def _compare(
     root: Path, run: RecordingRun, blobs: list[MediaBlob], include_input: bool
-) -> list[dict[str, Any]]:
+) -> Comparison:
     folder = root / run.id.hex
     with _folder(folder):
         _, videos = _archive(folder, run)
@@ -165,10 +148,20 @@ def _prove(
         if v.digest != b.sha256 or v.size != b.size_bytes:
             raise ValueError("登记摘要不符")
     check_run(root, run, list(zip(videos, blobs, strict=True)))
+    return compare_replicas(folder, run, include_input=include_input)
+
+
+def _prove(
+    root: Path, run: RecordingRun, blobs: list[MediaBlob], include_input: bool
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    folder = root / run.id.hex
+    comparison = _compare(root, run, blobs, include_input)
+    if not comparison.ts_equal or (include_input and not comparison.input_equal):
+        raise ValueError("音视频包或时间轴不一致，保留副本")
     return [
         {"run": str(run.id), **asdict(file)}
         for file in prove_replicas(folder, run, include_input=include_input)
-    ]
+    ], asdict(comparison)
 
 
 def _signature(
@@ -200,15 +193,61 @@ def _audit(db: AsyncSession, sid: UUID, action: str, details: dict[str, Any]) ->
     )
 
 
+async def preview_isolated(database: Database, root: Path, sid: UUID) -> LiveCleanupPreview:
+    """仅临时库合成样本。与真实预览共用 DTO，额外验证音视频和逐字节重建。"""
+    async with database.session() as db:
+        await page_snapshot(db)
+        live, runs, blobs = await _snapshot(db, sid, lock=False)
+        signature = _signature(live, runs, blobs)
+    preview = await cleanup_preview(database, root, sid)
+    if preview.blocks or not preview.groups:
+        return preview
+    for run in runs:
+        groups = [g for g in preview.groups if g.run_no == run.run_no and g.kind != "MKV"]
+        include = any(g.kind != "TS" for g in groups)
+        comparison = await asyncio.to_thread(_compare, root, run, blobs[run.id], include)
+        ts_exact = False
+        for group in groups:
+            is_ts = group.kind == "TS"
+            equal = comparison.ts_equal if is_ts else comparison.input_equal
+            group.equivalence = "MATCH" if equal else "MISMATCH"
+            if is_ts or ts_exact:
+                try:
+                    await asyncio.to_thread(
+                        prove_replicas, root / run.id.hex, run, include_input=not is_ts
+                    )
+                    group.reconstruction = "EXACT"
+                    if is_ts:
+                        ts_exact = True
+                except ValueError:
+                    group.reconstruction = "FAILED"
+        if any(g.equivalence != "MATCH" or g.reconstruction != "EXACT" for g in groups):
+            preview.blocks.append(f"第 {run.run_no} 次运行未通过音视频等价或逐字节重建核验")
+    async with database.session() as db:
+        await page_snapshot(db)
+        if signature != _signature(*await _snapshot(db, sid, lock=False)):
+            raise ValueError("预览期间录制证据变化")
+        if await db.scalar(select(Setting.id).where(Setting.key == PLAN_PREFIX + str(sid))):
+            raise ValueError("预览期间已生成回收计划")
+    if not preview.blocks:
+        preview.releasable_bytes = sum(g.size_bytes for g in preview.groups if g.kind != "MKV")
+    return preview
+
+
 async def prepare(database: Database, root: Path, sid: UUID, *, include_input: bool = False) -> int:
     """冻结归属、依赖和原件身份。重建、完整解码和读回校验不占数据库事务。"""
     async with database.session() as db, db.begin():
         live, runs, blobs = await _snapshot(db, sid)
         signature = _signature(live, runs, blobs)
     records = []
+    comparisons = {}
     with _folder(root), claim_recorded_runs(root, live, runs):
         for run in runs:
-            records.extend(await asyncio.to_thread(_prove, root, run, blobs[run.id], include_input))
+            files, evidence = await asyncio.to_thread(
+                _prove, root, run, blobs[run.id], include_input
+            )
+            records.extend(files)
+            comparisons[str(run.id)] = evidence
         records.sort(key=lambda r: r["kind"] != "ts")
         total = sum(int(r["size"]) for r in records)
         async with database.session() as db, db.begin():
@@ -219,6 +258,7 @@ async def prepare(database: Database, root: Path, sid: UUID, *, include_input: b
                     key=PLAN_PREFIX + str(sid),
                     value={
                         "signature": signature,
+                        "packet_proofs_v1": comparisons,
                         "files": records,
                         "status": "PLANNED",
                         "next": 0,
@@ -275,6 +315,11 @@ async def advance(database: Database, root: Path, sid: UUID) -> bool:
         live, runs, _ = await _snapshot(db, sid)
     entry = plan["files"][plan["next"]]
     run, file = _file(entry, runs)
+    proof = plan.get("packet_proofs_v1", {}).get(str(run.id), {})
+    if proof.get("ts_equal") is not True or (
+        file.kind == "input" and proof.get("input_equal") is not True
+    ):
+        raise ValueError("缺少音视频等价证明，保留副本")
     folder = root / run.id.hex
     remove = plan["status"] == "STAGED"
     stage = folder / (".reclaim-" + file.name)

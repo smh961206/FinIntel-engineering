@@ -2,6 +2,7 @@ import { Activity, Clock3, Files, Radio, Video } from "lucide-react";
 import { useState } from "react";
 import { PanelHeading } from "../../components/PanelHeader";
 import { cn, formatBeijingTime } from "../../lib/utils";
+import { CleanupPreview } from "./CleanupPreview";
 import type { processData } from "./recordingProcessData";
 
 type Data = ReturnType<typeof processData>;
@@ -122,7 +123,7 @@ export function ProcessTimeline({
   );
 }
 
-export function RecordingFiles({ data }: { data: Data }) {
+export function RecordingFiles({ data, sessionId }: { data: Data; sessionId: string }) {
   return (
     <>
       <section className="surface-panel space-y-2 p-4">
@@ -137,6 +138,7 @@ export function RecordingFiles({ data }: { data: Data }) {
         <p className="text-xs text-secondary">
           大小来自原始输入记录、分片清单和录像登记。共享引用可能重复计数，不能据此推算可释放空间。
         </p>
+        {!data.files.released && <CleanupPreview key={sessionId} sessionId={sessionId} />}
       </section>
       {data.files.formats.map((f) => (
         <section key={f.title} className="surface-panel space-y-2 p-4">

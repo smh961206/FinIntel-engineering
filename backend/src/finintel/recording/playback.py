@@ -31,6 +31,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database
 
+from .cleanup_preview import LiveCleanupPreview, cleanup_preview
 from .diagnostics import _folder
 from .lease import TS_VIDEO
 from .live_hls import LiveWindow, mount_hls, playable_window, snapshot
@@ -654,6 +655,16 @@ def build_playback_router(
     router = APIRouter(tags=["live"], dependencies=[Depends(require_session)])
     mount_hls(router, database, root)
     slots = asyncio.Semaphore(2)
+
+    preview_slot = asyncio.Lock()
+
+    @router.get("/live-sessions/{session_id}/cleanup-preview", operation_id="previewLiveCleanup")
+    async def preview(session_id: UUID, response: Response) -> LiveCleanupPreview:
+        if preview_slot.locked():
+            raise HTTPException(429, "正在核对录制文件，请稍后重试")
+        response.headers["Cache-Control"] = "no-store"
+        async with preview_slot:
+            return await cleanup_preview(database, root, session_id)
 
     @router.get("/live-sessions/{session_id}/playback", operation_id="getLivePlayback")
     async def index(session_id: UUID) -> LivePlayback:

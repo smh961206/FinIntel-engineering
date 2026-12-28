@@ -1670,6 +1670,41 @@ paths:
           $ref: '#/components/responses/HTTP429'
         '503':
           $ref: '#/components/responses/HTTP503'
+  /live-sessions/{session_id}/cleanup-preview:
+    get:
+      operationId: previewLiveCleanup
+      tags: [live]
+      summary: 仅核对本场已封存的副本及文件大小，不运行解码或删除
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: 仅查询已知清单，无删除权限。保护期间不访问媒体。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveCleanupPreview'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /live-sessions/{session_id}/polls:
     get:
       operationId: listLivePolls
@@ -9630,6 +9665,29 @@ components:
           type: [string, 'null']
           enum: [AUTH, BINDING, ERROR, LIMITED, PAUSED, VERIFY, null]
         next_at: {type: [string, 'null'], format: date-time}
+    LiveCleanupPreview:
+      type: object
+      required: [session_id, checked_at, blocks, groups, candidate_bytes, releasable_bytes]
+      properties:
+        session_id: {type: string, format: uuid}
+        checked_at: {type: string, format: date-time}
+        blocks: {type: array, items: {type: string}}
+        groups:
+          type: array
+          items: {$ref: '#/components/schemas/ReplicaGroup'}
+        candidate_bytes: {type: [integer, 'null'], minimum: 0, description: 待核对副本的文件长度上限，不含正式录像}
+        releasable_bytes: {type: integer, minimum: 0, description: 当前满足全部回收条件的字节数}
+    ReplicaGroup:
+      type: object
+      required: [run_no, kind, count, size_bytes, allocated_bytes, equivalence, reconstruction]
+      properties:
+        run_no: {type: integer, minimum: 1}
+        kind: {type: string, enum: [MKV, TS, FLV, MP4, MPEGTS]}
+        count: {type: integer, minimum: 1}
+        size_bytes: {type: integer, minimum: 1}
+        allocated_bytes: {type: [integer, 'null'], minimum: 0}
+        equivalence: {type: string, enum: [ARCHIVE, UNCHECKED, MATCH, MISMATCH]}
+        reconstruction: {type: string, enum: [ARCHIVE, UNCHECKED, EXACT, FAILED]}
     LivePollPage:
       type: object
       required: [session_id, items, next_cursor]
