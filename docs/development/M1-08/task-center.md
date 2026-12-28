@@ -281,3 +281,20 @@
 - 持发布锁逐服务运行主线 `scripts/check_live_recovery.py --service api` 和 `--service web`。抖音存在直播会话、监控、录制运行及有效租约，仅放行独立更新。使用 `--no-deps --no-build --pull never` 先后切换。API 330 个源码文件及契约、Web 426 个文件含历史缓存资源均与发布清单一致。HTTP 核对当前 49 个非映射文件、四个入口及健康检查，九服务健康，其他七个实例不变。
 - 录制器 `c7d3e4003078` 启动时间、零次重启、网络及挂载不变。19:53:09～19:54:21 同一录制运行保持 RECORDING、租约有效，音频序号 114 → 121 → 128，媒体时长继续增加，19:51:41 起未登记新断点。未核验独立视频分片或整场完整性。
 - 本机证据 `data/releases/m108-d723502b-Sbkcx6/` 的 `preflight.json`、分服务核验、`verified.json` 与 `post-*.json`。回退先按门禁复查，按需先恢复 Web 再恢复 API 旧挂载，保留其余服务。登录后真实跨页、账单与真机仍按清单待验。
+
+## 更多详情的宽度与分区定位
+
+2026-12-28，M1-08 / UI-037。截图中的顶部导航被限制在 384px，结算状态跟在较长的计价说明后，默认宽度会把「已结算」拆到两行。定位按钮原先只移动焦点，未标明当前分区。
+
+- [抽屉](../../../apps/web/src/pages/TaskDetails.tsx)复用现有右侧弹窗和正文滚动，顶部三个入口等宽填满可用区域。点击、键盘、费用直达、同片追溯及手动滚动同步视觉标记和 `aria-current`。初次加载或末区较短，无法滚到顶端时，保留标题仍在视口内的显式定位。窄屏全屏，桌面沿用 440px 和最多 840px。
+- [调用行](../../../apps/web/src/pages/TaskTrace.tsx)共用供应商与状态行，费用和用量按项换行。检查普通与密集分组、单笔去重、合并结算、待对账、提示词与冻结模板。消息数靠近展开箭头，触屏展开按钮至少 44px。其他右侧面板不使用这套分区定位，未改公共弹窗。复用现有组件，无新增依赖。
+- [组件测试](../../../apps/web/src/pages/TasksPage.test.tsx)验证唯一当前入口和目标焦点。[隔离浏览器](../../../apps/web/scripts/test_task_detail_browser.py)用合成响应复现两笔长计价调用，验证结算状态单行、宽度切换保留提示词、正文无横向溢出、分区定位与关闭还焦。首次复测发现 1024px 费用直达时加载布局变化会覆盖高亮，已修复并回归。
+- 本轮仅改 Web 展示和交互。没有改变费用、执行时间、请求次数或任务接口。未部署、未访问真实平台、未触发外部计费，无迁移。回退仅需恢复原 Web 版本。下一项在允许发布后核验登录态下的任务、费用往返与真机触控，UI-037 仍在进行。
+
+复核使用 Node 22.22.0。下列最终检查退出码均为 0。
+
+| 检查 | 结果 |
+|---|---|
+| `pnpm --dir apps/web build --outDir <临时目录>`，`FININTEL_UI_BUNDLE=<临时目录> backend/.venv/bin/python -B apps/web/scripts/test_task_detail_browser.py <截图目录>` | 主线 7444f105 加本次修改。320、390、768、1024、1280、1440px 通过，脚本另验对照视图的原生缩放。构建保留已有大包警告 |
+| `pnpm --dir apps/web test src/pages/TasksPage.test.tsx src/pages/TaskTrace.test.tsx src/pages/TaskSliceTrace.test.tsx src/pages/settings/BillingPage.test.tsx --maxWorkers=1` | 与 Chrome 并行时 5 项等待超时，分开后费用页通过，首次加载任务列表仍偶发超时。沿用同片追溯测试的路由预加载，未修改断言与等待时限，主工作区最终串行 142/142 |
+| `pnpm --dir apps/web docs:check`、`pnpm --dir apps/web typecheck`、改动文件的 ESLint、Prettier、Ruff 检查和 `git diff --check` | 文档检查 8/8，其余通过。未跑全库回归 |

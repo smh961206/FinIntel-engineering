@@ -199,12 +199,12 @@ function PromptSnapshot({ snapshot }: { snapshot: ApiSchemas["TaskPromptSnapshot
         type="button"
         variant="secondary"
         size="compact"
-        className="w-full justify-between border-border px-3 text-accent hover:bg-surface-muted"
+        className="h-auto min-h-8 w-full justify-between border-border px-3 py-1 text-accent hover:bg-surface-muted pointer-coarse:min-h-11"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
         <span>{open ? "收起" : "查看"}编译后的提示词</span>
-        <span className="text-muted">{snapshot.messages.length} 段消息</span>
+        <span className="ml-auto shrink-0 text-muted">{snapshot.messages.length} 段消息</span>
         <ChevronDown
           aria-hidden
           className={
@@ -272,25 +272,32 @@ function CallRow({ call, match }: { call: ApiSchemas["TaskCall"]; match: Request
       .join(" · ") || "模型未记录";
   return (
     <div className="space-y-2 py-2">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+      <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-1.5 font-medium text-ink">
           <span className="size-1.5 shrink-0 rounded-full bg-accent/70" aria-hidden />
-          <span className="min-w-0 break-words">
+          <span className="min-w-0 wrap-anywhere">
             {providerLabel(call.provider)} ·{" "}
             {call.tool || services.get(call.service) || call.service}
           </span>
         </span>
         <span
           className={cn(
-            "font-medium tabular-nums",
-            call.state === "unknown" ? "text-warning" : "text-ink",
+            "shrink-0",
+            call.state === "unknown" ? "font-medium text-warning" : "text-muted",
           )}
         >
-          用量 {totalUsage} · 费用 <span>{amount}</span>
-          {call.amount !== null && (
-            <span className="font-normal text-muted"> · {states[call.state]}</span>
-          )}
+          {states[call.state]}
         </span>
+      </div>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 tabular-nums">
+        <span className="max-w-full wrap-anywhere">
+          用量 <span className="font-medium text-ink">{totalUsage}</span>
+        </span>
+        {call.amount !== null && (
+          <span className="max-w-full wrap-anywhere">
+            费用 <span className="font-medium text-ink">{amount}</span>
+          </span>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-secondary">
         <span className="min-w-0 max-w-full truncate font-mono text-[11px]" title={model}>
@@ -410,7 +417,7 @@ function FrozenPrompt({ prompt }: { prompt: ApiSchemas["TaskPrompt"] }) {
         type="button"
         variant="secondary"
         size="compact"
-        className="w-full justify-between border-border px-3 text-accent hover:bg-surface-muted"
+        className="h-auto min-h-8 w-full justify-between border-border px-3 py-1 text-accent hover:bg-surface-muted pointer-coarse:min-h-11"
         aria-expanded={open}
         aria-label={`${open ? "收起" : "查看"}冻结模板 ${prompt.code} · V${prompt.revision}`}
         onClick={() => setOpen((value) => !value)}

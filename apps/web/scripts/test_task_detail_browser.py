@@ -503,6 +503,9 @@ def verify(context, width, height, *, native_zoom=False):
         "region", name="调用信息"
     )
     expect(calls).to_be_focused()
+    expect(page.get_by_role("button", name="定位到调用信息")).to_have_attribute(
+        "aria-current", "location"
+    )
     expect(
         calls.get_by_role("heading", name="调用信息", exact=True)
     ).to_be_in_viewport()
@@ -532,6 +535,10 @@ def verify(context, width, height, *, native_zoom=False):
     assert 0 <= right_gap <= 20, (right_gap, drawer_box, viewport)
     assert drawer_box["height"] >= viewport["height"] - 1
     assert drawer.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    navigation = drawer.get_by_role("navigation", name="详情内定位")
+    body = drawer.locator('[data-dialog-section="body"]')
+    active_section = navigation.locator('[aria-current="location"]')
+    expect(active_section).to_have_text("执行过程")
     expect(drawer.get_by_role("tablist")).to_have_count(0)
     expect(drawer.locator("details")).to_have_count(0)
     expect(drawer.locator("h3")).to_have_text(["执行过程", "调用信息", "关联任务"])
@@ -610,16 +617,35 @@ def verify(context, width, height, *, native_zoom=False):
     if width >= 640:
         widen.click()
         expect(drawer).to_have_css("width", f"{min(840, width - 16)}px")
+        assert navigation.evaluate(
+            """nav => {
+                const header = nav.parentElement;
+                const style = getComputedStyle(header);
+                return nav.offsetWidth === header.clientWidth -
+                    parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            }"""
+        )
         expect(drawer.get_by_text("历史校对模板", exact=True)).to_be_visible()
         drawer.get_by_role("button", name="恢复默认宽度").click()
         expect(drawer).to_have_css("width", "440px")
     else:
         expect(widen).to_be_hidden()
+        expect(drawer).to_have_css("width", f"{width}px")
     for title in ("关联任务", "调用信息", "执行过程"):
-        drawer.get_by_role("button", name="定位到" + title).click()
+        navigation.get_by_role("button", name="定位到" + title).press("Enter")
+        expect(active_section).to_have_text(title)
         expect(drawer.get_by_role("region", name=title, exact=True)).to_be_focused()
         expect(drawer.get_by_role("heading", name=title, level=3)).to_be_in_viewport()
     assert drawer.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    body.evaluate("""el => {
+        const calls = el.querySelector('section[aria-label="调用信息"]');
+        el.scrollTop += calls.getBoundingClientRect().top - el.getBoundingClientRect().top + 48;
+    }""")
+    expect(active_section).to_have_text("调用信息")
+    body.evaluate("el => el.scrollTop = el.scrollHeight")
+    expect(active_section).to_have_text("关联任务")
+    body.evaluate("el => el.scrollTop = 0")
+    expect(active_section).to_have_text("执行过程")
     expect(drawer.get_by_text("live_segment.correct", exact=True)).to_have_count(0)
     expect(drawer.get_by_text("技术详情", exact=True)).to_have_count(0)
     expect(drawer.get_by_text("任务 ID", exact=True)).to_have_count(0)
@@ -634,6 +660,7 @@ def verify(context, width, height, *, native_zoom=False):
     quick = panel.get_by_role("button", name="同片追溯")
     quick.click()
     expect(drawer.get_by_role("region", name="关联任务")).to_be_focused()
+    expect(active_section).to_have_text("关联任务")
     expect(drawer.get_by_text("输入校对稿 V2")).to_be_visible()
     expect(drawer.get_by_role("button", name="同片追溯")).to_be_in_viewport()
     assert drawer.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
@@ -861,6 +888,60 @@ def verify(context, width, height, *, native_zoom=False):
     expect(execution.get_by_text("执行 ID", exact=True)).to_be_visible()
     execution.get_by_role("button", name="隐藏执行记录").press("Space")
     expect(attempt_toggle).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(trigger).to_be_focused()
+
+    # 复现长计价说明、五段提示词与两笔调用，宽度切换保留展开内容。
+    trace["calls"] = [
+        {
+            **trace["calls"][0],
+            "id": identity,
+            "provider": "deepseek",
+            "model_id": "deepseek-flash",
+            "model_version": None,
+            "input_tokens": inputs,
+            "output_tokens": outputs,
+            "amount": amount,
+            "cost_sources": [{"source": "reported", "amount": amount}],
+            "prompt_snapshot": {
+                "messages": [{"role": "user", "kind": "input", "content": "合成输入"}]
+                * count,
+                "messages_hash": "a" * 64,
+            },
+        }
+        for identity, inputs, outputs, amount, count in [
+            (version, 21138, 2699, "0.01261624", 5),
+            (live, 19810, 6381, "0.02689432", 3),
+        ]
+    ]
+    meta["bills"][0].update(amount="0.03951056", tokens=50028)
+    page.reload()
+    trigger.click()
+    navigation.get_by_role("button", name="定位到调用信息").click()
+    expect(drawer.get_by_text("¥0.01261624 · 按供应商报告用量计价")).to_be_visible()
+    settled = drawer.get_by_text("已结算", exact=True)
+    expect(settled).to_have_count(2)
+    assert settled.evaluate_all("""items => items.every(el =>
+      el.offsetHeight <= parseFloat(getComputedStyle(el).lineHeight))""")
+    assert body.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    if len(sys.argv) > 1:
+        drawer.screenshot(path=Path(sys.argv[1]) / f"two-calls-{width}.png")
+    if width >= 640:
+        widen.click()
+        expect(active_section).to_have_text("调用信息")
+        if len(sys.argv) > 1:
+            drawer.screenshot(path=Path(sys.argv[1]) / f"two-calls-wide-{width}.png")
+        drawer.get_by_role("button", name="恢复默认宽度").click()
+    toggle = drawer.get_by_role("button", name="查看编译后的提示词 5 段消息")
+    toggle.press("Enter")
+    expect(drawer.get_by_text("合成输入")).to_have_count(5)
+    if width >= 640:
+        widen.click()
+        expect(drawer.get_by_text("合成输入")).to_have_count(5)
+        expect(active_section).to_have_text("调用信息")
+        assert body.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        if len(sys.argv) > 1:
+            drawer.screenshot(path=Path(sys.argv[1]) / f"wide-calls-{width}.png")
     page.keyboard.press("Escape")
     expect(trigger).to_be_focused()
 

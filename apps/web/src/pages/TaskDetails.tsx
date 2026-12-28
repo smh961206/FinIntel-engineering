@@ -281,7 +281,26 @@ function TaskStatus({ task, latest }: ExecutionProps) {
   );
 }
 
-type SummaryTarget = "执行过程" | "调用信息";
+const detailSections = ["执行过程", "调用信息", "关联任务"] as const;
+type DetailTitle = (typeof detailSections)[number];
+type SummaryTarget = Exclude<DetailTitle, "关联任务">;
+
+// 首次加载的骨架和末区可能不够高，无法把目标滚到顶端。标题仍可见时保留显式定位。
+function visibleDetail(body: HTMLElement, prefix: string): DetailTitle {
+  const top = body.getBoundingClientRect().top;
+  if (body.scrollTop <= 0) return "执行过程";
+  const bottom = body.scrollHeight - body.clientHeight - body.scrollTop <= 1;
+  let current: DetailTitle = "执行过程";
+  for (const title of detailSections) {
+    const section = document.getElementById(prefix + title);
+    if (!section) continue;
+    const offset = section.getBoundingClientRect().top - top;
+    if (section === document.activeElement && offset >= 0 && offset < body.clientHeight)
+      return title;
+    if (offset <= 20) current = title;
+  }
+  return bottom ? "关联任务" : current;
+}
 
 function TaskSummary({
   task,
@@ -928,6 +947,7 @@ export function TaskPanels({
   const openedFromSlice = useRef(false);
   const prefix = useId();
   const [wide, setWide] = useState(false);
+  const [current, setCurrent] = useState<DetailTitle>("执行过程");
   const WidthIcon = wide ? Minimize2 : Maximize2;
   const history = useAttempts(task.id);
   const latest = history.data?.pages[0]?.items.find(
@@ -947,7 +967,7 @@ export function TaskPanels({
       />
       <DialogContent
         motion="right-sheet"
-        className={wide ? "sm:w-[min(840px,calc(100vw-16px))]" : undefined}
+        className={cn("max-sm:w-full", wide && "sm:w-[min(840px,calc(100vw-16px))]")}
         onOpenAutoFocus={(event) => {
           openedFromSlice.current = openSlice && canTraceSlice(task);
           if (shortcut.current) {
@@ -960,6 +980,7 @@ export function TaskPanels({
         }}
         onCloseAutoFocus={(event) => {
           setWide(false);
+          setCurrent("执行过程");
           if (shortcut.current) {
             if (shortcut.current.trigger.isConnected) {
               event.preventDefault();
@@ -972,8 +993,8 @@ export function TaskPanels({
           }
         }}
       >
-        <DialogHeader className="pb-2">
-          <div className="flex items-center justify-between">
+        <DialogHeader className="pt-3 pr-5 pb-2">
+          <div className="flex min-h-8 items-center justify-between pr-7">
             <DialogTitle icon={ListTree}>更多详情</DialogTitle>
             <Button
               size="iconCompact"
@@ -992,16 +1013,20 @@ export function TaskPanels({
           </DialogDescription>
           <nav
             aria-label="详情内定位"
-            className="mt-1 -mr-7 grid max-w-sm grid-cols-3 rounded-control bg-surface-muted p-0.5"
+            className="mt-2 grid grid-cols-3 gap-0.5 rounded-control bg-surface-muted p-0.5"
           >
-            {["执行过程", "调用信息", "关联任务"].map((title) => {
+            {detailSections.map((title) => {
               const target = prefix + title;
               return (
                 <Button
                   key={title}
                   size="compact"
                   variant="ghost"
-                  className="min-w-0 px-0 hover:bg-surface hover:text-accent pointer-coarse:h-11"
+                  className={cn(
+                    "min-w-0 px-0 hover:bg-surface hover:text-accent pointer-coarse:h-11",
+                    current === title && "border-border bg-surface text-accent shadow-sm",
+                  )}
+                  aria-current={current === title ? "location" : undefined}
                   aria-label={"定位到" + title}
                   aria-controls={target}
                   onClick={() => focusTaskDetail(document.getElementById(target))}
@@ -1012,7 +1037,16 @@ export function TaskPanels({
             })}
           </nav>
         </DialogHeader>
-        <DialogBody className="space-y-0 py-0">
+        <DialogBody
+          className="space-y-0 py-0"
+          onFocusCapture={({ target }) => {
+            const section = detailSections.find((title) =>
+              document.getElementById(prefix + title)?.contains(target),
+            );
+            if (section) setCurrent(section);
+          }}
+          onScroll={({ currentTarget }) => setCurrent(visibleDetail(currentTarget, prefix))}
+        >
           <DetailSection id={prefix + "执行过程"} icon={History} title="执行过程">
             <TaskIssueHistory task={task} error={safeErrorCode(latest?.error_code)} />
             <ExecutionHistory history={history} task={task} />
