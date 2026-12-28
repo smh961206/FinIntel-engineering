@@ -420,3 +420,43 @@ def test_native_segments_keep_unreproducible_ts(tmp_path: Path, container: str) 
     with pytest.raises(ValueError, match="TS 无法逐字节重建"):
         prove_replicas(folder, run, include_input=False)
     assert [sealed_digest(p) for p in paths] == before
+
+
+def test_packet_order_timing_and_track_boundaries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """同长度、同包数、同起止时间仍须逐轨比较顺序和时钟。"""
+    from finintel.recording import equivalence
+
+    lines = [
+        "#tb 0: 1/1000",
+        "#tb 1: 1/1000",
+        "#codec_id 0: h264",
+        "#codec_id 1: aac",
+        "#dimensions 0: 160x90",
+        "#sample_rate 1: 16000",
+        "#channel_layout_name 1: mono",
+        "0, 0, 0, 32, 10, " + "1" * 64,
+        "1, 0, 0, 32, 10, " + "2" * 64,
+        "0, 32, 32, 32, 10, " + "3" * 64,
+        "1, 32, 32, 32, 10, " + "4" * 64,
+    ]
+    monkeypatch.setattr(equivalence, "_packets", lambda *_: lines)
+    parts = [(Path("fixture"), 0, 64)]
+    video, audio = equivalence._tracks(parts, "matroska")
+    lines[-1] = lines[-1].replace("32, 32, 32", "34, 34, 32")
+    same, shifted = equivalence._tracks(parts, "matroska")
+    assert same == video
+    assert shifted.payload == audio.payload
+    assert shifted.timing != audio.timing
+    lines[-4] = lines[-4][:-64] + "3" * 64
+    lines[-2] = lines[-2][:-64] + "1" * 64
+    reordered, _ = equivalence._tracks(parts, "matroska")
+    assert reordered.payload != video.payload
+    assert reordered.timing == video.timing
+    with pytest.raises(ValueError, match="边界不符"):
+        equivalence._tracks([(Path("fixture"), 0, 70)], "matroska")
+    lines[-1] = lines[-1].replace("34, 34", "0, 0")
+    with pytest.raises(ValueError, match="时间不连续"):
+        equivalence._tracks(parts, "matroska")
+    lines[:] = [line for line in lines if not line.startswith("1,")]
+    with pytest.raises(ValueError, match="音视频缺失"):
+        equivalence._tracks(parts, "matroska")

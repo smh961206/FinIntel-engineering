@@ -1331,7 +1331,8 @@ tasks:
     evidence: [docs/development/M1-05.md, backend/tests/integration/test_recording_reclaim.py]
     requirement_documents: [docs/adr/ADR-134.md, docs/adr/ADR-322.md, docs/architecture/capture-media.md, docs/product/PRD.md]
     entry_gate: P0 离线验证提前，真实回收仍等 M1-02 passed、授权及逐文件证明。
-    scope: FLV、MP4、MPEG-TS 三组合成分卷可重建样本已验证。录制器双输出另两组 TS 重封装摘要不符，已验证拒绝回收。未启用生产自动回收。
+    scope: 本机 API 和 Web 已发布只读清理预览。临时库 FLV、MP4、MPEG-TS 通过逐轨等价和逐字节复现双重校验，两类单项通过反例均保留。真实自动回收关闭。
+    preview_20261228: bdc8c58c 合入，首场自然实播只读跟踪待样本，详见 docs/development/M1-05.md。
     remaining: 真实媒体等价证明、读取互斥、长场与故障恢复、双平台 CAP-10、DB-08、AT-014。
   M1-06:
     status: in_progress
