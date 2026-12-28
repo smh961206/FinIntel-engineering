@@ -1666,6 +1666,45 @@ paths:
           $ref: '#/components/responses/HTTP429'
         '503':
           $ref: '#/components/responses/HTTP503'
+  /live-sessions/{session_id}/polls:
+    get:
+      operationId: listLivePolls
+      tags: [live]
+      summary: 本场已提交的逐次轮询，按时间倒序，每页 30 条
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: before
+        in: query
+        required: false
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: 仅返回本场和本账号的轮询结果，旧场次不回填。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LivePollPage'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /live-sessions/{session_id}/playback:
     get:
       operationId: getLivePlayback
@@ -9575,6 +9614,28 @@ components:
         errno_name: {type: [string, 'null']}
         ffmpeg_error_code: {type: [string, 'null']}
         ffmpeg_exit_code: {type: [integer, 'null']}
+    LivePollEntry:
+      type: object
+      required: [id, checked_at, duration_ms, status, reason, next_at]
+      properties:
+        id: {type: string, format: uuid}
+        checked_at: {type: string, format: date-time}
+        duration_ms: {type: [integer, 'null'], minimum: 0}
+        status: {type: string, enum: [LIVE, OFFLINE, UNKNOWN]}
+        reason:
+          type: [string, 'null']
+          enum: [AUTH, BINDING, ERROR, LIMITED, PAUSED, VERIFY, null]
+        next_at: {type: [string, 'null'], format: date-time}
+    LivePollPage:
+      type: object
+      required: [session_id, items, next_cursor]
+      properties:
+        session_id: {type: string, format: uuid}
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LivePollEntry'
+        next_cursor: {type: [string, 'null'], format: uuid}
     RecordingRunTrace:
       type: object
       additionalProperties: false

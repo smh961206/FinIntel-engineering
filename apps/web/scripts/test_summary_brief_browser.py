@@ -232,6 +232,24 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
                 status=206 if interval else 200,
                 content_type="video/mp4",
             )
+        elif path == "/api/v1/live-sessions/" + session_id + "/polls":
+            older = bool(parsed.query)
+            route.fulfill(
+                json={
+                    "session_id": session_id,
+                    "items": [
+                        {
+                            "id": session_id,
+                            "checked_at": "2026-12-24T00:15:20Z",
+                            "duration_ms": 248,
+                            "status": "LIVE" if older else "UNKNOWN",
+                            "reason": None if older else "LIMITED",
+                            "next_at": "2026-12-24T00:15:25Z",
+                        }
+                    ],
+                    "next_cursor": None if older else session_id,
+                }
+            )
         elif path == content_path + "/live-summary":
             if state["final"]:
                 session["analysis_progress"].update(
@@ -272,6 +290,17 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     assert dialog.evaluate("""el =>
         [...el.querySelectorAll('[role=tabpanel], [data-dialog-section=body]')]
         .every(x => x.scrollWidth <= x.clientWidth)""")
+    toggle = dialog.get_by_role("button", name="逐次轮询记录")
+    toggle.click()
+    detail = dialog.get_by_role("list", name="逐次轮询明细")
+    expect(detail).to_contain_text("状态未知 · 平台限频")
+    expect(detail).to_contain_text("耗时 248 ms")
+    assert detail.evaluate("el => el.scrollWidth <= el.clientWidth")
+    dialog.get_by_role("button", name="更早记录").click()
+    expect(detail).to_contain_text("直播中")
+    dialog.get_by_role("button", name="返回最新").click()
+    expect(detail).to_contain_text("平台限频")
+    toggle.click()
     dialog.get_by_label("只看异常与恢复").check()
     expect(dialog).to_contain_text("重连后收到媒体")
     expect(dialog).not_to_contain_text("首片录像登记")

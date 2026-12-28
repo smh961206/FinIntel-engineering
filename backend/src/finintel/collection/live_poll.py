@@ -31,6 +31,7 @@ from finintel.collection.accounts import bump_creator
 from finintel.collection.bili_next import NextBili
 from finintel.collection.live_sessions import observe_session, reject_old_session
 from finintel.collection.monitor_limits import platform_cooldown
+from finintel.collection.poll_history import poll_entry
 from finintel.collection.rooms import (
     Observation,
     bilibili_room,
@@ -1179,6 +1180,34 @@ class LivePoll:
                 "diagnostic": diagnostic,
                 "errors": errors,
             }
+            # 关场时游标会解除关联。只接受这一轮刚刚关闭的本账号场次。
+            observed_id = session_data.get("session_id") if valid else None
+            if (
+                valid
+                and not observed_id
+                and result.status == "OFFLINE"
+                and prior.get("session_id")
+                and prior.get("revision") == revision
+            ):
+                try:
+                    previous_id = UUID(str(prior["session_id"]))
+                except ValueError:
+                    previous_id = None
+                closed = await db.get(LiveSession, previous_id) if previous_id else None
+                if closed and closed.ended_at == now and closed.account_id == row.id:
+                    observed_id = str(closed.id)
+            if observed_id:
+                db.add(
+                    poll_entry(
+                        UUID(str(observed_id)),
+                        row.id,
+                        result.status,
+                        reason,
+                        started,
+                        now,
+                        cursor.next_poll_at,
+                    )
+                )
             if result.status != "UNKNOWN" and reason is None and verified and verified[0].direct:
                 # 只保留刚刚通过目标与凭证检查的观测证明。下次失败或凭证变化时不沿用。
                 record = verified[1]

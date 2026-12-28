@@ -1089,6 +1089,18 @@ def test_live_poll_renews_before_slow_query_and_can_confirm_end(platform: Platfo
                     )
                 )
                 assert len(events) == 1
+            # 同场重复观测全部保留，包括最终关闭游标的那一轮，后续空闲轮询不串入。
+            from finintel.collection.poll_history import poll_page
+
+            async with context.database.session() as db:
+                page = await poll_page(db, live.id, None)
+                assert len(page.items) >= 2
+                assert page.items[-1].status == "LIVE"
+                assert all(row.status == "OFFLINE" for row in page.items[:-1])
+                assert all(row.duration_ms == 8000 for row in page.items)
+                assert page.items[0].checked_at == live.ended_at
+                assert len({row.id for row in page.items}) == len(page.items)
+                assert page.next_cursor is None
         finally:
             await context.close()
 

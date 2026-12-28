@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.binding import public_nickname
 from finintel.collection.live_sessions import NOT_RECORDED
+from finintel.collection.poll_history import LivePollPage, poll_page
 from finintel.db.base import UTCDateTime
 from finintel.db.models import (
     Creator,
@@ -1061,6 +1062,11 @@ def build_live_router(
     database: Database, require_session: Callable[..., Awaitable[Any]]
 ) -> APIRouter:
     router = APIRouter(tags=["live"], dependencies=[Depends(require_session)])
+
+    @router.get("/live-sessions/{session_id}/polls", operation_id="listLivePolls")
+    async def list_live_polls(session_id: UUID, before: UUID | None = None) -> LivePollPage:
+        async with database.session() as db:
+            return await poll_page(db, session_id, before)
 
     @router.get("/live-monitors", operation_id="listLiveMonitors")
     async def list_monitors() -> LiveMonitorPage:

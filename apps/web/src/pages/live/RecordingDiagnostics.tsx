@@ -27,6 +27,7 @@ import {
 } from "../../components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
 import { ProcessTimeline, RecordingFiles } from "./RecordingProcess";
+import { PollHistory } from "./PollHistory";
 import { DiagnosticGaps } from "./DiagnosticGaps";
 import type { GapPlayer } from "./confirmedGap";
 import { captureHealth, processData, type PlaybackEvidence } from "./recordingProcessData";
@@ -459,6 +460,7 @@ function DiagnosticReport({
           <TabsContent value="process" className="space-y-4">
             <ProcessTimeline data={process} run={run} result={result} warning={!!gap}>
               <DiagnosticGaps sessionId={s.id} playback={playback} onSeek={onSeek} known={!!gap} />
+              <PollHistory key={s.id} sessionId={s.id} ongoing={!s.ended_at} />
             </ProcessTimeline>
           </TabsContent>
           <TabsContent value="files" className="space-y-4">
