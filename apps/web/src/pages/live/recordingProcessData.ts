@@ -1,7 +1,12 @@
 import type { GapPlayer } from "./confirmedGap";
 import type { ApiSchemas } from "../../api/client";
 import { formatBeijingTime, formatBytes } from "../../lib/utils";
-import { archiveFailure, recordingStatus, sessionStatus } from "./sessionPresentation";
+import {
+  archiveFailure,
+  endedWithRecording,
+  recordingStatus,
+  sessionStatus,
+} from "./sessionPresentation";
 import { candidateFailureLabel, reasons, stopErrorLabel } from "./recordingLabels";
 
 type Session = ApiSchemas["LiveSession"];
@@ -161,20 +166,23 @@ function events(s: Session) {
   return items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
-function playbackLabel({ index, failed }: PlaybackEvidence) {
-  if (failed) return "回放索引读取失败";
-  if (!index) return "暂无回放索引";
-  const video = index.items.filter((item) => item.kind === "VIDEO").length;
+function playbackSummary(s: Session, { index, failed, stale }: PlaybackEvidence) {
+  if (failed) return { label: "回放索引读取失败", summary: "回放索引读取失败" };
+  if (stale || (index && index.session_id !== s.id))
+    return { label: "回放待确认", summary: "回放待确认" };
+  if (!index) return { label: "暂无回放索引", summary: "回放待确认" };
+  const video = index.items.filter((item) => item.kind === "VIDEO" && item.segment_id).length;
   const unavailable = index.items.filter((item) => item.kind === "UNAVAILABLE").length;
-  return (
+  const label =
     [
       index.live && "有直播回看窗口",
       video && "已索引 " + String(video) + " 段录像",
       unavailable && String(unavailable) + " 段不可用",
     ]
       .filter(Boolean)
-      .join(" · ") || "暂无可播放片段"
-  );
+      .join(" · ") || (archiveFailure(s) ? "封存失败，尚无可播放片段" : "暂无可播放片段");
+  const summary = !video ? "暂无可播放片段" : unavailable ? "部分录像不可用" : "有回放";
+  return { label, summary };
 }
 
 export function captureHealth(s: Session, stale = false) {
@@ -206,7 +214,9 @@ export function captureHealth(s: Session, stale = false) {
     label: state === "UNKNOWN" ? "录制状态待确认" : state,
     warning:
       archiveFailure(s) ||
-      ["录制中断", "录制失败", "需核查权限", "等待自动重试", "等待重连"].includes(state),
+      ["录像待核查", "录制中断", "录制失败", "需核查权限", "等待自动重试", "等待重连"].includes(
+        state,
+      ),
   };
 }
 
@@ -285,7 +295,10 @@ export function processData(s: Session, playback: PlaybackEvidence) {
   const files = inventory(s);
   const runs = s.recording_runs ?? [];
   const latest = runs.at(-1);
-  const status = [sessionStatus(s).label, recordingStatus(s).label].filter(Boolean).join(" · ");
+  const replay = playbackSummary(s, playback);
+  const status = endedWithRecording(s)
+    ? "已下播 · " + replay.summary
+    : [sessionStatus(s).label, recordingStatus(s).label].filter(Boolean).join(" · ");
   const archive = archiveFailure(s)
     ? latest?.mkv_count
       ? "封存异常，已有录像登记"
@@ -321,16 +334,7 @@ export function processData(s: Session, playback: PlaybackEvidence) {
           ],
         ]
       : []),
-    [
-      "本地回放",
-      archiveFailure(s) &&
-      playback.index &&
-      !playback.failed &&
-      !playback.index.live &&
-      !playback.index.items.length
-        ? "封存失败，尚无可播放片段"
-        : playbackLabel(playback),
-    ],
+    ["本地回放", replay.label],
     ["外部上传", "未接入上传服务"],
     ["多格式清理", files.released ? "已回收副本 " + files.released : "受保护 · 未启用自动回收"],
   ];

@@ -6,6 +6,7 @@ import { RecordingDiagnostics } from "./RecordingDiagnostics";
 import { it, expect, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { RecordingNotice } from "./RecordingNotice";
+import { processData } from "./recordingProcessData";
 import { matchesLiveSession } from "./sessionPresentation";
 import { StateBadge } from "../creatorUi";
 import { TaskStatusBadge } from "../../components/taskStatus";
@@ -1237,13 +1238,88 @@ it("下播封存失败与独立恢复分阶段提示，保留原错误和清理�
       }}
     />,
   );
-  expect(screen.getByText("已结束 · 录像已恢复")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "已下播 · 有回放" })).toBeVisible();
+  expect(screen.queryByText("已结束 · 录像已恢复")).toBeNull();
   expect(screen.getByText("恢复录像登记")).toBeVisible();
   expect(screen.getByText("已索引 1 段录像")).toBeVisible();
   expect(screen.getByText("已恢复 76 片，临时分片待复核")).toBeVisible();
   expect(screen.getByText(/受保护 · 未启用自动回收/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "复制诊断信息" }));
   const copy = await navigator.clipboard.readText();
+  expect(copy).toContain("已下播 · 有回放");
+  expect(copy).toContain("恢复录像登记");
   expect(copy).toContain("另有处理器记录（FFmpeg EARLY_EXIT）");
   expect(copy).toContain("FlvContinuityError");
 });
+
+it.each(["douyin", "bilibili"] as const)(
+  "%s 正常下播后独立登记与正常封存共用场次状态，播放结论只看同场索引",
+  (platform) => {
+    const closed: ApiSchemas["LiveSession"] = {
+      ...sample,
+      platform,
+      platform_state: "OFFLINE",
+      session_state: "CLOSED",
+      ended_at: "2026-12-18T01:18:00Z",
+      recording_state: "RECOVERED",
+      recording_stop_reason: null,
+      recording_validation_state: "PARTIAL",
+    };
+    const view = render(<SessionStatusBadge session={closed} inLink />);
+    expect(screen.getByText("已结束")).toBeVisible();
+    expect(matchesLiveSession(closed, "已下播 已录制")).toBe(true);
+    expect(matchesLiveSession(closed, "录制中断")).toBe(false);
+    view.rerender(<SessionStatusBadge session={closed} />);
+    expect(screen.getByText("已结束")).toBeVisible();
+    const index: ApiSchemas["LivePlayback"] = {
+      session_id: closed.id,
+      items: [{ kind: "VIDEO", segment_id: "v", start_ms: 0, end_ms: 50000 }],
+    };
+    for (const session of [
+      closed,
+      { ...closed, recording_state: "STOPPED", recording_stop_reason: "OFFLINE" as const },
+    ]) {
+      expect(processData(session, { index }).status).toBe("已下播 · 有回放");
+      expect(processData(session, { index, stale: true }).status).toBe("已下播 · 回放待确认");
+      expect(processData(session, { index, failed: true }).status).toBe(
+        "已下播 · 回放索引读取失败",
+      );
+      expect(processData(session, { index: { ...index, session_id: "other" } }).status).toBe(
+        "已下播 · 回放待确认",
+      );
+      expect(processData(session, { index: { ...index, items: [] } }).status).toBe(
+        "已下播 · 暂无可播放片段",
+      );
+      expect(
+        processData(session, {
+          index: {
+            ...index,
+            items: [
+              ...index.items,
+              { kind: "UNAVAILABLE", segment_id: null, start_ms: 50000, end_ms: 52000 },
+            ],
+          },
+        }).status,
+      ).toBe("已下播 · 部分录像不可用");
+    }
+    view.rerender(
+      <SessionStatusBadge
+        session={{
+          ...closed,
+          session_state: "SUSPECT_END",
+          ended_at: null,
+          recording_state: "INTERRUPTED",
+          recording_stop_reason: "FAILURE",
+          recording_validation_state: "PENDING",
+        }}
+      />,
+    );
+    expect(screen.getByText("等待下播确认 · 录像待核查")).toBeVisible();
+    view.rerender(
+      <SessionStatusBadge
+        session={{ ...closed, recording_state: "INTERRUPTED", recording_stop_reason: "NETWORK" }}
+      />,
+    );
+    expect(screen.getByText("已结束 · 录制中断")).toBeVisible();
+  },
+);

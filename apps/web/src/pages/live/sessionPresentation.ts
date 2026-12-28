@@ -71,8 +71,37 @@ export function archiveFailure(s: Session) {
   return error?.stage === "FINALIZE" || error?.stage === "PUBLISH";
 }
 
+function stoppedNormally(s: Session) {
+  return (
+    s.recording_state === "STOPPED" &&
+    (!s.recording_stop_reason || ["OFFLINE", "STREAM_ENDED"].includes(s.recording_stop_reason))
+  );
+}
+
+// 下播由平台和场次共同确认。独立登记修复的是封存结果，不代表直播曾中断。
+export function endedWithRecording(s: Session) {
+  return (
+    s.session_state === "CLOSED" &&
+    s.platform_state === "OFFLINE" &&
+    !!s.ended_at &&
+    s.recorded_ms > 0 &&
+    ((s.recording_state === "RECOVERED" && !s.recording_stop_reason) || stoppedNormally(s))
+  );
+}
+
 export function recordingStatus(s: Session) {
+  if (endedWithRecording(s)) return { manual: false, label: "已录制" };
   if (archiveFailure(s)) return { manual: false, label: "录像封存失败" };
+  // 列表不含逐次错误，待核验不能断言曾经断流。详情有明确的取流错误时仍按原故障展示。
+  if (
+    s.platform_state === "OFFLINE" &&
+    s.recording_state === "INTERRUPTED" &&
+    s.recording_validation_state === "PENDING" &&
+    s.recording_stop_reason === "FAILURE" &&
+    !s.recording_runs?.at(-1)?.stop_error &&
+    !s.recording_quality?.stop_error
+  )
+    return { manual: false, label: "录像待核查" };
   if (s.recording_state === "RECOVERED" && s.recording_validation_state === "PARTIAL")
     return { manual: false, label: "录像已恢复" };
   if (recordingInputStalled(s)) return { manual: false, label: "媒体接收停滞" };
@@ -91,12 +120,10 @@ export function recordingStatus(s: Session) {
 
 export function showsRecordingStatus(s: Session) {
   const ended = !!s.ended_at || s.session_state === "CLOSED";
-  const stoppedNormally =
-    s.recording_state === "STOPPED" &&
-    (!s.recording_stop_reason || ["STREAM_ENDED", "OFFLINE"].includes(s.recording_stop_reason));
   return (
     s.recording_state !== "UNKNOWN" &&
-    !(ended && (stoppedNormally || s.recording_state === "NOT_RECORDED"))
+    !endedWithRecording(s) &&
+    !(ended && (stoppedNormally(s) || s.recording_state === "NOT_RECORDED"))
   );
 }
 
@@ -204,6 +231,7 @@ export function matchesLiveSession(
     end,
     range,
     startKind,
+    endedWithRecording(s) ? "已下播" : null,
     label,
     recording,
     label && recording ? `${label} · ${recording}` : null,
