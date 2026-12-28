@@ -11,7 +11,9 @@ export function ProcessTimeline({
   run,
   result,
   warning,
+  children,
 }: {
+  children: React.ReactNode;
   data: Data;
   run: string;
   result: string;
@@ -44,6 +46,7 @@ export function ProcessTimeline({
           {data.recent}
         </p>
       )}
+      {children}
       <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_17rem]">
         <section className="surface-panel min-w-0 p-3 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">

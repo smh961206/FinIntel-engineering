@@ -1151,3 +1151,25 @@ it("按当前运行收件和同代租约显示健康状态，过期、停滞和�
   );
   expect(screen.getByRole("status", { name: "录制健康" })).toHaveTextContent("诊断更新失败");
 });
+
+it("清理页区分共享保护和已核对的实收，不提供整场删除操作", async () => {
+  const user = userEvent.setup();
+  const props = {
+    ...sample,
+    session_state: "CLOSED" as const,
+    recording_cleanup_blocks: ["有其他媒体引用同一文件"],
+  };
+  const view = render(<RecordingDiagnostics session={props} gapPending={false} />);
+  await user.click(screen.getByRole("button", { name: "录制诊断" }));
+  await user.click(screen.getByRole("tab", { name: "文件与清理" }));
+  expect(screen.getByText(/有其他媒体引用同一文件/)).toBeVisible();
+  expect(screen.queryByText("已完成副本回收")).toBeNull();
+  view.rerender(
+    <RecordingDiagnostics
+      session={{ ...props, recording_cleanup_blocks: [], recording_reclaimed_bytes: 4096 }}
+      gapPending={false}
+    />,
+  );
+  expect(screen.getByText(/已删除的副本合计 4.0 KiB/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /删除|立即清理/ })).toBeNull();
+});

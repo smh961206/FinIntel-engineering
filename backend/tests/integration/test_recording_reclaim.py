@@ -214,12 +214,33 @@ async def _exercise(root: Path) -> None:
             await prepare(database, root, sid)
         async with database.session() as db, db.begin():
             (await db.get_one(MediaArtifact, shared.id)).released_at = now
+            current = await db.get_one(RecordingRun, rid)
+            current.process_info = {**current.process_info, "synthetic": False}
+        with pytest.raises(ValueError, match="合成样本"):
+            await prepare(database, root, sid)
+        async with database.session() as db, db.begin():
+            current = await db.get_one(RecordingRun, rid)
+            current.process_info = {**current.process_info, "synthetic": True}
         alias = root / "shared.ts"
         os.link(ts, alias)
         with pytest.raises(ValueError, match="独占"):
             await prepare(database, root, sid)
         alias.unlink()
         assert await prepare(database, root, sid, include_input=True) == total
+        # 计划后其他账号开播，同样禁止进入文件阶段。
+        _, _, another = await create_live(database)
+        with pytest.raises(ValueError, match="直播、录制或租约"):
+            await advance(database, root, sid)
+        assert ts.exists()
+        assert raw.exists()
+        assert part.exists()
+        async with database.session() as db, db.begin():
+            active = await db.get_one(LiveSession, another)
+            active.state, active.ended_at, active.platform_state = (
+                "CLOSED",
+                datetime.now(UTC),
+                "OFFLINE",
+            )
         # 模拟改名后、数据库事务提交前退出。重试只能接管原来的文件。
         ts.rename(folder / (".reclaim-" + ts.name))
         assert not await advance(database, root, sid)
@@ -231,6 +252,13 @@ async def _exercise(root: Path) -> None:
             await advance(database, root, sid)
         async with database.session() as db, db.begin():
             (await db.get_one(MediaArtifact, artifact.id)).pinned = False
+        original_mkv = mkv.read_bytes()
+        mkv.write_bytes(original_mkv[:-1])
+        with pytest.raises(ValueError, match="正式录像内容变化"):
+            await advance(database, root, sid)
+        assert raw.exists()
+        assert part.exists()
+        mkv.write_bytes(original_mkv)
         for _ in range(5):
             done = await advance(database, root, sid)
         assert done

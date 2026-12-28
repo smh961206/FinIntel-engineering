@@ -457,8 +457,9 @@ function DiagnosticReport({
           className="space-y-4 p-4 focus-visible:-outline-offset-2 sm:p-5"
         >
           <TabsContent value="process" className="space-y-4">
-            <DiagnosticGaps sessionId={s.id} playback={playback} onSeek={onSeek} known={!!gap} />
-            <ProcessTimeline data={process} run={run} result={result} warning={!!gap} />
+            <ProcessTimeline data={process} run={run} result={result} warning={!!gap}>
+              <DiagnosticGaps sessionId={s.id} playback={playback} onSeek={onSeek} known={!!gap} />
+            </ProcessTimeline>
           </TabsContent>
           <TabsContent value="files" className="space-y-4">
             <RecordingFiles data={process} />

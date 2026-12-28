@@ -29,7 +29,7 @@ from finintel.db.models import (
 from finintel.db.session import Database
 from finintel.live_media_cleanup import recording_media_delete_blocker
 
-from .archive_check import check_clip
+from .archive_check import check_run
 from .diagnostics import _folder
 from .reclaim_status import PLAN_PREFIX, protections
 from .replicas import Replica, _archive, _fingerprint, _identity, prove_replicas
@@ -159,11 +159,12 @@ def _prove(
     root: Path, run: RecordingRun, blobs: list[MediaBlob], include_input: bool
 ) -> list[dict[str, Any]]:
     folder = root / run.id.hex
-    _, videos = _archive(folder, run)
+    with _folder(folder):
+        _, videos = _archive(folder, run)
     for v, b in zip(videos, blobs, strict=True):
         if v.digest != b.sha256 or v.size != b.size_bytes:
             raise ValueError("登记摘要不符")
-        check_clip(root, b, v.start_ms - videos[0].start_ms)
+    check_run(root, run, list(zip(videos, blobs, strict=True)))
     return [
         {"run": str(run.id), **asdict(file)}
         for file in prove_replicas(folder, run, include_input=include_input)

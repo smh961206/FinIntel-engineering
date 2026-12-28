@@ -52,7 +52,8 @@ function recentIssue(runs: Run[]) {
     (r) =>
       r.run_no > run.run_no &&
       r.first_at &&
-      (!run.ended_at || Date.parse(r.first_at) >= Date.parse(run.ended_at)),
+      run.ended_at &&
+      Date.parse(r.first_at) >= Date.parse(run.ended_at),
   );
   const recovery = next
     ? "第 " + String(next.run_no) + " 次运行已收到媒体"
@@ -302,7 +303,7 @@ export function processData(s: Session, playback: PlaybackEvidence) {
       : []),
     ["本地回放", playbackLabel(playback)],
     ["外部上传", "未接入上传服务"],
-    ["多格式清理", files.released ? "已核销文件 " + files.released : "受保护 · 未启用自动回收"],
+    ["多格式清理", files.released ? "已回收副本 " + files.released : "受保护 · 未启用自动回收"],
   ];
   const text = [
     status,
