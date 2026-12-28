@@ -234,10 +234,18 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
     progress.click()
     parent = page.get_by_role("dialog", name="AI 处理进度")
     trigger = parent.get_by_role("button", name="重新处理", exact=True)
+    original = parent.element_handle()
+    progress_body = parent.locator('[data-dialog-section="body"]')
+    saved = progress_body.evaluate("el => { el.scrollTop = 96; return el.scrollTop }")
     trigger.click()
     dialog = page.get_by_role("dialog")
 
     def check_layout() -> None:
+        # get_by_role 会排除被 aria-hidden 遮住的父弹窗，另查实际节点和遮罩。
+        expect(page.locator('[role="dialog"]')).to_have_count(1)
+        expect(page.locator(".fi-dialog-overlay")).to_have_count(1)
+        if dialog.get_by_role("heading", name="重新生成总结").count() == 0:
+            assert dialog.evaluate("(node, previous) => node === previous", original)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert dialog.evaluate("""root => [root, ...root.querySelectorAll(
             '[data-dialog-section], dl, dd, select, button'
@@ -288,11 +296,24 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
     dialog.get_by_role("button", name="修改范围").click()
     expect(segment).to_be_checked()
     expect(segment).to_be_focused()
-    dialog.get_by_role("button", name="取消").click()
+    dialog.get_by_role("button", name="返回进度").click()
     expect(parent).to_be_visible()
     expect(trigger).to_be_focused()
+    assert progress_body.evaluate("el => el.scrollTop") == saved
+    check_layout()
+    trigger.click()
+    expect(segment).to_be_checked()
+    expect(segment).to_be_focused()
+    check_layout()
+    dialog.get_by_role("button", name="关闭", exact=True).click()
+    expect(page.locator('[role="dialog"]')).to_have_count(0)
+    expect(page.locator(".fi-dialog-overlay")).to_have_count(0)
+    expect(progress).to_be_focused()
+    progress.click()
+    trigger.click()
+    expect(segment).not_to_be_checked()
     page.keyboard.press("Escape")
-    expect(parent).to_be_hidden()
+    expect(page.locator('[role="dialog"]')).to_have_count(0)
     expect(progress).to_be_focused()
     routes[f"/contents/{key(2)}/live-summary"] = {
         "session_id": key(1),

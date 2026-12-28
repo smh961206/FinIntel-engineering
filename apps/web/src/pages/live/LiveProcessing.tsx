@@ -1,9 +1,10 @@
 import { summaryBadge, summaryBusy, summaryTiming } from "./summaryState";
-import { useEffect, useState } from "react";
-import { CircleAlert, CircleCheck, ListChecks } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { CircleAlert, CircleCheck, ListChecks, RotateCw } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
 import {
+  reprocessBusy,
   sessionTasksActive,
   failedGroups,
   stageFailed,
@@ -27,6 +28,8 @@ import {
 import { cn, formatBeijingTime } from "../../lib/utils";
 
 import { liveTaskHref } from "../taskPresentation";
+import { ReprocessForm } from "./LiveReprocess";
+import type { ReprocessDraft } from "./useReprocessSegments";
 import { MediaCoverage } from "./MediaCoverage";
 import { liveDelay } from "./sessionPresentation";
 import { sessionTasksHref } from "./sessionTasks";
@@ -369,10 +372,10 @@ export function LiveProcessing({
   session,
   defaultOpen = false,
   reportIssue,
-  reprocess,
+  allowReprocess = false,
 }: {
   session: ApiSchemas["LiveSession"];
-  reprocess?: React.ReactNode;
+  allowReprocess?: boolean;
   defaultOpen?: boolean;
   reportIssue?: string | undefined;
 }) {
@@ -389,13 +392,43 @@ export function LiveProcessing({
   useEffect(() => {
     setSeenError(seenProcessingError(session.id, errorKey));
   }, [session.id, errorKey]);
-  if (!rawRows && !session.task_groups?.length && !delay && !progress && !reprocess) return null;
+  const [open, setOpen] = useState(defaultOpen);
+  const [editing, setEditing] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [draft, setDraft] = useState<ReprocessDraft>();
+  const content = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const scrollTop = useRef(0);
+  const busy = reprocessBusy(session);
+
+  useLayoutEffect(() => {
+    const dialog = content.current;
+    if (!open || !dialog) return;
+    if (editing) {
+      // 返回选片时，列表可能已经把焦点放回上次选择。
+      if (!dialog.contains(document.activeElement))
+        dialog
+          .querySelector<HTMLElement>('input:checked, [data-dialog-section="footer"] button')
+          ?.focus({ preventScroll: true });
+    } else if (draft) {
+      const body = dialog.querySelector('[data-dialog-section="body"]');
+      if (body) body.scrollTop = scrollTop.current;
+      (trigger.current ?? dialog).focus({ preventScroll: true });
+    }
+  }, [open, editing, draft]);
+  if (!rawRows && !session.task_groups?.length && !delay && !progress && !allowReprocess && !open)
+    return null;
   const hasSummaryRow = rows.some((row) => row.kind === "live.summary");
   return (
     <Dialog
-      defaultOpen={defaultOpen}
-      onOpenChange={(open) => {
-        if (open && error) {
+      open={open}
+      onOpenChange={(next) => {
+        if (submitting) return;
+        setOpen(next);
+        if (!next) return;
+        setEditing(false);
+        setDraft(undefined);
+        if (error) {
           rememberProcessingError(session.id, errorKey);
           setSeenError(true);
         }
@@ -427,67 +460,99 @@ export function LiveProcessing({
           )}
         </Button>
       </DialogTrigger>
-      <DialogContent variant="large">
-        <DialogHeader>
-          <DialogTitle icon={ListChecks}>AI 处理进度</DialogTitle>
-          <DialogDescription>
-            按业务阶段查看本场 AI 处理状态、错误统计和已登记覆盖率。
-          </DialogDescription>
-        </DialogHeader>
-        <DialogBody className="space-y-4">
-          <ProcessingOverview rows={rows} progress={progress} />
-          {delay && (
-            <p
-              role="status"
-              className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-xs text-warning"
-            >
-              本场 {delay}
-            </p>
-          )}
-          {progress && <MediaCoverage progress={progress} />}
-          {rows.length || progress ? (
-            <section className="space-y-2">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-sm font-semibold">处理阶段与分支</h3>
-                <span className="text-xs text-muted">点击次数或项数查看对应任务</span>
-              </div>
-              <ul aria-label="本场任务状态" className="space-y-2">
-                {rows.map((row) => (
-                  <StageCard
-                    key={row.kind}
-                    sessionId={session.id}
-                    row={row}
-                    summary={row.kind === "live.summary" ? progress : undefined}
-                  />
-                ))}
-                {progress && !hasSummaryRow && (
-                  <SummaryOnlyCard progress={progress} sessionId={session.id} />
+      <DialogContent
+        ref={content}
+        variant="large"
+        className={editing ? "h-[min(680px,var(--cap))]" : undefined}
+      >
+        {editing ? (
+          <ReprocessForm
+            session={session}
+            busy={busy || !allowReprocess}
+            setSubmitting={setSubmitting}
+            draft={draft}
+            onBack={(value) => {
+              setDraft(value);
+              setEditing(false);
+            }}
+          />
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle icon={ListChecks}>AI 处理进度</DialogTitle>
+              <DialogDescription>
+                按业务阶段查看本场 AI 处理状态、错误统计和已登记覆盖率。
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody className="space-y-4">
+              <ProcessingOverview rows={rows} progress={progress} />
+              {delay && (
+                <p
+                  role="status"
+                  className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-xs text-warning"
+                >
+                  本场 {delay}
+                </p>
+              )}
+              {progress && <MediaCoverage progress={progress} />}
+              {rows.length || progress ? (
+                <section className="space-y-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-sm font-semibold">处理阶段与分支</h3>
+                    <span className="text-xs text-muted">点击次数或项数查看对应任务</span>
+                  </div>
+                  <ul aria-label="本场任务状态" className="space-y-2">
+                    {rows.map((row) => (
+                      <StageCard
+                        key={row.kind}
+                        sessionId={session.id}
+                        row={row}
+                        summary={row.kind === "live.summary" ? progress : undefined}
+                      />
+                    ))}
+                    {progress && !hasSummaryRow && (
+                      <SummaryOnlyCard progress={progress} sessionId={session.id} />
+                    )}
+                  </ul>
+                  <p className="text-[11px] leading-5 text-muted">
+                    已恢复表示后续任务已补齐原失败内容。待处理只统计尚未恢复的失败。待对账表示外部调用结果尚未确认，系统不会自动重发。重试只统计同一任务追加的执行次数。
+                  </p>
+                </section>
+              ) : (
+                <p className="text-sm text-secondary">本场暂无处理任务。</p>
+              )}
+            </DialogBody>
+            <DialogFooter className="justify-between">
+              <DialogClose asChild>
+                <Link
+                  className="inline-flex items-center rounded-md px-2 py-1.5 text-xs font-medium text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  to={sessionTasksHref(session.id)}
+                >
+                  查看本场全部任务
+                </Link>
+              </DialogClose>
+              <div className="flex flex-wrap gap-2">
+                {allowReprocess && !busy && (
+                  <Button
+                    ref={trigger}
+                    onClick={() => {
+                      scrollTop.current =
+                        content.current?.querySelector('[data-dialog-section="body"]')?.scrollTop ??
+                        0;
+                      setEditing(true);
+                    }}
+                  >
+                    <RotateCw aria-hidden />
+                    重新处理
+                  </Button>
                 )}
-              </ul>
-              <p className="text-[11px] leading-5 text-muted">
-                已恢复表示后续任务已补齐原失败内容。待处理只统计尚未恢复的失败。待对账表示外部调用结果尚未确认，系统不会自动重发。重试只统计同一任务追加的执行次数。
-              </p>
-            </section>
-          ) : (
-            <p className="text-sm text-secondary">本场暂无处理任务。</p>
-          )}
-        </DialogBody>
-        <DialogFooter className="justify-between">
-          <DialogClose asChild>
-            <Link
-              className="inline-flex items-center rounded-md px-2 py-1.5 text-xs font-medium text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-              to={sessionTasksHref(session.id)}
-            >
-              查看本场全部任务
-            </Link>
-          </DialogClose>
-          <div className="flex flex-wrap gap-2">
-            {reprocess}
-            <DialogClose asChild>
-              <Button>关闭</Button>
-            </DialogClose>
-          </div>
-        </DialogFooter>
+                <DialogClose asChild>
+                  <Button>关闭</Button>
+                </DialogClose>
+              </div>
+            </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

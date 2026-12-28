@@ -32,9 +32,20 @@ export function unavailable(row: Segment, stage: Stage) {
   return stage === "correction" && !row.corrected_version_id;
 }
 
-export function useReprocessSegments(contentId: string, stage: Stage, enabled: boolean) {
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState("");
+export type ReprocessDraft = {
+  stage: Exclude<Stage, "summary">;
+  query: string;
+  selected: string;
+};
+
+export function useReprocessSegments(
+  contentId: string,
+  stage: Stage,
+  enabled: boolean,
+  draft?: ReprocessDraft,
+) {
+  const [query, setQuery] = useState(draft?.query ?? "");
+  const [selected, setSelected] = useState(draft?.selected ?? "");
   const term = query.trim().toLowerCase();
   const settled = useDebouncedValue(term);
   const at = timeAt(settled);
