@@ -35,6 +35,7 @@ from finintel.runtime.ledger_usage import registered_bill_targets
 from finintel.runtime.models import PromptUsage, TaskSort, TaskSummary
 from finintel.runtime.states import TASK_TERMINAL_STATES, TaskState
 from finintel.runtime.task_delivery import center_state, recovered_failure_clause
+from finintel.runtime.task_reconciliation import TERMS, pending_kind
 from finintel.runtime.task_replacements import replacements
 from finintel.task_stages import (
     STAGE_LABELS,
@@ -285,10 +286,13 @@ def focus_clauses(now: datetime) -> dict[TaskFocus, ColumnElement[bool]]:
         "waiting": Task.state.in_(
             ("WAITING_DEPENDENCY", "WAITING_BUDGET", "WAITING_AUTH", "RETRY_WAITING")
         ),
-        "attention": or_(
-            and_(Task.state == "FAILED", ~recovered_failure_clause(), ~archive_marker()),
-            reconciliation_clause(),
-            Task.state.in_(("WAITING_BUDGET", "WAITING_AUTH")),
+        "attention": and_(
+            ~pending_kind("DELIVERED"),
+            or_(
+                and_(Task.state == "FAILED", ~recovered_failure_clause(), ~archive_marker()),
+                reconciliation_clause(),
+                Task.state.in_(("WAITING_BUDGET", "WAITING_AUTH")),
+            ),
         ),
         "partial": center_state() == "PARTIAL_SUCCESS",
         "completed_today": and_(
@@ -315,6 +319,7 @@ async def scope_counts(
         "unresolved": _unrecovered(),
         "archived": and_(_unrecovered(), archive_marker()),
         "reconciling": reconciliation_clause(),
+        **{f"{kind.lower()}_pending": pending_kind(kind) for kind in TERMS.values()},
     }
     metrics: dict[str, ColumnElement[bool]] = dict(historical)
     metrics.update(clauses.items())

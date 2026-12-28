@@ -621,14 +621,17 @@ async def _check(platform: str) -> None:
             overlap = chapters(1, refs[0])
             await db.flush()
             assert await read_delivery(db, [within_page, overlap]) == ({within_page.id}, set())
-            await _check_receipts(db, content, review)
+            doc.current_version_id = version_id
+            await _check_receipts(db, content, review, publisher, version_id)
             await _check_expanded_topics(db, content, topic, flow)
             await db.rollback()
     finally:
         await database.dispose()
 
 
-async def _check_receipts(db: AsyncSession, content: UUID, review: dict[str, Any]) -> None:
+async def _check_receipts(
+    db: AsyncSession, content: UUID, review: dict[str, Any], publisher: Task, version_id: UUID
+) -> None:
     now = datetime.now(UTC)
     periods = [
         BudgetPeriod(
@@ -654,7 +657,11 @@ async def _check_receipts(db: AsyncSession, content: UUID, review: dict[str, Any
         db.add(task)
         await db.flush()
         attempt = TaskAttempt(
-            task_id=task.id, attempt_no=1, fence=1, state="SUCCEEDED", ended_at=now
+            task_id=task.id,
+            attempt_no=1,
+            fence=1,
+            state="FAILED" if task.state == "FAILED" else "SUCCEEDED",
+            ended_at=now,
         )
         db.add(attempt)
         await db.flush()
@@ -682,7 +689,7 @@ async def _check_receipts(db: AsyncSession, content: UUID, review: dict[str, Any
             budget_currency="CNY",
             fx_rate=Decimal("1"),
             pricing_snapshot={},
-            quality="reported",
+            quality="reconciled" if "basis" in usage else "reported",
             usage={"simulated": False, "real_supplier_spend": True, **usage},
         )
         db.add(ledger)
@@ -698,6 +705,95 @@ async def _check_receipts(db: AsyncSession, content: UUID, review: dict[str, Any
             result_manifest=result,
         )
 
+    from fastapi import HTTPException
+
+    from finintel.runtime.exception_receipts import OPERATION
+    from finintel.runtime.exception_review import change_review, read_reviews
+    from finintel.runtime.task_reconciliation import classifications
+
+    async def category(owner: Task) -> str | None:
+        await db.flush()
+        return await db.scalar(
+            select(classifications.c.kind).where(classifications.c.task_id == owner.id)
+        )
+
+    source = {"failure": {"side_effect_state": "unknown"}}
+    old = record("live.summary", source)
+    old.state = "FAILED"
+    old.created_at = publisher.created_at - timedelta(hours=1)
+    unknown = AgentRun(
+        agent_kind="PT-010", model_snapshot={}, input_manifest={}, state="UNKNOWN_EXTERNAL"
+    )
+    await charge(old, unknown, Decimal("0.02"), {"basis": "reserved_upper_bound"})
+    assert await category(old) == "DELIVERY"
+    db.add(
+        AuditLog(
+            actor="operator",
+            operation=OPERATION,
+            object_id=old.id,
+            changes={
+                "finding": "DELIVERED_PENDING",
+                "revision": old.revision,
+                "publisher": str(publisher.id),
+                "publisher_revision": publisher.revision,
+                "version": str(version_id),
+            },
+        )
+    )
+    assert await category(old) == "DELIVERED"
+    _, total, counts = await scope_counts(
+        db,
+        select(Task).where(Task.id == old.id),
+        TaskFilters(include_summary=True, focus="attention"),
+    )
+    assert counts
+    assert not total
+    assert counts.delivered_pending == counts.reconciling == 1
+    with pytest.raises(HTTPException) as denied:
+        await change_review(db, old.id, True, "new")
+    assert denied.value.status_code == 409
+    db.add(
+        UsageReservation(
+            agent_run_id=unknown.id,
+            request_key=str(uuid4()),
+            day_budget_id=periods[0].id,
+            month_budget_id=periods[1].id,
+            estimated_amount=Decimal("0.01"),
+            state="submitted",
+        )
+    )
+    assert await category(old) == "BILLING"
+
+    page = record("live.summary", source)
+    page.state = "FAILED"
+    page.control_reason = "PUBLICATION_FAILED"
+    page.input_manifest = {"semantic_inputs": {"code": "PT-004"}}
+    run4 = AgentRun(agent_kind="PT-004", model_snapshot={}, input_manifest={}, state="VALIDATED")
+    bill = await charge(page, run4, Decimal("0.01"), {}, str(uuid4()))
+    proof = {
+        "finding": "LOCAL_FAILURE",
+        "revision": page.revision,
+        "basis": "legacy_page_reported",
+        "run": str(run4.id),
+    }
+    db.add(AuditLog(actor="operator", operation=OPERATION, object_id=page.id, changes=proof))
+    assert await category(page) == "OTHER"
+    assert not await read_reviews(db, [page], set(), set())
+    db.add(
+        AuditLog(
+            actor="operator",
+            operation=OPERATION,
+            object_id=page.id,
+            changes={**proof, "ledger": str(bill.id)},
+        )
+    )
+    assert await category(page) is None
+    stamp = (await read_reviews(db, [page], set(), set()))[page.id].tag
+    assert stamp
+    await change_review(db, page.id, True, stamp)
+    await db.flush()
+    assert (await read_reviews(db, [page], set(), set()))[page.id].archived
+    assert page.state == "FAILED"
     refused = {
         **review["candidate"],
         "agent_run_id": str(uuid4()),

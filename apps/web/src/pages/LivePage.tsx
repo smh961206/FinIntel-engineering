@@ -76,6 +76,7 @@ import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
 import { ReadFailure } from "../components/ReadFailure";
 import { CopyValue, ManualCopy } from "../components/CopyValue";
+import { useSyncedBookmarks } from "./live/useSyncedBookmarks";
 import { LiveWorkbench } from "./live/LiveWorkbench";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { useTabState } from "../stores/tabState";
@@ -271,6 +272,10 @@ function Documents({
   const canPlay =
     !playbackDenied &&
     (verified || (playbackAllowed && playback.isFetchedAfterMount && playback.isSuccess));
+  const bookmarks = useSyncedBookmarks(
+    session.id,
+    canPlay && !!(playback.data?.live || playback.data?.items.length),
+  );
   if (canPlay !== verified) setVerified(canPlay);
   const transcriptFailed = transcript.isError || !!repeated;
   // 已经读到末页时，新增文字可能刚好滚入下一页。首次打开长场仍按需翻页。
@@ -285,6 +290,7 @@ function Documents({
   }, [cursor, id, transcript, transcriptFailed]);
   return (
     <LiveWorkbench
+      bookmarks={bookmarks}
       progressSeek={progressSeek}
       diagnosticPlayer={diagnosticPlayer}
       taskStart={taskStart}
@@ -397,10 +403,21 @@ function LiveRecord({ id }: { id: string }) {
   });
   const refreshDetail = detail.refetch;
   const wasInspecting = useRef(inspecting);
+  // 仅复用本次进入后仍新鲜的完整终态快照。继续遵守查询失效和实时轮询。
+  const canReuseProgress =
+    detail.isFetchedAfterMount &&
+    detail.isSuccess &&
+    !detail.isFetching &&
+    !detail.isStale &&
+    detail.data.session_state === "CLOSED" &&
+    detail.data.ai_state === "SUCCESS" &&
+    liveDetailInterval(detail.data) === false &&
+    !!detail.data.processing &&
+    !!detail.data.stage_health?.every((stage) => stage.counts);
   useEffect(() => {
-    if (inspecting && !wasInspecting.current) void refreshDetail();
+    if (inspecting && !wasInspecting.current && !canReuseProgress) void refreshDetail();
     wasInspecting.current = inspecting;
-  }, [inspecting, refreshDetail]);
+  }, [inspecting, refreshDetail, canReuseProgress]);
   // 与 Documents 共用查询函数，断线重建快照时任一订阅者都能安全重读。
   const playbackEvidence = useQuery({
     queryKey: ["live", id, "playback"],

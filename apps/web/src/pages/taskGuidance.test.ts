@@ -266,3 +266,20 @@ it("归档和来源缺失保留原始失败，外部结果待核优先", () => {
   expect(taskDisplayState(t)).toBe("RECONCILE");
   expect(taskStatusInfo(t).title).toContain("后续任务已交付");
 });
+
+it.each([
+  ["BILLING", "费用待核", "有费用尚未结清"],
+  ["DELIVERED", "后续任务已交付", "无需重做"],
+  ["DELIVERY", "交付待核", "旧稿不能证明"],
+  ["OTHER", "其他待核", "原调用"],
+] as const)("待核分类 %s 优先于旧归档及补交标记", (kind, title, advice) => {
+  const t = failedTask("live.summary", "ANALYSIS_FAILED");
+  t.context.historical_state = "RECONCILING";
+  t.context.reconciliation_kind = kind;
+  t.context.archived = true;
+  t.context.exception_status = "DELIVERED_PENDING";
+  expect(taskDisplayState(t)).toBe(kind + "_PENDING");
+  expect(taskStatusInfo(t).title).toContain(title);
+  expect(taskGuidance(t)?.advice).toContain(advice);
+  expect(taskGuidance(t)?.advice).toContain("请勿重复提交");
+});

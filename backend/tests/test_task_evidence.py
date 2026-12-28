@@ -45,3 +45,29 @@ def test_short_refs_require_exact_versions_and_order() -> None:
     assert not page_included(manifest, lines[::-1])
     assert not page_included({**manifest, "input_version_ids": versions[:-1]}, lines)
     assert not page_included(manifest, (lines[0], lines[0]))
+
+
+def test_legacy_page_order_and_versions() -> None:
+    from typing import Any
+
+    from finintel.runtime.legacy_page_review import covering_pages
+
+    def segment(keys: str) -> dict[str, Any]:
+        return {
+            "anchors": {"count": len(keys), "hashes": list(keys)},
+            "input_version_ids": list(keys),
+        }
+
+    one, two = uuid4(), uuid4()
+    src = segment("abcd")
+    first = (1, one, segment("xa"))
+    second = (2, two, segment("bcdy"))
+    assert covering_pages(src, [second, first]) == [str(one), str(two)]
+    assert covering_pages(src, [first]) == []
+    assert covering_pages(src, [first, first, second]) == []
+    assert covering_pages(src, [first, (3, two, segment("bcd"))]) == []
+    for bad in ["bcdc", "bdc", "bc", "abcd"]:
+        assert covering_pages(src, [first, (2, two, segment(bad))]) == []
+    assert (
+        covering_pages(src, [first, (2, two, {**segment("bcd"), "input_version_ids": ["b"]})]) == []
+    )

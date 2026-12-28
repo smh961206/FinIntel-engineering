@@ -87,6 +87,7 @@ from finintel.runtime.task_filters import (
     scope_counts,
 )
 from finintel.runtime.task_paging import latest_attempt_times, task_page
+from finintel.runtime.task_reconciliation import TERMS, pending_kind
 from finintel.runtime.task_replacements import replacements
 from finintel.search import contains, label_selected, search_terms
 from finintel.task_stages import (
@@ -167,7 +168,7 @@ _DELIVERY_TERMS = {
     "SUCCESS": "SUCCESS",
 }
 
-_HISTORY_TERMS = ("已归档", "已替代", "已取消", "待对账", "未恢复失败")
+_HISTORY_TERMS = (*TERMS, "待核总数", "已归档", "已替代", "已取消", "待对账", "未恢复失败")
 _RECOVERED_TERMS = ("已恢复", "历史失败，已恢复", "历史失败已恢复")
 
 TASK_CONTROL_LABELS = {
@@ -205,6 +206,12 @@ def task_search_filter(
                 continue
         if state_term := _DELIVERY_TERMS.get(term.upper()):
             clauses.append(center_state() == state_term)
+            continue
+        if term in TERMS:
+            clauses.append(pending_kind(TERMS[term]))
+            continue
+        if term == "待核总数":
+            clauses.append(reconciliation_clause())
             continue
         if term == "已归档":
             clauses.append(and_(_unrecovered(), archive_marker()))

@@ -139,7 +139,9 @@ async def call_evidence(db: AsyncSession, t: Task) -> tuple[str, AgentRun | None
     if (
         last.agent_kind
         != {
-            "live.summary": "PT-010",
+            "live.summary": "PT-004"
+            if t.input_manifest.get("semantic_inputs", {}).get("code") == "PT-004"
+            else "PT-010",
             "live.topics": "PT-003",
             "transcript.reading_layout": "PT-026",
         }[t.kind]

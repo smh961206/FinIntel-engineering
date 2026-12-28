@@ -293,10 +293,42 @@ def verify(
             }
         )
 
+    saved: dict[int, dict[str, object]] = {}
+    revision = 0
+
     def intercept(route: Route) -> None:
+        nonlocal revision
         parsed = urlsplit(route.request.url)
         path = parsed.path
-        if parsed.netloc != "lookup.invalid" or route.request.method != "GET":
+        if (
+            parsed.netloc == "lookup.invalid"
+            and path == f"/api/v1/live-sessions/{key(1)}/bookmarks"
+        ):
+            if route.request.method == "PUT" and check_modes:
+                assert (
+                    route.request.headers.get("x-csrf-token")
+                    == fixtures["sessionFixture"]["csrf_token"]
+                )
+                if route.request.headers.get("if-match") != f'"bookmarks-{revision}"':
+                    route.fulfill(status=412)
+                    return
+                change = route.request.post_data_json
+                for ms in change["times"]:
+                    if change["action"] == "remove":
+                        saved.pop(ms // 1000)
+                    elif change["action"] == "note":
+                        saved[ms // 1000]["note"] = change["note"]
+                    else:
+                        saved.setdefault(ms // 1000, {"ms": ms, "note": ""})
+                revision += 1
+            elif route.request.method != "GET":
+                errors.append("非预期收藏写入")
+                route.abort()
+                return
+            route.fulfill(
+                json={"revision": revision, "items": [saved[k] for k in sorted(saved)]}
+            )
+        elif parsed.netloc != "lookup.invalid" or route.request.method != "GET":
             errors.append("非预期请求")
             route.abort()
         elif path == f"/live/{key(1)}":
@@ -523,6 +555,54 @@ def verify(
             assert video.evaluate(
                 "v=>v.videoWidth>0 && v.paused && Math.abs(v.currentTime-0.8)<0.08"
             )
+            bookmark_button = media.get_by_role("button", name="重点收藏", exact=True)
+            activate(bookmark_button)
+            panel = page.get_by_role("dialog", name="本场重点收藏")
+            activate(panel.get_by_role("button", name="编辑备注 00:00:00"))
+            panel.get_by_role("textbox").fill("关注经营现金流")
+            activate(panel.get_by_role("button", name="保存备注"))
+            expect(panel.get_by_text("关注经营现金流")).to_be_visible()
+            # 新浏览器没有共享存储，旧版本遗留的同秒时间不能覆盖备注。
+            second = browser.new_context(service_workers="block")
+            second.route("**/*", intercept)
+            second.add_init_script(
+                f"localStorage.setItem('finintel.live.bookmarks.{key(1)}','[833]')"
+            )
+            peer = second.new_page()
+            peer.set_default_timeout(8000)
+            peer.goto(page.url)
+            peer.get_by_role("button", name="重点收藏", exact=True).click()
+            expect(peer.get_by_text("关注经营现金流")).to_be_visible()
+            expect(peer.locator("[data-bookmark]")).to_have_count(1)
+            peer.get_by_role("button", name="编辑备注 00:00:00").click()
+            peer.get_by_role("textbox", name="重点备注", exact=False).fill(
+                "核对存货变化"
+            )
+            peer.get_by_role("button", name="保存备注").click()
+            expect(peer.get_by_text("核对存货变化")).to_be_visible()
+            second.close()
+            activate(panel.get_by_role("button", name="刷新收藏"))
+            expect(panel.get_by_text("核对存货变化")).to_be_visible()
+            activate(panel.get_by_role("button", name="设为 A 点 00:00:00"))
+            video.evaluate("v=>v.currentTime=1.6")
+            page.wait_for_function(ready)
+            activate(bookmark_button)
+            activate(panel.get_by_role("button", name="设当前为 B 点"))
+            expect(panel.get_by_role("button", name="退出循环")).to_be_visible()
+            page.keyboard.press("Escape")
+            page.wait_for_function(
+                """()=>{const v=document.querySelector('video:not([hidden])');
+               if(!v||v.paused||v.seeking)return false;
+               if(window.lastTime>1.25 && v.currentTime<1.15)window.wraps=(window.wraps||0)+1;
+               window.lastTime=v.currentTime;
+               return window.wraps>=2;
+            }""",
+                timeout=10000,
+            )
+            video.evaluate("v=>v.pause()")
+            activate(bookmark_button)
+            activate(panel.get_by_role("button", name="退出循环"))
+            expect(media.locator("[data-loop-range]")).to_have_count(0)
             page.reload()
             page.wait_for_function(ready)
             activate(media.get_by_role("button", name="重点收藏", exact=True))
@@ -536,7 +616,10 @@ def verify(
             expect(media.locator("[data-bookmark]")).to_have_count(0)
             assert not errors, errors
             context.close()
-            print(width, "剧场切换、纯音频续位、重点收藏刷新后定位和移除通过")
+            print(
+                width,
+                "剧场、纯音频、双浏览器同步和备注、A-B 两次回绕、刷新定位及移除通过",
+            )
             return
         if check_preview:
             caption = media.get_by_role("note", name="视频字幕")

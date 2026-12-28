@@ -549,6 +549,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/live-sessions/{session_id}/bookmarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取本场重点与备注 */
+        get: operations["listLiveBookmarks"];
+        /** 按版本更新重点、备注或合并本机旧收藏 */
+        put: operations["updateLiveBookmarks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/live-sessions/{session_id}/playback": {
         parameters: {
             query?: never;
@@ -3166,6 +3184,21 @@ export interface components {
             start_ms: number;
             end_ms: number;
         };
+        LiveBookmark: {
+            ms: number;
+            note: string;
+        };
+        LiveBookmarks: {
+            revision: number;
+            items: components["schemas"]["LiveBookmark"][];
+        };
+        /** @description merge 合并旧时间点且不恢复已删除项，其他操作只接收一个时间点。note 为空字符串可清除备注。 */
+        LiveBookmarkChange: {
+            /** @enum {string} */
+            action: "add" | "remove" | "note" | "merge";
+            times: number[];
+            note: string;
+        };
         LivePlayback: {
             live?: components["schemas"]["LiveWindow"] | null;
             /** Format: uuid */
@@ -4171,6 +4204,11 @@ export interface components {
              */
             replacement_task_id?: string | null;
             /**
+             * @description 待核对细分。费用未决优先，其次区分已补交但原响应待核、交付待核和其他待核。仅供展示。
+             * @enum {unknown}
+             */
+            reconciliation_kind?: "BILLING" | "DELIVERED" | "DELIVERY" | "OTHER" | null;
+            /**
              * @description 材料已释放、待核对、可检查重做、已补齐但旧响应待核或已核实交付。
              * @enum {unknown}
              */
@@ -4777,7 +4815,7 @@ export interface components {
             active: number;
             /** @description 等待前置、预算、授权或重试。 */
             waiting: number;
-            /** @description 未恢复失败、等待预算或授权，以及外部结果未知待对账的重试等待。普通自动重试不算需要处理。 */
+            /** @description 未归档且未恢复的失败、等待预算或授权及待核对的任务。已核实补交且无未决费用的旧响应、普通自动重试不算需要处理。 */
             attention: number;
             /** @description 部分完成。 */
             partial: number;
@@ -4791,8 +4829,16 @@ export interface components {
             cancelled?: number;
             /** @description 未恢复失败，排除待对账。 */
             unresolved?: number;
-            /** @description 外部结果仍需核对。 */
+            /** @description 仍待核对的总数，含已补交但原调用待核的历史记录。 */
             reconciling?: number;
+            /** @description 待核任务中仍有在途或未知费用。 */
+            billing_pending?: number;
+            /** @description 业务已补交，原调用响应待核。仍可查阅，不再计入需要处理。 */
+            delivered_pending?: number;
+            /** @description 已按上限核账，原响应和本次交付仍待核实。 */
+            delivery_pending?: number;
+            /** @description 其余待核记录。 */
+            other_pending?: number;
             /** @description 状态成功且更新时间在北京时间今天内。 */
             completed_today: number;
         };
@@ -6808,6 +6854,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LivePollPage"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    listLiveBookmarks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前版本和按场次绝对时间排序的重点 */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveBookmarks"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    updateLiveBookmarks: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+                /** @description "bookmarks-{revision}" */
+                "If-Match": string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveBookmarkChange"];
+            };
+        };
+        responses: {
+            /** @description 当前版本和按场次绝对时间排序的重点 */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveBookmarks"];
                 };
             };
             400: components["responses"]["HTTP400"];

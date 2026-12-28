@@ -1,11 +1,19 @@
-import { Bookmark, List, X } from "lucide-react";
-import { useState } from "react";
+import { Bookmark, List, X, Pencil, Repeat2, RefreshCw } from "lucide-react";
+import { useId, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
+import { Button } from "../../components/ui/button";
+import { Textarea } from "../../components/ui/textarea";
+import type { SyncedBookmarks } from "./useSyncedBookmarks";
+import type { PlaybackLoop } from "./playbackLoop";
 import { cn } from "../../lib/utils";
 import type { useBookmarks } from "./useBookmarks";
 
 export function BookmarkActions({
   bookmarks,
+  sync,
+  loop,
+  loopMessage,
+  selectLoop,
   position,
   current,
   format,
@@ -15,17 +23,38 @@ export function BookmarkActions({
   fullscreen,
 }: {
   bookmarks: ReturnType<typeof useBookmarks>;
+  sync: SyncedBookmarks | undefined;
+  loop: PlaybackLoop | null;
+  loopMessage: string;
+  selectLoop: (ms: number | null) => void;
   position: number | null;
   current: () => number | null;
-  format: (ms: number) => string;
+  format: (ms: number, precise?: boolean) => string;
   available: (ms: number) => boolean;
   label: (ms: number) => string | undefined;
   jump: (ms: number) => void;
   fullscreen: boolean;
 }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  const editorId = useId();
   const [open, setOpen] = useState(false);
   const { marks, error, update } = bookmarks;
+  const [draft, setDraft] = useState<{
+    ms: number;
+    original: string;
+    text: string;
+    revision: number;
+  } | null>(null);
+  const selectingEnd = loop?.end === null;
+  const point = selectingEnd ? "B" : "A";
+  const latest = sync?.items.find((item) => item.ms === draft?.ms);
+  const stale = !!draft && latest?.note !== draft.original;
+  const busy = sync?.busy ?? false;
+  function choose(ms: number | null) {
+    if (ms === null) return;
+    selectLoop(ms);
+    if (!selectingEnd) setOpen(false);
+  }
   const selected =
     position !== null && marks.some((ms) => Math.floor(ms / 1000) === Math.floor(position / 1000));
   const action = selected ? "取消当前重点" : "收藏当前重点";
@@ -37,7 +66,7 @@ export function BookmarkActions({
         aria-pressed={selected}
         title={action}
         className="grid size-8 place-items-center rounded-control hover:bg-white/15 disabled:opacity-40 pointer-coarse:h-11"
-        disabled={position === null}
+        disabled={position === null || busy}
         onClick={() => {
           const ms = current();
           if (ms !== null)
@@ -52,14 +81,24 @@ export function BookmarkActions({
           className={cn("size-4", selected && "fill-amber-300 text-amber-300")}
         />
       </button>
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (next && !busy) sync?.refresh();
+        }}
+      >
         <PopoverTrigger
           aria-label="重点收藏"
-          title="查看本场重点收藏"
+          title="重点收藏与 A-B 循环"
           className="flex h-8 min-w-8 items-center justify-center gap-1 rounded-control px-1 hover:bg-white/15 data-[state=open]:bg-white/20 pointer-coarse:h-11"
         >
-          <List aria-hidden className="size-4" />
-          {marks.length > 0 && (
+          {loop ? (
+            <span className="font-medium text-amber-300">{selectingEnd ? "A" : "A-B"}</span>
+          ) : (
+            <List aria-hidden className="size-4" />
+          )}
+          {!loop && marks.length > 0 && (
             <span aria-live="polite" className="text-amber-300 tabular-nums @max-[20rem]:sr-only">
               {marks.length}
             </span>
@@ -69,51 +108,215 @@ export function BookmarkActions({
           container={fullscreen ? container : null}
           align="end"
           aria-label="本场重点收藏"
-          className="w-80 p-3 text-sm"
+          className="w-[23rem] p-3 text-sm"
         >
-          <h3 className="font-medium">重点收藏 · {marks.length}</h3>
-          <p className="mt-1 text-xs text-muted">仅保存在此浏览器，收藏不会延长录像保留期。</p>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-medium">重点收藏 · {marks.length}</h3>
+            {sync && (
+              <Button
+                type="button"
+                size="compact"
+                variant="ghost"
+                disabled={busy && !error}
+                onClick={sync.refresh}
+                aria-label="刷新收藏"
+              >
+                <RefreshCw aria-hidden />
+                {busy && !error ? "同步中" : "刷新"}
+              </Button>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-muted">
+            {sync
+              ? "同一服务内同步，收藏不会延长录像保留期。"
+              : "仅保存在此浏览器，收藏不会延长录像保留期。"}
+          </p>
           {error && (
             <p role="alert" className="pt-2 text-xs text-danger">
               {error}
             </p>
           )}
-          {!marks.length && !error && (
-            <p className="py-5 text-center text-muted">点击书签图标，收藏当前播放位置</p>
-          )}
-          {open && (
-            <ul className="app-scrollbar mt-2 max-h-[40dvh] divide-y divide-border overflow-y-auto">
-              {marks.map((ms) => {
-                const canPlay = available(ms);
-                const time = format(ms);
-                return (
-                  <li className="flex items-center gap-1" key={ms}>
-                    <button
+          {draft && sync ? (
+            <div className="mt-3 space-y-2">
+              <label className="text-xs font-medium" htmlFor={editorId}>
+                重点备注 · {format(draft.ms, true)}
+              </label>
+              <Textarea
+                id={editorId}
+                rows={4}
+                autoFocus
+                maxLength={500}
+                value={draft.text}
+                placeholder="记录这段内容的要点…"
+                onChange={(event) => setDraft({ ...draft, text: event.target.value })}
+              />
+              {stale && (
+                <div role="alert" className="text-xs break-words text-danger">
+                  {latest ? (
+                    <>
+                      <p>其他设备已修改，最新备注为「{latest.note || "空"}」</p>
+                      <Button
+                        type="button"
+                        size="compact"
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            original: latest.note,
+                            revision: sync.revision ?? draft.revision,
+                          })
+                        }
+                      >
+                        保留我的草稿继续编辑
+                      </Button>
+                    </>
+                  ) : (
+                    "该重点已被移除，草稿仅供复制。"
+                  )}
+                </div>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                <span className="mr-auto text-xs text-muted">{draft.text.length} / 500</span>
+                <Button
+                  type="button"
+                  size="compact"
+                  disabled={busy && !error}
+                  onClick={() => setDraft(null)}
+                >
+                  取消
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="compact"
+                  disabled={busy || stale}
+                  onClick={() => {
+                    void sync
+                      .note(draft.ms, draft.text, sync.revision ?? draft.revision)
+                      .then((saved) => {
+                        if (saved) setDraft(null);
+                      });
+                  }}
+                >
+                  保存备注
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="my-2 rounded-lg bg-surface-muted p-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="mr-auto inline-flex items-center gap-1 text-xs font-medium">
+                    <Repeat2 className="size-4" aria-hidden />
+                    A-B 循环
+                  </span>
+                  {!loop?.end && (
+                    <Button
                       type="button"
-                      className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-control px-1 text-left hover:bg-surface-muted disabled:text-muted"
-                      disabled={!canPlay}
-                      onClick={() => {
-                        setOpen(false);
-                        jump(ms);
-                      }}
+                      size="compact"
+                      disabled={position === null}
+                      onClick={() => choose(current())}
                     >
-                      <span className="shrink-0 font-medium tabular-nums">{time}</span>
-                      <span className="truncate text-xs">
-                        {canPlay ? label(ms) || "从这里播放" : "录像暂不可用"}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="grid size-9 shrink-0 place-items-center rounded-control text-muted hover:bg-surface-muted pointer-coarse:size-11"
-                      aria-label={"移除重点 " + time}
-                      onClick={() => update(ms, true)}
-                    >
-                      <X aria-hidden className="size-4" />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+                      设当前为 {point} 点
+                    </Button>
+                  )}
+                  {loop && (
+                    <Button type="button" size="compact" onClick={() => selectLoop(null)}>
+                      {selectingEnd ? "取消选点" : "退出循环"}
+                    </Button>
+                  )}
+                </div>
+                {loop && (
+                  <p role="status" className="mt-1 text-xs tabular-nums text-accent">
+                    A {format(loop.start, true)} ·{" "}
+                    {loop.end === null ? "请选择稍后的 B 点" : "B " + format(loop.end, true)}
+                  </p>
+                )}
+                {loopMessage && (
+                  <p role="alert" className="mt-1 text-xs text-danger">
+                    {loopMessage}
+                  </p>
+                )}
+              </div>
+              {!marks.length && !error && !busy && (
+                <p className="py-4 text-center text-muted">点击书签图标，收藏当前播放位置</p>
+              )}
+              {open && (
+                <ul className="app-scrollbar max-h-[40dvh] divide-y divide-border overflow-y-auto">
+                  {marks.map((ms, index) => {
+                    const canPlay = available(ms);
+                    const time = format(ms);
+                    const note = sync?.items[index]?.note ?? "";
+                    return (
+                      <li key={ms} className="flex items-center gap-0.5 py-1">
+                        <button
+                          type="button"
+                          className="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center rounded-control px-1 text-left hover:bg-surface-muted disabled:text-muted"
+                          disabled={!canPlay}
+                          onClick={() => {
+                            setOpen(false);
+                            jump(ms);
+                          }}
+                        >
+                          <span className="font-medium tabular-nums text-accent">{time}</span>
+                          {note && (
+                            <span className="line-clamp-2 w-full text-xs break-words">{note}</span>
+                          )}
+                          {(!note || !canPlay) && (
+                            <span className="w-full truncate text-xs text-muted">
+                              {canPlay ? label(ms) || "从这里播放" : "录像暂不可用"}
+                            </span>
+                          )}
+                        </button>
+                        {!loop?.end && (
+                          <Button
+                            type="button"
+                            size="iconCompact"
+                            variant="ghost"
+                            disabled={!canPlay}
+                            aria-label={"设为 " + point + " 点 " + time}
+                            title={"设为 " + point + " 点"}
+                            onClick={() => choose(ms)}
+                          >
+                            {point}
+                          </Button>
+                        )}
+                        {sync && (
+                          <Button
+                            type="button"
+                            size="iconCompact"
+                            variant="ghost"
+                            disabled={busy}
+                            title="编辑备注"
+                            aria-label={"编辑备注 " + time}
+                            onClick={() =>
+                              setDraft({
+                                ms,
+                                original: note,
+                                text: note,
+                                revision: sync.revision ?? 0,
+                              })
+                            }
+                          >
+                            <Pencil aria-hidden />
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="iconCompact"
+                          variant="ghost"
+                          disabled={busy}
+                          title="移除重点"
+                          aria-label={"移除重点 " + time}
+                          onClick={() => update(ms, true)}
+                        >
+                          <X aria-hidden />
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
           )}
         </PopoverContent>
       </Popover>

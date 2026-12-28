@@ -226,7 +226,7 @@ def test_task_list_aggregates_before_cursor_and_uses_one_read_only_snapshot(
             assert "finintel.tasks.kind = 'live_segment.asr'" in sql
             assert "tasks.created_at >= '2026-01-01 00:00:00+00:00'" in sql
             assert "tasks.created_at < '2026-01-02 00:00:00+00:00'" in sql
-        assert count.count("FILTER (WHERE") == (11 if include_summary else 0)
+        assert count.count("FILTER (WHERE") == (15 if include_summary else 0)
         assert "LIMIT" not in count
         assert "02:00:00" not in count
         assert "LIMIT 2" in page

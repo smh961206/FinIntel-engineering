@@ -1744,6 +1744,60 @@ paths:
           $ref: '#/components/responses/HTTP429'
         '503':
           $ref: '#/components/responses/HTTP503'
+  /live-sessions/{session_id}/bookmarks:
+    get:
+      operationId: listLiveBookmarks
+      tags: [live]
+      summary: 读取本场重点与备注
+      parameters:
+      - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: 当前版本和按场次绝对时间排序的重点
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LiveBookmarks'}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '404': {$ref: '#/components/responses/HTTP404'}
+        '409': {$ref: '#/components/responses/HTTP409'}
+        '412': {$ref: '#/components/responses/HTTP412'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
+    put:
+      operationId: updateLiveBookmarks
+      tags: [live]
+      summary: 按版本更新重点、备注或合并本机旧收藏
+      parameters:
+      - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      - {name: If-Match, in: header, required: true, description: '"bookmarks-{revision}"', schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LiveBookmarkChange'}
+      responses:
+        '200':
+          description: 当前版本和按场次绝对时间排序的重点
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LiveBookmarks'}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '404': {$ref: '#/components/responses/HTTP404'}
+        '409': {$ref: '#/components/responses/HTTP409'}
+        '412': {$ref: '#/components/responses/HTTP412'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
   /live-sessions/{session_id}/playback:
     get:
       operationId: getLivePlayback
@@ -9631,6 +9685,35 @@ components:
         run_id: {type: string, format: uuid}
         start_ms: {type: integer, minimum: 0}
         end_ms: {type: integer, minimum: 1}
+    LiveBookmark:
+      type: object
+      additionalProperties: false
+      required: [ms, note]
+      properties:
+        ms: {type: integer, minimum: 0, maximum: 9007199254740991}
+        note: {type: string, maxLength: 500}
+    LiveBookmarks:
+      type: object
+      additionalProperties: false
+      required: [revision, items]
+      properties:
+        revision: {type: integer, minimum: 0}
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/LiveBookmark'}
+    LiveBookmarkChange:
+      type: object
+      additionalProperties: false
+      required: [action, times, note]
+      description: merge 合并旧时间点且不恢复已删除项，其他操作只接收一个时间点。note 为空字符串可清除备注。
+      properties:
+        action: {type: string, enum: [add, remove, note, merge]}
+        times:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: {type: integer, minimum: 0, maximum: 9007199254740991}
+        note: {type: string, maxLength: 500}
     LivePlayback:
       type: object
       additionalProperties: false
@@ -11367,6 +11450,9 @@ components:
           type: [string, 'null']
           format: uuid
           description: 同场同范围输入更新后，经核实已交付的可见后继任务。仅用于展示。
+        reconciliation_kind:
+          enum: [BILLING, DELIVERED, DELIVERY, OTHER, null]
+          description: 待核对细分。费用未决优先，其次区分已补交但原响应待核、交付待核和其他待核。仅供展示。
         exception_status:
           enum: [SOURCE_LOST, REVIEW_REQUIRED, REPROCESS, DELIVERED_PENDING, RECOVERED, null]
           description: 材料已释放、待核对、可检查重做、已补齐但旧响应待核或已核实交付。
@@ -12730,7 +12816,7 @@ components:
         attention:
           type: integer
           minimum: 0
-          description: 未恢复失败、等待预算或授权，以及外部结果未知待对账的重试等待。普通自动重试不算需要处理。
+          description: 未归档且未恢复的失败、等待预算或授权及待核对的任务。已核实补交且无未决费用的旧响应、普通自动重试不算需要处理。
         partial:
           type: integer
           minimum: 0
@@ -12758,7 +12844,23 @@ components:
         reconciling:
           type: integer
           minimum: 0
-          description: 外部结果仍需核对。
+          description: 仍待核对的总数，含已补交但原调用待核的历史记录。
+        billing_pending:
+          type: integer
+          minimum: 0
+          description: 待核任务中仍有在途或未知费用。
+        delivered_pending:
+          type: integer
+          minimum: 0
+          description: 业务已补交，原调用响应待核。仍可查阅，不再计入需要处理。
+        delivery_pending:
+          type: integer
+          minimum: 0
+          description: 已按上限核账，原响应和本次交付仍待核实。
+        other_pending:
+          type: integer
+          minimum: 0
+          description: 其余待核记录。
         completed_today:
           type: integer
           minimum: 0

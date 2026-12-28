@@ -13,6 +13,8 @@ from finintel.db.models import (
     Document,
     DocumentVersion,
     LiveSession,
+    MediaArtifact,
+    MediaHold,
     MediaSegment,
     SourceAnchor,
     Task,
@@ -23,7 +25,9 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.live_health import stage_overview
+from finintel.live_read import detail_query
 from finintel.processing_results import ProcessingSnapshot
+from finintel.recording.reclaim_status import protections
 from finintel.runtime.service import task_search_filter
 from finintel.runtime.task_filters import TaskFilters
 from finintel.timeline.progress import read_progress
@@ -36,6 +40,59 @@ pytestmark = [
 
 def test_processing_snapshot() -> None:
     asyncio.run(exercise())
+
+
+def test_progress_requires_matching_asr_evidence_for_every_audio_file() -> None:
+    asyncio.run(check_audio_evidence())
+
+
+async def check_audio_evidence() -> None:
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        sid = await seed_ended(database)
+        other = await seed_ended(database)
+        async with database.session() as db:
+            live = await db.get_one(LiveSession, sid)
+            live.state = "CLOSED"
+            foreign = (await db.get_one(LiveSession, other)).content_id
+            first, second = await db.scalars(
+                select(MediaArtifact.id).where(MediaArtifact.content_id == live.content_id)
+            )
+            label = "转写未全部成功或仍占用音频"
+            now = datetime.now(UTC)
+
+            async def check(blocked: bool) -> None:
+                await db.flush()
+                row = (await db.execute(detail_query(sid))).one()
+                assert row.cleanup_checks[label] is blocked
+                assert await db.scalar(select(protections(sid)[label])) is blocked
+
+            await check(True)
+            for artifact, content, state, reason, released in (
+                (first, live.content_id, "SUCCESS", "asr", now),
+                (first, live.content_id, "SUCCESS", "asr", now),
+                (second, foreign, "SUCCESS", "asr", now),
+                (second, live.content_id, "FAILED", "asr", now),
+                (second, live.content_id, "SUCCESS", "other", now),
+                (second, live.content_id, "SUCCESS", "asr", None),
+            ):
+                task = Task(
+                    kind="live_segment.asr",
+                    content_id=content,
+                    state=state,
+                    idempotency_key=str(uuid4()),
+                )
+                db.add(task)
+                await db.flush()
+                hold = MediaHold(
+                    artifact_id=artifact, task_id=task.id, reason=reason, released_at=released
+                )
+                db.add(hold)
+                await check(True)
+            hold.released_at = now
+            await check(False)
+    finally:
+        await database.dispose()
 
 
 async def exercise() -> None:

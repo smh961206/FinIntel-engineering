@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
+import { TaskSummaryBar } from "./TaskSummaryBar";
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
 import { taskStateLabels } from "../components/taskStatus";
@@ -2072,4 +2073,30 @@ it.each([
   await user.click(remove);
   await waitFor(() => expect(requests).toHaveLength(1));
   expect(location.search).toBe("");
+});
+
+it("待核总数保留已补交，明确提示无需处理", () => {
+  render(
+    <TaskSummaryBar
+      summary={{
+        active: 0,
+        waiting: 0,
+        attention: 1,
+        partial: 0,
+        completed_today: 0,
+        recovered: 0,
+        reconciling: 9,
+        delivered_pending: 8,
+        delivery_pending: 1,
+        billing_pending: 0,
+        other_pending: 0,
+      }}
+      focus={undefined}
+      onChange={() => {}}
+    />,
+  );
+  const stats = screen.getByLabelText("历史任务核验");
+  for (const value of ["待核总数9", "交付待核1", "费用待核0", "已补交待核8", "其他待核0"])
+    expect(stats).toHaveTextContent(value);
+  expect(screen.getByText(/已补交待核仅保留/)).toBeVisible();
 });

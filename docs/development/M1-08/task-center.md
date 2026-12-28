@@ -113,3 +113,14 @@
 - 详情快捷入口与「更多详情 → 关联任务」共用按需读取。支持前后页、局部重试、进入其他任务并返回来源分片。入口、焦点和降级规则见[交互分册](../../design/ui-ux/tasks.md#只读任务详情)。保持既有三分区，四区改版另行验收。
 - [隔离库用例](../../../backend/tests/integration/test_task_slice.py)覆盖同号跨场、不同段、跨窗邻文、旧稿与人工新版、仅同场、重复运行、结果引用、隐藏任务与场次、跨任务游标和末页空结果。[页面回归](../../../apps/web/src/pages/TaskSliceTrace.test.tsx)覆盖按需读取、跨阶段返回、翻页重试和错场保护。[浏览器脚本](../../../apps/web/scripts/test_task_detail_browser.py)检查六种宽度、快捷定位与 Esc 焦点恢复。
 - 本批没有迁移或部署。独立发布时先 API 后 Web，回退顺序相反。未验登录后的真实历史数据、长场查询延迟、真机和跨入口原句定位。运行清单与结果均缺少版本证据的旧任务无法确认用稿。UI-037 仍在进行，UI-041、UI-042 保留独立联验。下一步为校对逐处差异与输入稿版本对照。
+
+### 同片追溯的离线验证
+
+功能提交 `d167dc00`，在独立分支同步主线 `ef46d8f2` 后复测。保留主线的待核费用说明、已补交分类和播放重点接口。以下命令均退出 0，使用模拟业务数据，未连接生产库或外部供应商。
+
+| 范围 | 检查与结果 |
+| --- | --- |
+| 数据与读取 | `bash scripts/test_m1_pipeline.sh --ai-progress` 在临时 PG17.12 通过 10 项。`python -B -m pytest -q -p no:cacheprovider backend/tests/test_task*.py backend/tests/test_openapi_contract.py` 通过 138 项。变更的后端文件通过 Ruff 检查、格式检查和 mypy |
+| Web | 在 apps/web 执行 `pnpm api:check`、`pnpm docs:check`（8 项）及 `pnpm build`。构建仍有既有大包提示。合并前本次页面文件通过 ESLint 与 Prettier 检查 |
+| 组件与返回 | `pnpm exec vitest run --maxWorkers=1 src/pages/TaskSliceTrace.test.tsx src/pages/TaskTrace.test.tsx src/pages/TasksPage.test.tsx src/pages/taskListScope.test.tsx src/pages/promptUsage.test.tsx` 通过 141 项。合并前多次联跑出现首屏等待失败（退出 1），同片文件单跑 4 项通过。保留原等待时限和断言，合并后的五文件联跑通过 |
+| 浏览器 | `python -B scripts/test_task_detail_browser.py` 使用隔离 Chrome、构建产物和模拟响应。320、390、768、1024、1280、1440 像素及原生缩放回归通过 |

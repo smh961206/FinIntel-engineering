@@ -12,11 +12,21 @@ export { taskStateLabels };
 
 export function TaskCenterBadge({ task }: { task: Task }) {
   const state = taskDisplayState(task);
-  if (state === "ARCHIVED" || state === "RECOVERED" || state === "REPLACED")
+  if (
+    state === "DELIVERED_PENDING" ||
+    state === "ARCHIVED" ||
+    state === "RECOVERED" ||
+    state === "REPLACED"
+  )
     return <StatusBadge tone="neutral">{taskCenterLabels[state]}</StatusBadge>;
   if (state === "SOURCE_LOST" || state === "UNDELIVERED")
     return <StatusBadge tone="danger">{taskCenterLabels[state]}</StatusBadge>;
-  if (state === "RECONCILE")
+  if (
+    state === "RECONCILE" ||
+    state === "DELIVERY_PENDING" ||
+    state === "BILLING_PENDING" ||
+    state === "OTHER_PENDING"
+  )
     return <StatusBadge tone="warning">{taskCenterLabels[state]}</StatusBadge>;
   if (state === "SUCCESS")
     return <StatusBadge tone="success">{taskCenterLabels[state]}</StatusBadge>;

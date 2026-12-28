@@ -39,6 +39,7 @@ def reviewable(task: Task) -> bool:
         and task.content_id is not None
         and (
             task_stage(task.kind, task.input_manifest) in STAGE_LABELS
+            or task_stage(task.kind, task.input_manifest) == "legacy.final_timeline"
             or (
                 task.kind == "prompt.test.rebuild"
                 and task.control_reason == "PROMPT_REVIEW_SOURCE_UNAVAILABLE"
@@ -80,6 +81,18 @@ async def read_reviews(
         if rebuilds
         else set()
     )
+    legacy_ids = [
+        t.id for t in failed if task_stage(t.kind, t.input_manifest) == "legacy.final_timeline"
+    ]
+    if legacy_ids:
+        verified = set(
+            await db.scalars(
+                select(receipts.c.task_id).where(
+                    receipts.c.task_id.in_(legacy_ids), receipts.c.finding == "LOCAL_FAILURE"
+                )
+            )
+        )
+        failed = [t for t in failed if t.id not in legacy_ids or t.id in verified]
     markers = {
         r.key: r.value
         for r in await db.scalars(

@@ -113,6 +113,7 @@ def verify(context, width, height, *, native_zoom=False):
             "started_at": item["updated_at"],
             "ended_at": "2026-12-14T00:30:00Z",
         },
+        session + "/bookmarks": {"revision": 0, "items": []},
         session + "/playback": {
             "session_id": live,
             "items": [

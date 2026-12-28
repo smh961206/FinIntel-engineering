@@ -29,6 +29,7 @@ import { TranscriptSearchProgress, type TranscriptPagination } from "./Transcrip
 import { useReading } from "./useReading";
 import { SelectionActions } from "./ReadingTools";
 import { advanceSubtitle, buildSubtitleTracks, type SubtitleCue } from "./subtitleTracks";
+import type { SyncedBookmarks } from "./useSyncedBookmarks";
 import { Playback, type PlayerMode } from "./Playback";
 import {
   canReadSummary,
@@ -73,6 +74,7 @@ type Topic = ApiSchemas["TimelineEntry"];
 const maxSliceLookupPages = 10;
 
 interface Props {
+  bookmarks?: SyncedBookmarks;
   diagnosticPlayer?: React.Ref<GapPlayer>;
   origin?: TaskResultOrigin | null;
   summaryAction?: React.ReactNode;
@@ -93,6 +95,7 @@ interface Props {
 }
 
 export function LiveWorkbench({
+  bookmarks,
   diagnosticPlayer,
   origin,
   summary,
@@ -933,6 +936,7 @@ export function LiveWorkbench({
                 </p>
               )}
               <Playback
+                syncedBookmarks={bookmarks}
                 title={liveTitle(session)}
                 mode={mode}
                 changeModeView={setPlayerMode}

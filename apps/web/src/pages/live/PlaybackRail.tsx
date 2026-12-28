@@ -1,6 +1,7 @@
 import { useRef, useState, type Ref } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { cn } from "../../lib/utils";
+import type { PlaybackLoop } from "./playbackLoop";
 import { DragPreview } from "./DragPreview";
 import { covers, gapDescription, offset } from "./playbackTime";
 import { playbackArrowTarget, playbackKeyBlocked } from "./playbackKeys";
@@ -17,6 +18,7 @@ export function PlaybackRail({
   ref,
   topics,
   bookmarks = [],
+  loop,
   items,
   end,
   origin = 0,
@@ -28,6 +30,7 @@ export function PlaybackRail({
   captionVisible,
 }: {
   bookmarks?: number[];
+  loop?: PlaybackLoop | null;
   topics: ApiSchemas["TimelineEntry"][];
   ref: Ref<HTMLInputElement>;
   items: Span[];
@@ -195,6 +198,17 @@ export function PlaybackRail({
             style={{
               left: pct(topic.start_ms),
               width: lengthPct(topicUntil - topic.start_ms),
+            }}
+          />
+        )}
+        {loop && (
+          <span
+            aria-hidden
+            data-loop-range
+            className="absolute inset-y-0 rounded-sm border-x-2 border-amber-300 bg-amber-300/40"
+            style={{
+              left: pct(loop.start),
+              width: lengthPct((loop.end ?? loop.start) - loop.start),
             }}
           />
         )}

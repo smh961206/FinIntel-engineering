@@ -286,6 +286,7 @@ type ExceptionStatus = Literal[
 class TaskContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    reconciliation_kind: Literal["BILLING", "DELIVERED", "DELIVERY", "OTHER"] | None = None
     exception_status: ExceptionStatus | None = None
     review_tag: str | None = None
     archived: bool = False
@@ -375,6 +376,10 @@ class TaskSummary(BaseModel):
     cancelled: int = Field(default=0, ge=0)
     unresolved: int = Field(default=0, ge=0)
     reconciling: int = Field(default=0, ge=0)
+    billing_pending: int = Field(default=0, ge=0)
+    delivered_pending: int = Field(default=0, ge=0)
+    delivery_pending: int = Field(default=0, ge=0)
+    other_pending: int = Field(default=0, ge=0)
     completed_today: int = Field(ge=0)
 
 
