@@ -1286,6 +1286,7 @@ tasks:
       scope: 2026-12-28 API 和 Web 已部署 P0、纠错、分句分段和主题统计。三场历史数据计数与页面回放通过，待自然实播与移动真机。
       deployment: 2023ef8b 定向发布，保留 rec-e0a5a509 已有功能。API 332e2a352f1d、Web b40c816797d7，录制器未切换。
       performance: 1794a492 本机已发布。三场已结束直播进度查询中位耗时分别下降 50.0%、61.4%、54.3%，同场摘要一致。高负载尾延迟和实播待验。
+      performance_1s: f68196d9 已上线 API 54c4cfa6592f、Web e856d919be57。3533 任务场中位 1020 → 643 ms，稳定复测 508 ms，5/5 低于一秒。隔离六并发连接峰值 6 → 2。正式登录 HTTP 两组中位 2547 和 952 ms，首开弹窗 1968 和 1373 ms，高负载及首开仍待优化。录制器未切换，定向包保留旧版两项静音包测试差异。
       evidence: docs/development/M1-04/ai-progress.md
     release_f0c9fa27: 跨场返回时先复核场次详情与回放索引再预载已上线。窄屏首次详情替代响应已核验，跨场不一致数据仍待核验。
     playback_controls_319: 5e25f5a4 已部署本机 Web。字幕一键开关与五档回看经隔离 Chrome 合成视频复验通过，真机与真实长场待验。见 docs/development/R2.md。
@@ -1585,6 +1586,7 @@ tasks:
       scope: 2026-12-28 API 和 Web 已部署 P0、纠错、分句分段和主题统计。三场历史数据计数与页面回放通过，待自然实播与移动真机。
       deployment: 2023ef8b 定向发布，保留 rec-e0a5a509 已有功能。API 332e2a352f1d、Web b40c816797d7，录制器未切换。
       performance: 1794a492 本机已发布。三场已结束直播进度查询中位耗时分别下降 50.0%、61.4%、54.3%，同场摘要一致。高负载尾延迟和实播待验。
+      performance_1s: f68196d9 已上线 API 54c4cfa6592f、Web e856d919be57。3533 任务场中位 1020 → 643 ms，稳定复测 508 ms，5/5 低于一秒。隔离六并发连接峰值 6 → 2。正式登录 HTTP 两组中位 2547 和 952 ms，首开弹窗 1968 和 1373 ms，高负载及首开仍待优化。录制器未切换，定向包保留旧版两项静音包测试差异。
       evidence: docs/development/M1-04/ai-progress.md
     requirement_documents: [docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md]
     reading_tab_icons_317: 2026-12-28 阅读页签等宽排列，状态图标原位切换，列表保留一枚总结标签。Web 022ead97 已上线，后续 e1fb14e7 保留此改动。可访问的页面资源和三场只读数据经隔离浏览器复验，见 R2.md。登录后与真机待验。

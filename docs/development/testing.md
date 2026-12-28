@@ -138,6 +138,13 @@ PYTHONPATH=backend/src:backend/tests:scripts backend/.venv/bin/python -B -m pyte
 6. 在 backend 目录运行 `.venv/bin/python -m pytest -q tests/test_runtime_cost.py tests/test_bili_read_recovery.py tests/test_transcript_summary_plan.py ../scripts/test_runtime_baseline.py ../scripts/test_runtime_watch.py`。检查同场多次录制、确认与摘要变化、隔离请求的代理和取消释放、跨窗口重置、工作负载分类、连续告警及过期记录。监测脚本回归已加入 make test。
 7. 重新检查录制保护后，在项目根目录分别运行 `bash scripts/test_m1_pipeline.sh --idle-history` 与 `bash scripts/test_m1_pipeline.sh --idle-cost`，每次调用使用独立的临时 PG17。前者验证录制与转写，后者验证排版的真实费用状态机及总结接续，供应商使用本机模拟。避免将会预置排版任务的套件与要求新鲜 Outbox 的实时取件断言串在同一个库中。
 
+### 长场次 AI 进度
+
+按 [ADR-320 实测记录](M1-04/ai-progress.md#长场次一秒目标复测)分别检查正确性和耗时。每次运行前执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py`，门禁未通过时暂缓。以下两项各用新建的临时 PG17，禁止对业务库并发压测。
+
+1. `bash scripts/test_m1_pipeline.sh --ai-progress` 核对同一快照、引用、任务交付、失败恢复与覆盖。
+2. `bash scripts/test_m1_pipeline.sh --progress-perf` 固定 3,201 个任务和 1,600 条引用，五次串行中位耗时须低于 1 秒。六个并发请求全部核对产出，详情连接峰值不超过 2，结束后全部归还。保留每次耗时和机器负载，单独报告首查。Web 回归覆盖已关场正式总结首读、版本变化、打开与重开进度的请求次数。
+
 ## 测试规则
 - Web 默认最多并行 3 个 Vitest worker，避免本地多进程争用导致 jsdom 交互超时。保留逐文件隔离、断言及原有超时。
 - 默认单元、契约、E2E 全部离线；Fake Provider 支持可编程延迟、超时、429、401、Schema错、乱序、重复事件、请求已发响应丢失及费用记录；测试使用隔离目录、临时 DB、虚拟时钟和固定 seed，不读取真实账号与付费 key。
