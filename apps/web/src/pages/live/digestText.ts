@@ -389,3 +389,21 @@ export function summaryHighlights(source: ApiSchemas["LiveTranscriptSummary"]) {
       : "整场总结";
   return organizeSummary(title, reading.brief.text, reading.sections, notice);
 }
+
+// 页签、正文、来源任务和进度共用同一份短稿。按响应对象缓存，避免播放每一帧都重新整理长报告。
+type Report = ApiSchemas["LiveTranscriptSummary"];
+const readingViews = new WeakMap<Report, ReturnType<typeof summaryHighlights> | null>();
+
+export function readableSummary(source: Report) {
+  const cached = readingViews.get(source);
+  if (cached !== undefined) return cached;
+  const view = summaryHighlights(source);
+  const readable =
+    view.lead ||
+    [view.points, view.topics, view.notes, view.responses, view.chapters].some(
+      (group) => group.length,
+    );
+  const result = readable ? view : null;
+  readingViews.set(source, result);
+  return result;
+}

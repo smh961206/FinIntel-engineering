@@ -3347,7 +3347,16 @@ export interface components {
              */
             task_id: string;
         };
+        LiveReadingStage: {
+            kind: string;
+            /** @enum {string} */
+            state: "RECONCILING" | "FAILED" | "RUNNING" | "PENDING" | "RECOVERED" | "SUCCESS" | "CANCELLED";
+            /** @description 有匹配本场的当前总结版本指针。正文可读性仍须进详情核验。 */
+            has_report?: boolean;
+        };
         LiveSession: {
+            /** @description 场次列表按阶段汇总的任务状态，异常优先。空数组表示未发现任务，旧接口可省略。任务成功不承诺正文可读。 */
+            reading_stages?: components["schemas"]["LiveReadingStage"][];
             /** @description 仅详情返回逐字稿和时间轴任务，按类型与处理状态分组，省略成功和取消。 */
             task_groups?: components["schemas"]["LiveTaskGroup"][];
             stage_health?: components["schemas"]["LiveStageHealth"][];

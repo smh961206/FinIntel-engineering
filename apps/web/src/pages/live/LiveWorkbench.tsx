@@ -1,3 +1,5 @@
+import { TabStatus, ReadingUpdate } from "./ReadingIndicators";
+import { panelStatus } from "./readingStatus";
 import { taskVersionMessage, type TaskResultOrigin } from "./useTaskResultOrigin";
 import { TaskResultNotice } from "./TaskResultNotice";
 import { readingTopic } from "./digestText";
@@ -285,6 +287,31 @@ export function LiveWorkbench({
     defaultReadingPanel,
   );
   const panelName: PanelName = panels.includes(savedPanel) ? savedPanel : defaultReadingPanel;
+  const statuses = {
+    逐字稿: panelStatus(session, "逐字稿", {
+      readable: corrected.length > 0,
+      incomplete,
+      failed: !!failures?.transcript || !!pagination?.failed || !!nextPageFailed,
+      loading: !!loading?.transcript,
+    }),
+    时间轴: panelStatus(session, "时间轴", {
+      readable: topics.length > 0,
+      failed: !!failures?.timeline || (!!timeline && !current),
+      loading: !!loading?.timeline,
+    }),
+    总结: panelStatus(session, "总结", {
+      readable: !!summary,
+      report: summary,
+      failed: !!failures?.summary,
+      loading: !!loading?.summary,
+    }),
+  };
+  const showUpdate =
+    panelName === "总结"
+      ? !!summary
+      : panelName === "时间轴"
+        ? !!topics.length
+        : !!corrected.length;
   const openedPanel = useRef(false);
   useEffect(() => {
     if (openedPanel.current || !openPanel) return;
@@ -891,7 +918,7 @@ export function LiveWorkbench({
           <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-clip rounded-lg">
             <ContentTabs
               aria-label="切换工作区"
-              className="reading-tabs @container/reader bg-surface px-2 pt-3.5 pb-2"
+              className="reading-tabs @container/reader flex-nowrap bg-surface px-2 pt-2 pb-2"
               onKeyDown={(event) => {
                 if (event.key === "Home") switchPanel(panels[0] ?? defaultReadingPanel);
                 else if (event.key === "End") switchPanel(panels.at(-1) ?? defaultReadingPanel);
@@ -914,28 +941,30 @@ export function LiveWorkbench({
                   ref={
                     name === "总结" ? summaryTab : name === "逐字稿" ? transcriptTab : timelineTab
                   }
+                  aria-description={statuses[name].detail}
+                  title={statuses[name].detail}
+                  className="h-auto min-h-11 min-w-0 flex-1 flex-col gap-0.5 px-0 py-1.5 @[30rem]/reader:flex-row @[30rem]/reader:gap-2 @[30rem]/reader:px-2"
                   active={panelName === name}
                   tabIndex={panelName === name ? 0 : -1}
                   onClick={() => switchPanel(name)}
                 >
-                  {name === "总结" ? (
-                    <FileText aria-hidden />
-                  ) : name === "时间轴" ? (
-                    <ListTree aria-hidden />
-                  ) : (
-                    <AudioLines aria-hidden />
-                  )}
-                  {name}
-                  {((name === "总结" && failures?.summary) ||
-                    (name === "逐字稿" && failures?.transcript) ||
-                    (name === "时间轴" && failures?.timeline)) && (
-                    <span className="size-1.5 rounded-full bg-warning">
-                      <span className="sr-only">加载异常</span>
-                    </span>
-                  )}
+                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                    {name === "总结" ? (
+                      <FileText aria-hidden />
+                    ) : name === "时间轴" ? (
+                      <ListTree aria-hidden />
+                    ) : (
+                      <AudioLines aria-hidden />
+                    )}
+                    {name}
+                  </span>
+                  <TabStatus status={statuses[name]} />
                 </ContentTab>
               ))}
             </ContentTabs>
+            {showUpdate && versionMessage !== statuses[panelName].detail && (
+              <ReadingUpdate status={statuses[panelName]} sessionId={session.id} />
+            )}
             {ended && (
               <section
                 aria-label="整场总结"
@@ -1144,7 +1173,12 @@ export function LiveWorkbench({
                     <ReadingPlaceholder
                       icon={AudioLines}
                       sessionId={session.id}
-                      stage={session.stage_health?.find((s) => s.kind === "live_segment.asr")}
+                      status={statuses.逐字稿}
+                      taskKind={
+                        session.stage_health?.find(
+                          (s) => s.kind === (statuses.逐字稿.kind ?? "live_segment.asr"),
+                        )?.kind
+                      }
                       title={transcriptUnavailable ? "未形成可用逐字稿" : "暂无逐字稿"}
                       description={
                         transcriptUnavailable
@@ -1257,7 +1291,10 @@ export function LiveWorkbench({
                         <ReadingPlaceholder
                           icon={ListTree}
                           sessionId={session.id}
-                          stage={session.stage_health?.find((s) => s.kind === "live.topics")}
+                          status={statuses.时间轴}
+                          taskKind={
+                            session.stage_health?.find((s) => s.kind === "live.topics")?.kind
+                          }
                           title={
                             transcriptUnavailable
                               ? "未生成时间轴"

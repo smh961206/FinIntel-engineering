@@ -28,6 +28,7 @@ from finintel.collection.live_sessions import NOT_RECORDED
 from finintel.db.base import UTCDateTime
 from finintel.db.models import (
     Creator,
+    Document,
     LiveSession,
     MediaSegment,
     MonitorCursor,
@@ -35,6 +36,7 @@ from finintel.db.models import (
     PlatformCredential,
     RecordingLease,
     RecordingRun,
+    Report,
     ResourceRevision,
     Task,
 )
@@ -56,6 +58,7 @@ from finintel.recording.retry import automatic_retry
 from finintel.search import contains, label_selected, search_terms
 from finintel.task_stages import STAGE_ORDER, STAGE_SOURCE_KINDS, task_stage_expr
 from finintel.timeline.progress import LiveAnalysisProgress, SummarySnapshot, read_progress
+from finintel.timeline.transcript_final import WORKFLOW
 from finintel.transcription.failed_asr import (
     FAILED_ASR_DELETE_BLOCKER,
     failed_asr_abandonable_for_delete,
@@ -229,6 +232,14 @@ async def monitor_page(db: AsyncSession) -> LiveMonitorPage:
     return LiveMonitorPage(items=items)
 
 
+class ReadingStage(BaseModel):
+    kind: str
+    state: Literal[
+        "RECONCILING", "FAILED", "RUNNING", "PENDING", "RECOVERED", "SUCCESS", "CANCELLED"
+    ]
+    has_report: bool = False
+
+
 class SessionView(BaseModel):
     id: UUID
     creator_id: UUID
@@ -242,6 +253,7 @@ class SessionView(BaseModel):
     session_state: str
     recording_state: str
     ai_state: str = "UNKNOWN"
+    reading_stages: list[ReadingStage] = Field(default_factory=list)
     started_at: AwareDatetime | None
     ended_at: AwareDatetime | None
     recorded_ms: int = Field(ge=0)
@@ -707,26 +719,85 @@ def _task_groups(tasks: list[tuple[str, str, UUID]]) -> list[LiveTaskGroup]:
     return list(groups.values())
 
 
+def _report_pointer() -> ColumnElement[bool]:
+    """仅查当前版本指针，不在列表展开正文、引用和覆盖明细。"""
+    return (
+        select(Report.document_id)
+        .join(Document, Document.id == Report.document_id)
+        .join(LiveSession, LiveSession.content_id == Report.content_id)
+        .where(
+            Report.content_id == Task.content_id,
+            Report.kind == "live_transcript",
+            Report.report_key == WORKFLOW + ":" + cast(LiveSession.id, Text),
+            Document.content_id == Task.content_id,
+            Document.kind == "report",
+            Document.state == "active",
+            Document.current_version_id.is_not(None),
+            Task.result_manifest["result_version_ids"]
+            == func.jsonb_build_array(cast(Document.current_version_id, Text)),
+        )
+        .correlate(Task)
+        .exists()
+    )
+
+
 async def _page_task_states(db: AsyncSession, views: list[SessionView]) -> None:
     """只核对本页，按场次与状态去重，不拉取分片明细，也不增加快照轮询的开销。"""
     if not views:
         return
     contents = list(dict.fromkeys(view.content_id for view in views))
+    stage = task_stage_expr()
+    pointer = case(
+        (
+            and_(stage == "live.summary", Task.state.in_(("SUCCESS", "PARTIAL_SUCCESS"))),
+            _report_pointer(),
+        ),
+        else_=False,
+    )
     query = (
-        select(Task.content_id, live_task_state(contents))
+        select(Task.content_id, stage, live_task_state(contents), pointer)
         .where(
             Task.content_id.in_(contents),
             Task.kind.in_(STAGE_SOURCE_KINDS),
-            task_stage_expr().in_(STAGE_ORDER),
+            stage.in_(STAGE_ORDER),
         )
         .distinct()
     )
-    states: dict[UUID, list[str]] = {}
-    for content, state in await db.execute(query):
+    states: dict[UUID, dict[str, set[str]]] = {}
+    reports: set[UUID] = set()
+    for content, kind, state, pointer_matches in await db.execute(query):
         if content is not None:
-            states.setdefault(content, []).append(state)
+            states.setdefault(content, {}).setdefault(kind, set()).add(state)
+            if pointer_matches and state == "SUCCESS":
+                reports.add(content)
     for view in views:
-        view.ai_state = document_state(states.get(view.content_id, []))
+        grouped = states.get(view.content_id, {})
+        view.ai_state = document_state([state for group in grouped.values() for state in group])
+        view.reading_stages = []
+        for kind in STAGE_ORDER:
+            group = grouped.get(kind, set())
+            observed = {s if s == RECONCILING else _group_state(s) for s in group}
+            # 整场汇总仍按活动优先，阅读入口优先提示待对账和未恢复失败。
+            for status in (
+                RECONCILING,
+                "FAILED",
+                "RUNNING",
+                "PENDING",
+                RECOVERED,
+                "SUCCESS",
+                "CANCELLED",
+            ):
+                if status in observed:
+                    view.reading_stages.append(
+                        ReadingStage.model_validate(
+                            {
+                                "kind": kind,
+                                "state": status,
+                                "has_report": kind == "live.summary" and view.content_id in reports,
+                            }
+                        )
+                    )
+                    break
 
 
 def _automatic_retry_pending(view: SessionView, row: Any) -> bool:

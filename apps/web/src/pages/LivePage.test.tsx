@@ -3276,6 +3276,12 @@ it.each(["模拟报告", "发布任务不同步", "等待重试"])("%s 时不开
 
 it.each([
   [publishedReport, "已完成", "部分分章使用本地摘录。"],
+  [
+    { ...publishedReport, brief: { ...publishedReport.brief, text: "" } },
+    "待核对",
+    "报告中暂未读到可展示的总结正文。",
+  ],
+  [{ ...publishedReport, simulated: true }, "待核对", "模拟总结不能确认正式交付。"],
   [null, "待核对", "暂未读到已发布的下播整场总结。"],
   [
     { ...publishedReport, task_id: first.id },
@@ -3296,6 +3302,9 @@ it.each([
   );
   openTaskResult({ taskSession: session.id, livePanel: "总结" }, first, closedWithProgress);
   expect(await screen.findByRole("button", { name: "总结", pressed: true })).toBeVisible();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "总结", pressed: true })).toHaveTextContent(label),
+  );
   expect(screen.queryByLabelText("来源任务")).toBeNull();
   expect(screen.queryByText(/当前总结由这项任务发布|任务缺少可核对的结果版本/)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "AI 处理进度" }));

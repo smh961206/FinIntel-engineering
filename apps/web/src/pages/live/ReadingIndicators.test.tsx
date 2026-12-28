@@ -1,0 +1,149 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, screen } from "@testing-library/react";
+import { expect, it } from "vitest";
+import type { ApiSchemas } from "../../api/client";
+import { first, render, session, timeline } from "../../test/liveWorkbench";
+import { LiveWorkbench } from "./LiveWorkbench";
+import { SessionRecordRow } from "./SessionInfo";
+import { listStatus } from "./readingStatus";
+
+const stage: ApiSchemas["LiveStageHealth"] = {
+  kind: "live_segment.correct",
+  stage: "逐字稿校对",
+  pending: 0,
+  running: 1,
+  failures: 0,
+  unrecovered_failures: 0,
+  reconciling: 0,
+  retries: 0,
+  last_at: session.detected_at,
+  last_error: null,
+  last_task_id: "task",
+  state: "RUNNING",
+  issues: [],
+};
+
+it("列表按分项提示，整行仍只有一个链接，保留延迟及旧接口汇总", () => {
+  const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <SessionRecordRow
+        session={{
+          ...session,
+          lag_ms: 92000,
+          reading_stages: [
+            { kind: "live_segment.asr", state: "RUNNING" },
+            { kind: "live_segment.correct", state: "FAILED" },
+            { kind: "live.topics", state: "RECOVERED" },
+          ],
+        }}
+      />
+    </QueryClientProvider>,
+  );
+  const row = screen.getByRole("link");
+  expect(row).toHaveAccessibleName(/逐字稿.*失败.*时间轴.*已恢复.*总结.*待下播/);
+  expect(row).toHaveTextContent("AI 延迟 92.0 秒");
+  expect(row).toHaveAttribute("href", "/live/session");
+  expect(screen.queryByRole("button")).toBeNull();
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <SessionRecordRow session={session} />
+    </QueryClientProvider>,
+  );
+  expect(row).toHaveTextContent("AI 处理中");
+});
+
+it("成功分章不证明整场已交付，单有转写也不代表已经校对", () => {
+  const item: ApiSchemas["LiveSession"] = {
+    ...session,
+    reading_stages: [
+      { kind: "live_segment.asr", state: "SUCCESS" },
+      { kind: "live.summary", state: "SUCCESS" },
+    ],
+  };
+  expect(listStatus(item, "总结").label).toBe("待核对");
+  expect(listStatus(item, "逐字稿").label).toBe("待核对");
+  expect(
+    listStatus(
+      { ...item, reading_stages: [{ kind: "live.summary", state: "SUCCESS", has_report: true }] },
+      "总结",
+    ).label,
+  ).toBe("有报告");
+});
+
+it("已生成内容继续可读，分项状态与任务入口跟随键盘切换，读取失败单独提示", () => {
+  const view = render(
+    <LiveWorkbench
+      session={{
+        ...session,
+        stage_health: [
+          stage,
+          { ...stage, kind: "live.topics", running: 0, pending: 1, state: "PENDING" },
+        ],
+      }}
+      segments={[first]}
+      timeline={timeline}
+    />,
+  );
+  const text = screen.getByRole("button", { name: "逐字稿", pressed: true });
+  expect(text).toHaveTextContent("处理中");
+  expect(screen.getByText(first.text)).toBeVisible();
+  expect(screen.getByRole("link", { name: "查看任务" })).toHaveAttribute(
+    "href",
+    "/tasks?live_session_id=session&kind=live_segment.correct",
+  );
+  fireEvent.keyDown(text, { key: "Home" });
+  const topics = screen.getByRole("button", { name: "时间轴", pressed: true });
+  expect(topics).toHaveTextContent("等待处理");
+  expect(topics.querySelector('[class*="animate-spin"]')).toBeNull();
+  expect(screen.getByRole("link", { name: "查看任务" })).toHaveAttribute(
+    "href",
+    "/tasks?live_session_id=session&kind=live.topics",
+  );
+  view.rerender(
+    <LiveWorkbench
+      session={session}
+      failures={{ timeline: "请重试" }}
+      segments={[first]}
+      timeline={timeline}
+    />,
+  );
+  expect(topics).toHaveTextContent("读取失败");
+  expect(screen.getByText("请重试")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "查看任务" })).toBeNull();
+});
+
+it("同一阶段待对账和失败优先于活动，恢复后仍可核查历史", () => {
+  const workbench = (changes: Partial<typeof stage>) => (
+    <LiveWorkbench
+      session={{ ...session, stage_health: [{ ...stage, failures: 1, ...changes }] }}
+      segments={[first]}
+      timeline={timeline}
+    />
+  );
+  const view = render(workbench({ reconciling: 1, unrecovered_failures: 1 }));
+  const tab = screen.getByRole("button", { name: "逐字稿" });
+  expect(tab).toHaveTextContent("待对账");
+  view.rerender(workbench({ unrecovered_failures: 1 }));
+  expect(tab).toHaveTextContent("失败");
+  view.rerender(workbench({ state: "SUCCESS", running: 0 }));
+  expect(tab).toHaveTextContent("已恢复");
+  expect(screen.getByRole("link", { name: "查看任务" })).toBeVisible();
+});
+
+it("转写任务成功但没有可读正文时，空态和页签都不显示完成", () => {
+  render(
+    <LiveWorkbench
+      session={{
+        ...session,
+        stage_health: [{ ...stage, kind: "live_segment.asr", running: 0, state: "SUCCESS" }],
+      }}
+      segments={[]}
+      timeline={null}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "逐字稿" })).toHaveTextContent("暂无");
+  expect(screen.getByText("暂无逐字稿")).toBeVisible();
+  expect(screen.queryByText("已完成")).toBeNull();
+  expect(screen.getByRole("link", { name: "查看任务" })).toBeVisible();
+});

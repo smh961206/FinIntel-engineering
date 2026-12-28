@@ -46,7 +46,7 @@ function stageActivity(row: Stage) {
   if (row.pending > 0)
     return {
       badge: "等待处理",
-      tone: "neutral" as const,
+      tone: "accent" as const,
       text: title + "等待处理" + (row.pending > 1 ? `（${row.pending} 项）` : ""),
     };
   return null;
@@ -58,7 +58,7 @@ export function stageCurrentStatus(row: Stage) {
   const title = stageName(row);
   if (stageFailed(row)) return { badge: "失败", tone: "danger" as const, text: title + "失败" };
   if (row.state === "PARTIAL_SUCCESS" || (row.kind === "live.summary" && row.state === "SUCCESS"))
-    return { badge: "待核对", tone: "neutral" as const, text: title + "交付结果待核对" };
+    return { badge: "待核对", tone: "warning" as const, text: title + "交付结果待核对" };
   if (row.state === "SUCCESS" || row.state === "FAILED")
     return { badge: "已完成", tone: "success" as const, text: title + "成功" };
   const label = knownState(row.state) ? taskStateLabels[row.state] : row.state;
