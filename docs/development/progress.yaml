@@ -1698,7 +1698,7 @@ tasks:
     - backend/tests/integration/test_worker_catchup_pg.py
     - backend/tests/integration/test_worker_terminal_fence.py
     - backend/tests/integration/test_worker_manifest_gap.py
-    remaining: 原 35 项 PG 证据止于 4fc668de，另有三项独立 PG 验证。B8、B9 仅为隔离试验。本机空闲窗口已完成三台首次交接。后续常规排空与回退、长时积压与过载、真实任务续接与费用、在录样本待核验。
+    remaining: 原 35 项 PG 证据止于 4fc668de，12 月 28 日晚独立 PG 专项 4 项通过，新增每轮到 6 件释放 4 件，停止流入后 26 件全部完成。B8、B9 仅为隔离试验。本机空闲窗口已完成三台首次交接。后续常规排空与回退、长时积压与过载、真实任务续接与费用、在录样本待核验。
   M2-07:
     status: not_started
     evidence: []

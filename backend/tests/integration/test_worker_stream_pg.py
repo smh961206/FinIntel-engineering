@@ -83,10 +83,16 @@ async def _publish(database: Database, queue: SessionQueue) -> None:
 
 def test_three_waves_complete_old_and_new(batch: backlog.Batch) -> None:
     _check_target()
-    asyncio.run(_waves(batch))
+    asyncio.run(_waves(batch, arrivals=2))
 
 
-async def _waves(batch: backlog.Batch) -> None:
+def test_overload_preserves_progress_and_drains_after_input_stops(batch: backlog.Batch) -> None:
+    """三轮到达量超过每轮释放上限。逐批核对存量、新到、净积压和最终派发代次。"""
+    _check_target()
+    asyncio.run(_waves(batch, arrivals=6))
+
+
+async def _waves(batch: backlog.Batch, *, arrivals: int) -> None:
     dsn = os.environ["M004_APP_SYNC_DSN"]
     async with _isolated_database() as database:
         queue = SessionQueue(dsn, source="batch_analysis")
@@ -108,23 +114,41 @@ async def _waves(batch: backlog.Batch) -> None:
         original = await arrive(8, 0)
         base = batch.observe()
         assert {t.id for t in base.tasks} == {str(key) for key in original}
-        for wave in range(1, 5):
-            # 前三轮各注入两件高优任务，末轮停止注入，检查余下两件仍可收尾。
-            incoming = await arrive(2, 95) if wave < 4 else set()
+        for wave in range(1, 4):
+            incoming = await arrive(arrivals, 95)
             if wave == 3:
                 scheduler = _runtime(database)  # 丢弃扫描游标
-            assert await scheduler.release_waiting_tasks(limit=4) == 2 + len(incoming)
+            assert await scheduler.release_waiting_tasks(limit=4) == 4
             await _publish(database, queue)
             await _drain(worker, queue)
             snap = batch.observe(base)
             result = batch.script.report(snap, base)
-            assert result["exit_code"] == (2 if wave < 4 else 0)
+            assert result["exit_code"] == 2
             assert result["old"]["success"] == 2 * wave
-            assert result["new"]["success"] == 2 * min(wave, 3)
-            assert result["stages"]["other"]["backlog_delta"] == -2 * wave
-            assert {str(key) for key in incoming} <= {
-                t.id for t in snap.tasks if t.state == "SUCCESS"
-            }
+            assert result["new"]["success"] == 2 * wave
+            assert result["new"]["unfinished"] == (arrivals - 2) * wave
+            stage = result["stages"]["other"]
+            assert stage["backlog_delta"] == (arrivals - 4) * wave
+            assert stage["completed"] == 4 * wave
+            # 每轮都有两件当轮新任务成功，不能用较早到达的任务冒充本轮推进。
+            completed = {t.id for t in snap.tasks if t.state == "SUCCESS"}
+            assert len({str(key) for key in incoming} & completed) == 2
+
+        # 停止注入后仍按原限额收尾。核验范围完成不能代替队列清空。
+        remaining = 8 + 3 * arrivals - 12
+        while remaining:
+            released = min(remaining, 4)
+            assert await scheduler.release_waiting_tasks(limit=4) == released
+            await _publish(database, queue)
+            await _drain(worker, queue)
+            remaining -= released
+            result = batch.script.report(batch.observe(base), base)
+            assert result["old"]["success"] == 8
+            assert result["new"]["unfinished"] == remaining
+            assert result["stages"]["other"]["backlog_delta"] == remaining - 8
+            assert result["exit_code"] == 0
+        assert result["new"]["success"] == 3 * arrivals
+        assert not await scheduler.release_waiting_tasks(limit=4)
         async with database.session() as db:
             rows = await db.execute(
                 select(
@@ -132,7 +156,7 @@ async def _waves(batch: backlog.Batch) -> None:
                 ).where(TaskAttempt.task_id.in_(queue.ids))
             )
             assert Counter(rows) == Counter((key, "SUCCEEDED", 1) for key in queue.ids)
-            assert len(queue.ids) == 14
+            assert len(queue.ids) == 8 + 3 * arrivals
 
 
 def _handler(database: Database) -> tuple[ProviderRegistry, FakeProvider, ASRHandler]:

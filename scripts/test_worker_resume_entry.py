@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCENARIOS = {
     "test_worker_stream_pg": [
         "test_three_waves_complete_old_and_new",
+        "test_overload_preserves_progress_and_drains_after_input_stops",
         "test_process_exit_preserves_mixed_asr_costs",
         "test_drain_renews_business_lease_and_leaves_next_job",
     ],
