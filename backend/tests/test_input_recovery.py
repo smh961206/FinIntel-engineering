@@ -367,6 +367,7 @@ def test_raw_recovery_preserves_published_video_prefix(tmp_path: Path, part_byte
 def test_native_segments_keep_unreproducible_ts(tmp_path: Path, container: str) -> None:
     """走录制器双输出，不能用转封装后时长相似代替原始摘要。"""
 
+    from finintel.recording.equivalence import compare_replicas
     from finintel.recording.lease import Video
     from finintel.recording.replicas import prove_replicas
     from finintel.recording.rolling import sealed_digest, spool_inventory
@@ -411,6 +412,11 @@ def test_native_segments_keep_unreproducible_ts(tmp_path: Path, container: str) 
     assert raw.read_bytes() == sample
     paths = [m, raw, *(p.path for p in capture.spools), *(p.path for p in capture.videos)]
     before = [sealed_digest(p) for p in paths]
+    comparison = compare_replicas(folder, run)
+    assert comparison.ts_equal
+    assert comparison.input_equal
+    assert comparison.video.packets == 340
+    assert comparison.audio.packets > 1000
     with pytest.raises(ValueError, match="TS 无法逐字节重建"):
         prove_replicas(folder, run, include_input=False)
     assert [sealed_digest(p) for p in paths] == before

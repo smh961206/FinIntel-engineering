@@ -96,7 +96,9 @@ def _remux(source: Path, output: Path, container: str, offset: int, duration: in
     )
 
 
-def _archive(folder: Path, run: RecordingRun) -> tuple[dict[str, Any], tuple[Video, ...]]:
+def read_archive_manifest(
+    folder: Path, run: RecordingRun
+) -> tuple[dict[str, Any], tuple[Video, ...]]:
     info = run.process_info
     data = _sealed_bytes(folder, "manifest.json", 4 * 1024**2)
     if hashlib.sha256(data).hexdigest() != info.get("manifest_sha256"):
@@ -124,14 +126,21 @@ def _archive(folder: Path, run: RecordingRun) -> tuple[dict[str, Any], tuple[Vid
             or video.end_ms <= cursor
         ):
             raise ValueError("正式录像时间映射不连续")
-        digest, _, _, _, size = _fingerprint(folder, video.name)
-        if (digest, size) != (video.digest, video.size):
-            raise ValueError("正式录像内容变化")
         cursor = video.end_ms
     if cursor != info["last_end_ms"] or manifest["segments"][: len(videos)] != [
         [v.name, v.start_ms, v.end_ms, v.size] for v in videos
     ]:
         raise ValueError("正式录像覆盖不符")
+    return manifest, videos
+
+
+def _archive(folder: Path, run: RecordingRun) -> tuple[dict[str, Any], tuple[Video, ...]]:
+    manifest, videos = read_archive_manifest(folder, run)
+    info = run.process_info
+    for video in videos:
+        digest, _, _, _, size = _fingerprint(folder, video.name)
+        if (digest, size) != (video.digest, video.size):
+            raise ValueError("正式录像内容变化")
     if [asdict(g) for g in scan_media_gaps(folder, videos, info["start_ms"])] != info.get(
         "media_gaps"
     ):

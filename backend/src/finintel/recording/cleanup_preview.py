@@ -1,0 +1,256 @@
+"""按场次和封存清单只读预览。不枚举目录，不持锁，不写回收计划。"""
+
+import asyncio
+import hashlib
+import json
+import os
+import stat
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+from fastapi import HTTPException
+from pydantic import AwareDatetime, BaseModel, Field
+from sqlalchemy import select
+
+from finintel.db.models import LiveSession, RecordingRun, Setting, Task
+from finintel.db.pagination import page_snapshot
+from finintel.db.session import Database
+from finintel.history import visible
+from finintel.live_media_cleanup import recording_media_delete_blocker
+
+from .diagnostics import _folder
+from .dispatch import _sealed_bytes
+from .input_journal import InputEvidence, input_name
+from .reclaim_status import PLAN_PREFIX, RECOVERY_BLOCK, protections, recording_protected
+from .replicas import read_archive_manifest
+from .retirement import LIVE_DELETE_PREFIX
+from .rolling import spool_gaps
+
+type Format = Literal["MKV", "TS", "FLV", "MP4", "MPEGTS"]
+_MAX_FILES = 8192
+_MAX_RUNS = 32
+
+
+class ReplicaGroup(BaseModel):
+    run_no: int = Field(ge=1)
+    kind: Format
+    count: int = Field(ge=1)
+    size_bytes: int = Field(ge=1)
+    allocated_bytes: int | None = Field(ge=0)
+    equivalence: Literal["ARCHIVE", "UNCHECKED", "MATCH", "MISMATCH"]
+    reconstruction: Literal["ARCHIVE", "UNCHECKED", "EXACT", "FAILED"]
+
+
+class LiveCleanupPreview(BaseModel):
+    session_id: UUID
+    checked_at: AwareDatetime
+    blocks: list[str]
+    groups: list[ReplicaGroup]
+    candidate_bytes: int | None = Field(ge=0)
+    releasable_bytes: int = Field(ge=0)
+
+
+def _files(folder: Path, run: RecordingRun) -> dict[Format, list[tuple[str, int]]]:
+    manifest, videos = read_archive_manifest(folder, run)
+    pieces = manifest["segments"][len(videos) :]
+    if (
+        not pieces
+        or len(pieces) != len(manifest["spool_sha256"])
+        or spool_gaps(pieces, videos[0].start_ms)
+        or pieces[-1][2] != videos[-1].end_ms
+    ):
+        raise ValueError("分片覆盖不完整")
+    files: dict[Format, list[tuple[str, int]]] = {
+        "MKV": [(v.name, v.size) for v in videos],
+        "TS": [],
+    }
+    for i, (name, _, _, size) in enumerate(pieces):
+        if name != f"spool-{i:06d}.ts":
+            raise ValueError("分片名非法")
+        files["TS"].append((name, size))
+    raw = run.process_info.get("input_capture")
+    if raw is not None or manifest.get("input_capture") is not None:
+        proof = InputEvidence.from_metadata(raw)
+        if (
+            proof.name != input_name(proof.media_format)
+            or manifest["input_capture"] != proof.metadata()
+        ):
+            raise ValueError("原始输入封存不完整")
+        marker = _sealed_bytes(folder, "capture-input.json", 1024**2)
+        expected = proof.metadata()
+        digest = expected.pop("manifest_sha256")
+        if hashlib.sha256(marker).hexdigest() != digest or json.loads(marker) != {
+            **expected,
+            "run": str(run.id),
+            "session": str(run.session_id),
+            "fence": run.fence,
+        }:
+            raise ValueError("原始输入归属不符")
+        formats: dict[str, Format] = {"flv": "FLV", "mp4": "MP4", "mpegts": "MPEGTS"}
+        files[formats[proof.media_format]] = [
+            (p.name, size)
+            for p, size in zip(proof.paths(folder), proof.parts or (proof.size,), strict=True)
+        ]
+    elif run.process_info.get("input_checkpoint"):
+        raise ValueError("缺少输入关闭标记")
+    return files
+
+
+def inspect_run(
+    folder: Path, run: RecordingRun, *, deadline: float, remaining: int
+) -> list[ReplicaGroup]:
+    groups = []
+    if time.monotonic() > deadline:
+        raise TimeoutError
+    files = _files(folder, run)
+    if sum(map(len, files.values())) > remaining:
+        raise TimeoutError
+    with _folder(folder) as directory:
+        for kind, rows in files.items():
+            allocated: int | None = 0
+            for name, size in rows:
+                if time.monotonic() > deadline:
+                    raise TimeoutError
+                meta = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                if (
+                    not stat.S_ISREG(meta.st_mode)
+                    or meta.st_nlink != 1
+                    or type(size) is not int
+                    or size <= 0
+                    or meta.st_size != size
+                ):
+                    raise ValueError("大小不符或文件不独占")
+                blocks = getattr(meta, "st_blocks", None)
+                allocated = (
+                    allocated + blocks * 512
+                    if allocated is not None and blocks is not None
+                    else None
+                )
+            groups.append(
+                ReplicaGroup(
+                    run_no=run.run_no,
+                    kind=kind,
+                    count=len(rows),
+                    size_bytes=sum(s for _, s in rows),
+                    allocated_bytes=allocated,
+                    equivalence="ARCHIVE" if kind == "MKV" else "UNCHECKED",
+                    reconstruction="ARCHIVE" if kind == "MKV" else "UNCHECKED",
+                )
+            )
+    return groups
+
+
+async def _snapshot(database: Database, sid: UUID) -> tuple[list[str], list[RecordingRun]]:
+    async with database.session() as db:
+        await page_snapshot(db)
+        live = await db.scalar(
+            select(LiveSession).where(LiveSession.id == sid, visible("live", LiveSession.id))
+        )
+        if not live:
+            raise HTTPException(404, "未找到直播会话")
+        if await recording_protected(db):
+            return ["有直播、监控状态未知、录制或有效租约，已跳过文件检查"], []
+        if live.state != "CLOSED" or not live.ended_at or live.platform_state != "OFFLINE":
+            return ["尚未确认关场，已跳过文件检查"], []
+        if await db.scalar(
+            select(Setting.id)
+            .where(Setting.key.in_([PLAN_PREFIX + str(sid), LIVE_DELETE_PREFIX + str(sid)]))
+            .limit(1)
+        ):
+            return ["已有回收或删除记录，已跳过文件检查"], []
+        runs = list(
+            await db.scalars(
+                select(RecordingRun)
+                .where(RecordingRun.session_id == sid)
+                .order_by(RecordingRun.run_no)
+                .limit(_MAX_RUNS + 1)
+            )
+        )
+        if not runs or len(runs) > _MAX_RUNS:
+            return ["无录制记录或运行次数超过预览上限"], []
+        checks = protections(sid)
+        blocks = [
+            label
+            for label, value in zip(
+                checks, (await db.execute(select(*checks.values()))).one(), strict=True
+            )
+            if value is not False
+        ]
+        if RECOVERY_BLOCK in blocks or any(
+            r.process_info.get("manifest") != "manifest.json"
+            or any(
+                r.process_info.get(key)
+                for key in (
+                    "pending_final_sha256",
+                    "tail_unverified",
+                    "audio_unverified_batches",
+                    "raw_recovery",
+                    "ts_recovery",
+                    "video_backfill",
+                    "stop_error_stage",
+                    "reclaimed_manifest_sha256",
+                )
+            )
+            for r in runs
+        ):
+            return ["封存或恢复证据不完整，已跳过文件检查"], []
+        if await recording_media_delete_blocker(db, live):
+            blocks.append("媒体仍受锁定、占用或隔离保护")
+        states = set(
+            await db.scalars(
+                select(Task.state).where(Task.content_id == live.content_id).distinct()
+            )
+        )
+        if states != {"SUCCESS"}:
+            blocks.append("尚未确认相关任务全部成功")
+        return blocks, runs
+
+
+def _stamp(runs: list[RecordingRun]) -> list[tuple[UUID, int, int, str, object]]:
+    return [(r.id, r.fence, r.run_no, r.state, r.process_info) for r in runs]
+
+
+async def cleanup_preview(database: Database, root: Path, sid: UUID) -> LiveCleanupPreview:
+    blocks, runs = await _snapshot(database, sid)
+    groups: list[ReplicaGroup] = []
+    deadline = time.monotonic() + 2
+    remaining = _MAX_FILES
+    for run in runs:
+        try:
+            rows = await asyncio.to_thread(
+                inspect_run, root / run.id.hex, run, deadline=deadline, remaining=remaining
+            )
+            remaining -= sum(g.count for g in rows)
+            groups.extend(rows)
+        except TimeoutError:
+            blocks.append("超出只读预览上限，未汇总副本大小")
+            break
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            IndexError,
+            AttributeError,
+            RecursionError,
+        ):
+            blocks.append(f"第 {run.run_no} 次运行的清单、文件大小或独占性无法确认")
+    if runs:
+        current, latest = await _snapshot(database, sid)
+        if _stamp(runs) != _stamp(latest):
+            groups = []
+            blocks = current or ["核对期间录制状态变化，请刷新"]
+        else:
+            blocks = list(dict.fromkeys([*blocks, *current]))
+    complete = bool(groups) and len({g.run_no for g in groups}) == len(runs)
+    return LiveCleanupPreview(
+        session_id=sid,
+        checked_at=datetime.now(UTC),
+        blocks=blocks,
+        groups=groups,
+        candidate_bytes=sum(g.size_bytes for g in groups if g.kind != "MKV") if complete else None,
+        releasable_bytes=0,
+    )

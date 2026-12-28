@@ -97,6 +97,7 @@ it("新增业务页面用语义色，固定媒体色与平台标识的例外须�
     "components/themeController.tsx",
     "pages/live/Playback.tsx",
     "pages/live/PlaybackRail.tsx",
+    "pages/live/BookmarkActions.tsx",
     "pages/live/ReadingItems.tsx",
     "pages/live/ReadingNavigation.tsx",
   ]);

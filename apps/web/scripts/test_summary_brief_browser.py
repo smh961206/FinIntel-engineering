@@ -207,6 +207,8 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     }
     errors: list[str] = []
 
+    previews: list[str] = []
+
     def intercept(route: Route) -> None:
         parsed = urlsplit(route.request.url)
         path = parsed.path
@@ -215,7 +217,9 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
             route.abort()
         elif path == live_path:
             route.fulfill(path=bundle / "index.html")
-        elif path.startswith("/assets/") and (bundle / path[1:]).resolve().is_relative_to(bundle):
+        elif path.startswith("/assets/") and (
+            bundle / path[1:]
+        ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
         elif path == "/api/v1/live-sessions/" + session_id + "/playback/fixture":
             interval = route.request.headers.get("range")
@@ -231,6 +235,43 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
                 headers=headers,
                 status=206 if interval else 200,
                 content_type="video/mp4",
+            )
+        elif path == "/api/v1/live-sessions/" + session_id + "/cleanup-preview":
+            previews.append(route.request.method)
+            if len(previews) == 1:
+                route.fulfill(status=503, json={})
+                return
+            protected = len(previews) == 2
+            route.fulfill(
+                json={
+                    "session_id": session_id,
+                    "checked_at": "2026-12-24T01:05:13Z",
+                    "blocks": ["有直播或录制，已跳过文件检查"]
+                    if protected
+                    else ["尚未确认相关任务全部成功"],
+                    "candidate_bytes": None if protected else 652000000,
+                    "releasable_bytes": 0,
+                    "groups": []
+                    if protected
+                    else [
+                        {
+                            "run_no": 1,
+                            "kind": kind,
+                            "count": count,
+                            "size_bytes": size,
+                            "allocated_bytes": ((size + 4095) // 4096) * 4096,
+                            "equivalence": "ARCHIVE" if kind == "MKV" else "UNCHECKED",
+                            "reconstruction": "ARCHIVE"
+                            if kind == "MKV"
+                            else "UNCHECKED",
+                        }
+                        for kind, count, size in [
+                            ("MKV", 64, 319000000),
+                            ("TS", 640, 332000000),
+                            ("FLV", 2, 320000000),
+                        ]
+                    ],
+                }
             )
         elif path == "/api/v1/live-sessions/" + session_id + "/polls":
             older = bool(parsed.query)
@@ -284,7 +325,9 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     diagnostic.click()
     dialog = page.get_by_role("dialog", name="录制诊断")
     expect(dialog).to_contain_text("录像双轨 · 已确认 1 处缺失")
-    expect(dialog.get_by_role("tab", name="录制过程")).to_have_attribute("aria-selected", "true")
+    expect(dialog.get_by_role("tab", name="录制过程")).to_have_attribute(
+        "aria-selected", "true"
+    )
     expect(dialog).to_contain_text("已索引 1 段录像")
     expect(dialog).to_contain_text("首片录像登记")
     assert dialog.evaluate("""el =>
@@ -306,10 +349,27 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(dialog).not_to_contain_text("首片录像登记")
     dialog.get_by_role("tab", name="文件与清理").click()
     expect(dialog).to_contain_text("316.6 MiB")
+    assert not previews
+    dialog.get_by_role("button", name="查看清理预览").press("Enter")
+    expect(dialog.get_by_role("alert")).to_contain_text("清理预览读取失败")
+    dialog.get_by_role("button", name="重新核对").click()
+    expect(dialog).to_contain_text("已跳过文件检查")
+    expect(dialog).to_contain_text("未核实")
+    dialog.get_by_role("button", name="刷新预览").click()
+    files = dialog.get_by_role("list", name="按运行核对文件")
+    expect(files).to_contain_text("保留正式录像")
+    expect(files).to_contain_text("FLV 原始输入 · 2 份")
+    expect(files).to_contain_text("音视频待验证")
+    expect(dialog).to_contain_text("621.8 MiB")
+    assert previews == ["GET"] * 3
+    assert files.evaluate("el => el.scrollWidth <= el.clientWidth")
+    dialog.get_by_role("button", name="收起清理预览").click()
     dialog.get_by_text("按运行查看").first.click()
     expect(dialog).to_contain_text("640片")
     dialog.get_by_role("tab", name="文件与清理").press("ArrowRight")
-    expect(dialog.get_by_role("tab", name="核验详情")).to_have_attribute("aria-selected", "true")
+    expect(dialog.get_by_role("tab", name="核验详情")).to_have_attribute(
+        "aria-selected", "true"
+    )
     expect(dialog).to_contain_text("00:17:49.973–00:18:01.655")
     expect(dialog).to_contain_text("已登记但转写待核验")
     expect(dialog).not_to_contain_text("转写失败待处理")
@@ -378,7 +438,9 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     expect(ring).to_have_css("animation-name", "spin")
     page.emulate_media(reduced_motion="reduce")
     expect(ring).to_be_hidden()
-    expect(summary_tab.locator('[class*="animate-spin"]')).to_have_css("animation-name", "none")
+    expect(summary_tab.locator('[class*="animate-spin"]')).to_have_css(
+        "animation-name", "none"
+    )
     page.emulate_media(reduced_motion="no-preference")
     expect(page.get_by_role("link", name="查看任务", exact=True)).to_have_attribute(
         "href", "/tasks?live_session_id=" + session_id + "&kind=live.summary"
@@ -399,7 +461,9 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
             ["留意量能：观察量能变化。", "板块走强。", "冲高回落。"]
         )
         for heading, text in [("早盘板块", "板块走强。"), ("尾盘表现", "冲高回落。")]:
-            topic_card = article.get_by_role("heading", level=4, name=heading).locator("..")
+            topic_card = article.get_by_role("heading", level=4, name=heading).locator(
+                ".."
+            )
             expect(topic_card.get_by_role("listitem")).to_have_text([text])
         expect(article).not_to_contain_text("早盘回顾")
         expect(article.locator("details")).to_have_count(0)

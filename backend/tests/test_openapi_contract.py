@@ -67,6 +67,7 @@ def test_formal_openapi_311_is_valid_and_matches_implemented_operations(tmp_path
         ("/tasks", "get"): ("listTasks", "200"),
         ("/tasks/{id}", "get"): ("getTasksItem", "200"),
         ("/tasks/{id}", "delete"): ("deleteTaskRecord", "204"),
+        ("/live-sessions/{session_id}/cleanup-preview", "get"): ("previewLiveCleanup", "200"),
         ("/live-sessions/{session_id}/polls", "get"): ("listLivePolls", "200"),
         ("/live-sessions/{session_id}", "delete"): ("deleteLiveRecord", "204"),
         ("/tasks/{id}/trace", "get"): ("getTaskTrace", "200"),

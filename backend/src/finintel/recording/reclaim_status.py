@@ -5,6 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Text, case, cast, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, aliased
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -13,6 +14,8 @@ from finintel.db.models import (
     MediaArtifact,
     MediaHold,
     MediaSegment,
+    MonitorCursor,
+    RecordingLease,
     RecordingRun,
     Setting,
     Task,
@@ -21,7 +24,33 @@ from finintel.db.models import (
 from .audio_status import confirmed_audio_clause
 from .retirement import recording_files_retired
 
+RECOVERY_BLOCK = "存在退役、未结束或待恢复的录制"
 PLAN_PREFIX = "recording.reclaim.v1."
+
+
+async def recording_protected(db: AsyncSession) -> bool:
+    return bool(
+        await db.scalar(
+            select(LiveSession.id)
+            .where(LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")))
+            .limit(1)
+        )
+        or await db.scalar(
+            select(MonitorCursor.id)
+            .where(
+                MonitorCursor.kind == "live",
+                MonitorCursor.state.in_(("LIVE", "UNKNOWN"))
+                | (MonitorCursor.cursor_data["last_known"].astext == "LIVE"),
+            )
+            .limit(1)
+        )
+        or await db.scalar(select(RecordingRun.id).where(RecordingRun.ended_at.is_(None)).limit(1))
+        or await db.scalar(
+            select(RecordingLease.id)
+            .where(RecordingLease.expires_at > func.clock_timestamp())
+            .limit(1)
+        )
+    )
 
 
 def protections(sid: UUID | InstrumentedAttribute[UUID]) -> dict[str, ColumnElement[bool]]:
@@ -65,7 +94,7 @@ def protections(sid: UUID | InstrumentedAttribute[UUID]) -> dict[str, ColumnElem
         .correlate(LiveSession)
     )
     return {
-        "存在退役、未结束或待恢复的录制": select(RecordingRun.id)
+        RECOVERY_BLOCK: select(RecordingRun.id)
         .where(
             RecordingRun.session_id == sid,
             recording_files_retired()
