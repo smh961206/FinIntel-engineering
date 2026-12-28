@@ -23,3 +23,24 @@ M1-03、M1-02、M1-07、M1-14。AT-003、AT-004、AT-005、AT-012、UI-038。开
 - 只读核验归属、大小、摘要和最后音频包终点。在容器内将候选提取逻辑用于同场原件，末 TS 的 240 包在末 MKV 的 1611 包中唯一命中，第 1284 包之后还有 327 个连续 AAC LC 包。按 44100 Hz 每包 1024 点核算，原生 334848 点，约 7.593 秒。两次内存提取逐字节相同，16 kHz 单声道 121487 点，非全零。可补范围 4530698 至 4538291 ms。剩余 163 ms 与未知尾部不推定完整，不回写、不转写、不改原总结。
 - 在 backend 下执行 `.venv/bin/python -B -m pytest -q --tb=short tests/test_{archive_audio,audio*,worker_manifest_resume,silent_packet_gaps,live_reconcile,closed_flv_retry,coverage,recording_read,live_empty_asr_diagnostics}.py`，204 通过，1 条 Starlette 弃用提示。变更的 11 个 Python 文件 Ruff 及 mypy 通过。
 - `bash scripts/test_m1_pipeline.sh --archive-audio` 使用临时 PG17，7 通过。覆盖同一清单后补录像、在播让行、封存后和建单后两次中断、同一片不重复、冻结前等待、旧清单兼容、录像并发登记及时间线事务不阻塞续租。真实授权路径使用合成媒体与拒绝网络的替身，不执行付费任务。上述命令退出 0。
+
+## 本机发布和复验
+
+代码提交 `c63cc6ce`，合入主线 `477b0644`。合并后重跑 204 项单测通过。按各实例实际挂载版本制作补丁，复核镜像、只读源码摘要、挂载、配置链及回退，容器禁网导入通过。主 Worker 补齐在用版本缺少的 flv_retry、reclaim_status 两项既有依赖。分别指定实际候选包为 PYTHONPATH，禁用 pytest 源码目录注入，在独立临时 PG17 复测主 Worker 2 项及录制器 5 项，全部通过。
+
+本机 finintel-demo 的版本、逐服务门禁、切换回执及回退引用位于 `data/releases/integrity-477b0644/`。发布锁内执行主线 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service <服务>`。逐项执行独立 Compose 切换，参数 `up -d --no-deps --no-build --pull never --wait --wait-timeout 95`。消费者通过主线 `scripts/worker_rollout.py` 单独预检、绑定计划、排空、复查在途费用及积压后切换。主 Worker 首次遇并行持锁，未切换，重新取得锁后从头核对。各实例切换前后四类保护对象均为零，录制器切换前 22:41:40、切换后 22:41:54 均复核。每次其余 8 个实例的身份、启动时间、重启次数、网络、镜像及挂载未变。没有切换 Web、数据库和出口。
+
+| 服务 | 切换完成时间 | 旧实例 → 验收时实例 | 旧源码 → 新源码摘要前缀 |
+| --- | --- | --- | --- |
+| API | 22:40:02 | 2fbb1d6d43f2 → faa50f84f00d | 80cfc3bfae7e → 0fb2de241f32 |
+| Scheduler | 22:40:19 | 5ecdbad28996 → 893222c425c3 | 67233f20795b → 4c4fcd493abc |
+| batch-worker-1 | 22:41:03 | 6d646d5659fb → f624e5006d75 | 070ed58ebf30 → 2b5741808539 |
+| batch-worker-2 | 22:41:28 | f098e83b8605 → e31e54503479 | 070ed58ebf30 → 2b5741808539 |
+| collector | 22:41:54 | 87c5a0c57fb3 → fa247c6952c8 | 812e4838db43 → 01dc983e6296 |
+| worker | 22:42:50 | d07e1cbfe330 → 9bfa222a3a6f | 93dc4f7650b9 → 1d41ec9a71ba |
+
+三份消费者回执位于 `data/worker-rollout/`，目录名为 `passed-` 加实例标识，标识前缀依次为 ffee7578c9add、932bba74b8ab6、9ec61b3d62870，状态均为 verified。三次基线未结积压及无归属费用均为 0，未遇真实在途断点。九实例验收时健康，目标重启次数均为 0。并行发布后以实际挂载为准，后续回退须重新核对版本并保留其他变更，遵守 [ADR-327](../../adr/ADR-327.md)。
+
+22:43 从已部署主 Worker 直接导入提取器，保护清零后只读复测两次，仍为 327 包、121487 点、余 163 ms。API 再查原报告摘要、引用、缺口、任务数和最后建单时间与发布前相同，未新增补偿记录。原报告仍显示原缺口。未发起付费重跑，未验证新片实际识别、改写后的总结或跨平台长期效果。下一次自然出现同类下播异常时，对照登记、建单、费用、冻结输入与可读报告，保留未证实范围。M1-02、M1-03、M1-07、M1-14 整体门槛不变。
+
+22:45:34 在发布锁下复核后续并行发布。API 273f78d5a4e7、批处理 beb27ed69d8f 和 7549b711575c、主 Worker d4e583af7ee1 已继承上述版本。逐文件比对六个服务的运行容器、实际挂载和本次候选，专项补丁全部一致。录制器和调度器保持本次版本，9/9 实例健康，四项录制保护清零。合并后再执行 `scripts/validate_final_design.py` 和 `scripts/adr_relations.py --check`，静态检查通过。
