@@ -1569,7 +1569,7 @@ tasks:
     remaining: ADR-321 的选场、版本交集与四区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
     recording_process: UI-042、D07-09、D07-15 录制过程和文件诊断已做离线验证，见 docs/development/R2.md。待真实逐次轮询、跨场隔离、部署后封存及回放验证。健康提示、异常关联和缺口两侧回放见 docs/development/M1-05.md。外部上传和生产回收未接入。
-    playback_controls: 2026-12-28 UI-042 移除回放下方模式栏，设置与断流反馈移入画面，长场主题刻度抽稀。离线 Chrome 合成录像验证通过，未部署，真实长场及真机待验。见 R2.md。
+    playback_controls: 2026-12-28 16:34 UI-042 播放器 P0 随 eace112b 本机 Web 独立上线，含 0bc66ad8 移除底栏和 e1fb14e7 四项优化。挂载包通过合成 MP4、HLS 浏览器回归。真实长场、登录态及真机待验，见 R2.md。
     ai_progress_320:
       status: in_progress
       acceptance: NOT_RUN
