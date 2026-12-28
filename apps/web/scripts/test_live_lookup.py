@@ -460,7 +460,7 @@ def verify(
         if check_captions:
             subtitle = media.get_by_role("note", name="视频字幕")
             rail = media.get_by_role("slider", name="会话回放位置")
-            settings = media.get_by_role("button", name="字幕设置", exact=True)
+            toggle = media.get_by_role("button", name="字幕", exact=True)
             dialog = page.get_by_role("dialog", name="字幕设置", exact=True)
             page.wait_for_function("""() => {
                 const v = document.querySelector('video[aria-label="录像播放器"]');
@@ -469,34 +469,28 @@ def verify(
             before = video.evaluate("v => v.currentTime")
             position = rail.input_value()
 
-            def choose_captions(*labels: str) -> None:
-                activate(settings)
-                expect(dialog).to_be_visible()
-                assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth + 1")
-                check_width()
-                for label in labels:
-                    option = dialog.get_by_role("button", name=label, exact=True)
-                    activate(option)
-                    expect(option).to_have_attribute("aria-pressed", "true")
-                if "关闭字幕" in labels:
-                    # 弹层可能暂时从无障碍树隐藏整个播放器，直接检查字幕元素。
-                    expect(
-                        page.locator('[role="note"][aria-label="视频字幕"]')
-                    ).to_be_hidden()
-                page.keyboard.press("Escape")
-                expect(dialog).to_be_hidden()
+            def check_toggle(enabled: bool) -> None:
+                expect(dialog).to_have_count(0)
+                expect(toggle).to_have_attribute(
+                    "aria-pressed", "true" if enabled else "false"
+                )
+                expect(toggle).to_have_attribute(
+                    "title", "关闭字幕" if enabled else "开启字幕"
+                )
+                if enabled:
+                    expect(subtitle).to_have_text("样本校对")
+                    check_caption_bounds()
+                else:
+                    expect(subtitle).to_be_hidden()
                 expect(video).to_have_js_property("paused", True)
                 expect(video).to_have_js_property("currentTime", before)
                 expect(rail).to_have_value(position)
                 check_width()
 
-            def caption_rows(*lines: str) -> list[dict[str, float]]:
+            def check_caption_bounds() -> None:
                 expect(subtitle).to_be_visible()
-                for text in lines:
-                    expect(subtitle).to_contain_text(text)
-                # 量实际字形所在的行，不能用 DOM 顺序替代视觉顺序。
-                rows = subtitle.evaluate(
-                    """async (note, lines) => {
+                subtitle.evaluate(
+                    """async note => {
                     await Promise.all(note.parentElement.getAnimations().map(a => a.finished));
                     const media = note.closest('[aria-label="媒体回放"]');
                     const frame = media.querySelector('video:not([hidden])').getBoundingClientRect();
@@ -509,77 +503,34 @@ def verify(
                         button => button.getAttribute('aria-label') === "播放视频"
                             ? button.querySelector("svg") : button
                     ).filter(el => el?.checkVisibility({opacityProperty: true, visibilityProperty: true}));
-                    return lines.map(text => {
-                        const walker = document.createTreeWalker(note, NodeFilter.SHOW_TEXT);
-                        let node;
-                        while (node = walker.nextNode()) {
-                            const offset = node.data.indexOf(text);
-                            if (offset < 0) continue;
-                            const range = document.createRange();
-                            range.setStart(node, offset);
-                            range.setEnd(node, offset + text.length);
-                            const rect = range.getBoundingClientRect();
-                            if (!rect.height || !rect.width) throw Error("字幕未实际显示");
-                            for (const control of controls) {
-                                const box = control.getBoundingClientRect();
-                                if (rect.left < box.right && rect.right > box.left &&
-                                    rect.top < box.bottom && rect.bottom > box.top)
-                                    throw Error("字幕与播放控件重叠 " +
-                                        (control.closest('button')?.ariaLabel || control.ariaLabel));
-                            }
-                            return {top: rect.top - frame.top, bottom: rect.bottom - frame.top,
-                                size: parseFloat(getComputedStyle(node.parentElement).fontSize)};
-                        }
-                        throw Error("没有找到字幕行 " + text);
-                    });
-                }""",
-                    list(lines),
+                    for (const control of controls) {
+                        const box = control.getBoundingClientRect();
+                        if (bounds.left < box.right && bounds.right > box.left &&
+                            bounds.top < box.bottom && bounds.bottom > box.top)
+                            throw Error("字幕与播放控件重叠 " +
+                                (control.closest('button')?.ariaLabel || control.ariaLabel));
+                    }
+                }"""
                 )
-                return rows
 
-            choose_captions("原稿", "小", "上方")
-            expect(subtitle).to_have_text("样本原文")
-            upper = caption_rows("样本原文")[0]
-            choose_captions("校对稿", "中", "下方")
-            expect(subtitle).to_have_text("样本校对")
-            lower = caption_rows("样本校对")[0]
-            assert upper["top"] < lower["top"], (upper, lower)
-            choose_captions("双行对照", "大", "上方")
-            raw, corrected = caption_rows("样本原文", "样本校对")
-            assert raw["bottom"] <= corrected["top"] + 1, (raw, corrected)
-            assert raw["size"] > upper["size"], (upper, raw)
-            choose_captions("下方")
-            bottom_raw, bottom_corrected = caption_rows("样本原文", "样本校对")
-            assert bottom_raw["bottom"] <= bottom_corrected["top"] + 1, (
-                bottom_raw,
-                bottom_corrected,
-            )
-            assert bottom_raw["top"] > raw["top"], (raw, bottom_raw)
-            choose_captions("关闭字幕")
-            expect(subtitle).to_be_hidden()
+            check_toggle(True)
+            activate(toggle)
+            check_toggle(False)
+            activate(toggle)
+            check_toggle(True)
             if not mobile:
-                # 全屏时挂在 body 上的浮层不可交互。检查真实顶层容器和键盘行为。
                 activate(media.get_by_role("button", name="全屏", exact=True))
                 page.wait_for_function("() => !!document.fullscreenElement")
-                activate(settings)
-                expect(dialog).to_be_visible()
-                assert dialog.evaluate("d => document.fullscreenElement.contains(d)")
-                page.keyboard.press("ArrowLeft")
-                expect(dialog.get_by_role("button", name="双行对照")).to_have_attribute(
-                    "aria-pressed", "true"
-                )
-                page.keyboard.press("Escape")
-                expect(dialog).to_be_hidden()
-                expect(settings).to_be_focused()
-                expect(rail).to_have_value(position)
-                expect(video).to_have_js_property("paused", True)
-                expect(video).to_have_js_property("currentTime", before)
-                caption_rows("样本原文", "样本校对")
+                toggle.press("Space")
+                check_toggle(False)
+                toggle.press("Enter")
+                check_toggle(True)
+                expect(toggle).to_be_focused()
                 activate(media.get_by_role("button", name="退出全屏"))
                 page.wait_for_function("() => !document.fullscreenElement")
             assert not errors, errors
             context.close()
-            print(width, "暂停时切换字幕、原稿在上双行对照、字号位置和关闭字幕通过")
+            print(width, "暂停时一键开关字幕、校对优先和控件避让通过")
             return
         if not empty_documents and not check_background:
             continuous = media.get_by_role("button", name="连续观看", exact=True)
@@ -800,7 +751,8 @@ def verify(
             speed = media.get_by_role("combobox", name="播放速度")
             fullscreen = media.get_by_role("button", name="全屏", exact=True)
             # 实际切换回看倍速，核对浏览器解码速率和原视频节点，避免只改选择框。
-            for value in ("0.5", "1.75", "2.5", "3", "1"):
+            expect(speed.get_by_role("option")).to_have_count(5)
+            for value in ("0.5", "1.5", "2", "3", "1"):
                 speed.select_option(value)
                 expect(speed).to_have_value(value)
                 page.wait_for_function(

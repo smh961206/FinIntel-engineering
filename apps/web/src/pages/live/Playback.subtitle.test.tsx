@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
@@ -137,40 +137,41 @@ it("播放中首次校对在原稿句界接入，暂停、回看和重新切换�
   expect(note).toHaveTextContent(/^校对甲。$/);
 });
 
-it("旧响应缺原稿时不冒用校对稿，补齐原稿后独立恢复选项并保留播放器", async () => {
-  const keys = ["track", "position", "size"].map((k) => "finintel.live.subtitle." + k);
-  try {
-    const view = render(workbench({ ...revised, raw_text: null }));
-    const video = screen.getByLabelText<HTMLVideoElement>("录像播放器");
-    fireEvent.timeUpdate(video, { target: { currentTime: 2 } });
-    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
-    click("字幕设置");
-    const dialog = await screen.findByRole("dialog", { name: "字幕设置" });
-    const choose = (name: string) => fireEvent.click(within(dialog).getByRole("button", { name }));
-    choose("原稿");
-    expect(dialog).toHaveTextContent("此处没有可用的原稿，暂不显示字幕");
-    expect(screen.queryByRole("note", { name: "视频字幕" })).toBeNull();
-    choose("双行对照");
-    expect(screen.getByRole("note", { name: "视频字幕" })).toHaveTextContent(/^校对甲。$/);
-    choose("上方");
-    choose("大");
-    fireEvent.keyDown(document, { key: "Escape" });
-    view.rerender(workbench(revised));
-    const note = screen.getByRole("note", { name: "视频字幕" });
-    expect(note).toHaveTextContent(/^第一句。校对甲。$/);
-    expect(screen.getByLabelText("录像播放器")).toBe(video);
-    expect(video.currentTime).toBe(2);
-    view.unmount();
-    render(workbench(revised));
-    click("字幕设置");
-    const settings = await screen.findByRole("dialog", { name: "字幕设置" });
-    for (const name of ["双行对照", "大", "上方"])
-      expect(within(settings).getByRole("button", { name })).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
-    for (const key of keys) expect(localStorage.getItem(key)).toMatch(/^\d$/);
-  } finally {
-    keys.forEach((key) => localStorage.removeItem(key));
-  }
+it.each(["1", "2"])("旧字幕版本 %s 回到下方中号和校对优先，只记住开关", (track) => {
+  localStorage.setItem("finintel.live.subtitle.track", track);
+  localStorage.setItem("finintel.live.subtitle.position", "1");
+  localStorage.setItem("finintel.live.subtitle.size", "2");
+  const view = render(workbench({ ...revised, raw_text: null }));
+  const video = screen.getByLabelText<HTMLVideoElement>("录像播放器");
+  fireEvent.timeUpdate(video, { target: { currentTime: 2 } });
+  const note = () => screen.queryByRole("note", { name: "视频字幕" });
+  const toggle = () => screen.getByRole("button", { name: "字幕" });
+  expect(toggle()).toHaveAttribute("aria-pressed", "true");
+  expect(toggle()).toHaveAttribute("title", "关闭字幕");
+  expect(note()).toHaveTextContent(/^校对甲。$/);
+  view.rerender(workbench(revised));
+  expect(note()).toHaveTextContent(/^校对甲。$/);
+  expect(note()).toHaveClass("text-sm", "@md:text-base");
+  expect(note()?.parentElement).toHaveClass("bottom-24");
+
+  fireEvent.click(toggle());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(toggle()).toHaveAttribute("aria-pressed", "false");
+  expect(toggle()).toHaveAttribute("title", "开启字幕");
+  expect(note()).toBeNull();
+  expect(screen.getByLabelText("录像播放器")).toBe(video);
+  expect(video.currentTime).toBe(2);
+  view.unmount();
+
+  render(workbench(revised));
+  const restored = screen.getByLabelText<HTMLVideoElement>("录像播放器");
+  fireEvent.playing(restored);
+  fireEvent.timeUpdate(restored, { target: { currentTime: 6 } });
+  expect(toggle()).toHaveAttribute("aria-pressed", "false");
+  expect(note()).toBeNull();
+  fireEvent.click(toggle());
+  expect(note()).toHaveTextContent(/^校对乙。$/);
+  expect(screen.getByLabelText("录像播放器")).toBe(restored);
+  expect(restored.currentTime).toBe(6);
+  expect(localStorage.getItem("finintel.live.subtitle.track")).toBe("0");
 });

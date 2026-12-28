@@ -8,6 +8,8 @@ import {
   useState,
 } from "react";
 import {
+  Captions,
+  CaptionsOff,
   CircleAlert,
   ChevronsDown,
   ChevronsUp,
@@ -47,12 +49,18 @@ import { cn } from "../../lib/utils";
 import { ReadFailure } from "../../components/ReadFailure";
 
 import type { SubtitleCue } from "./subtitleTracks";
-import { useSubtitles } from "./useSubtitles";
-import { SubtitleOverlay, SubtitleSettings } from "./SubtitleSettings";
-import { recall, recallMutedChoice, remember, rememberMutedChoice } from "./preferences";
+import { SubtitleOverlay } from "./SubtitleOverlay";
+import {
+  recall,
+  recallMutedChoice,
+  recallSubtitles,
+  remember,
+  rememberMutedChoice,
+  rememberSubtitles,
+} from "./preferences";
 
 type Span = ApiSchemas["PlaybackSpan"];
-const rates = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+const rates = [0.5, 1, 1.5, 2, 3];
 const iconButton =
   "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-white hover:bg-white/20 disabled:opacity-40 [&_svg]:size-[19px]";
 const gapSkipButton =
@@ -247,7 +255,8 @@ export function Playback({
   const [finished, setFinished] = useState(false);
   const [overControls, setOverControls] = useState(false);
   const [idle, setIdle] = useState(false);
-  const subtitles = useSubtitles(subtitle);
+  const [subtitlesEnabled, setSubtitlesEnabled] = useState(recallSubtitles);
+  const caption = subtitlesEnabled && (subtitle?.corrected ?? subtitle?.raw);
   const [controlsHeight, setControlsHeight] = useState(0);
   const [focusedControls, setFocusedControls] = useState(false);
   // 直播回看、触屏和分栏可能让控件换行，按实际高度给字幕让位。
@@ -968,13 +977,7 @@ export function Playback({
   const compact = collapsible && collapsed;
   const statusPadding = controlsHeight ? { paddingBottom: controlsHeight + 4 } : undefined;
   const controlsHidden =
-    !compact &&
-    !subtitles.open &&
-    !focusedControls &&
-    idle &&
-    playing &&
-    !buffering &&
-    !overControls;
+    !compact && !focusedControls && idle && playing && !buffering && !overControls;
   return (
     <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-lg">
       {workspace.background}
@@ -1186,12 +1189,8 @@ export function Playback({
               />
             );
           })}
-        {!compact && playable && !error && !gap && !checking && readingTime !== null && (
-          <SubtitleOverlay
-            state={subtitles}
-            hidden={controlsHidden}
-            controlsHeight={controlsHeight}
-          />
+        {caption && !compact && playable && !error && !gap && !checking && readingTime !== null && (
+          <SubtitleOverlay text={caption} hidden={controlsHidden} controlsHeight={controlsHeight} />
         )}
         {waiting ? (
           <div role="status" className="z-10 mb-14 space-y-2 px-3 text-center text-sm">
@@ -1266,7 +1265,7 @@ export function Playback({
                 <span
                   className={cn(
                     "grid size-12 place-items-center rounded-full bg-white/95 text-zinc-700 shadow-lg transition-transform hover:scale-105 @lg:size-16",
-                    subtitles.first && "@max-[42rem]:hidden",
+                    caption && "@max-[42rem]:hidden",
                   )}
                 >
                   {finished ? (
@@ -1482,14 +1481,22 @@ export function Playback({
                   返回直播
                 </button>
               )}
-              <SubtitleSettings
-                state={subtitles}
+              <button
+                type="button"
+                aria-label="字幕"
+                aria-pressed={subtitlesEnabled}
+                title={subtitlesEnabled ? "关闭字幕" : "开启字幕"}
                 className={cn(
                   iconButton,
-                  "ml-auto pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+                  "ml-auto transition-colors aria-pressed:text-sky-300 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
                 )}
-                container={fullscreen ? document.fullscreenElement : null}
-              />
+                onClick={() => {
+                  setSubtitlesEnabled(!subtitlesEnabled);
+                  rememberSubtitles(!subtitlesEnabled);
+                }}
+              >
+                {subtitlesEnabled ? <Captions aria-hidden /> : <CaptionsOff aria-hidden />}
+              </button>
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-0.5 @md:gap-2">
               <div className="flex shrink-0 items-center">

@@ -456,6 +456,7 @@ tasks:
   offline_depends_on: [M0-06, POC-04]
   status: in_progress
 - id: M1-04
+  playback_controls_319: ADR-319，字幕一键开关、自动选稿和五档倍速。验证窄屏、全屏及旧偏好。
   reading_gaps_308: ADR-308，按相邻片和已确认音频缺口核验跨窗阅读和覆盖。已有部署记录，待自然实播验收。
   continuity_306: ADR-306，直播窗口恢复、跨轨定位、过期主题结果隔离及混合分章阅读。待实播复验。
   reading_policy:
