@@ -22,6 +22,7 @@ from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
 from finintel.live_policy import enable_standard_processing
 from finintel.recording.audio_status import audio_dispatch_confirmed
+from finintel.recording.closeout_patrol import check_once
 from finintel.recording.dispatch import dispatch_audio
 from finintel.recording.lease import Ticket, Video, register_capture
 from finintel.recording.recovery import recover_page
@@ -137,6 +138,7 @@ async def _resume(root: Path) -> None:
                 [],
                 datetime.now(UTC),
             )
+        assert await check_once(database, {}, session_id=sid) == {"暂缓": "有受保护直播或录制"}
         with patch(
             "finintel.recording.audio_review.preview", side_effect=AssertionError
         ) as preview:
@@ -158,6 +160,10 @@ async def _resume(root: Path) -> None:
             await scan()
         async with database.session() as db:
             assert await db.scalar(pending_audio(sid)) == rid
+        waiting = await check_once(database, {}, session_id=sid)
+        assert waiting
+        assert waiting["待处理"]["音频"]
+        assert waiting["登记毫秒"]["未建转写任务"]["区间数"] == 1
         with patch("finintel.recording.audio_review.preview", side_effect=AssertionError):
             with (
                 patch(
@@ -169,6 +175,13 @@ async def _resume(root: Path) -> None:
             await recover_page(
                 app.runtime, stack.providers, root, real_sessions=(sid,), completed_manifests={}
             )
+        checked = await check_once(database, {}, session_id=sid)
+        assert checked
+        assert not checked["待处理"]["音频"]
+        assert checked["转写"] == "处理中"
+        assert checked["登记毫秒"]["多任务音频片数"] == 0
+        assert checked["登记毫秒"]["各轮核验"][0]["状态"] == "APPENDED"
+        assert not checked["整场总结"]["本轮可读"]
         async with database.session() as db:
             assert not await db.scalar(pending_audio(sid))
             done = await db.get(RecordingRun, rid)
@@ -182,6 +195,10 @@ async def _resume(root: Path) -> None:
                     .order_by(MediaSegment.sequence_no)
                 )
             ).all()
+            assert (
+                checked["登记毫秒"]["各轮核验"][0]["核实补片毫秒"]
+                == second.end_ms - second.start_ms
+            )
             assert first.end_ms == second.start_ms
             assert second.end_ms <= 3200
             assert (
