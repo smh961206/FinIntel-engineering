@@ -23,3 +23,10 @@ M1-06 调用准入与费用保护、M1-03 故障续接，关联 M1-14、M1-04 �
 ## 发布边界
 
 无迁移或模型、提示词、供应商配置变化。发布与回退均需逐实例排空并复查在途费用。旧版本可能再次误判明确拒绝或接受不合格的核对依据。自然实播的自动续接、真实账单、授权轮换及人工核准仍待验。没有真实执行的授权时不运行。
+
+## 与任务中心合并复验
+
+合入 `0bae7c11` 后的独立分支 `a555977c` 保留任务中心的统计改动和本轮重试条件。核对临时组合副本与合并后的 669 个受版本管理的后端文件，内容相同。21:31:33 主线复查录制保护，无受保护对象。以下均退出 0。
+
+- 在 backend 运行 `.venv/bin/python -m pytest -q --tb=short tests/test_{task_filters,analysis_resend,runtime_contracts}.py`，47 项通过。16 个改动 Python 文件 Ruff、格式和 mypy 通过。
+- 沿用上述临时 PG17 隔离入口，在组合副本 backend 执行 `python -m pytest -v -m integration --tb=short tests/integration/test_{task_delivery_pg,external_service_admin,asr_persistence}.py`，9 项通过。涵盖两平台历史交付、账单摘要、预算等待、限流、新旧代次及发送后未知。
