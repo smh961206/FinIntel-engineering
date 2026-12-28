@@ -3,6 +3,11 @@ version: '2.64'
 # 当前状态看 tasks.<ID>。history 保存移出的逐项记录，cross_module_history 收录跨模块和历次发布记录。
 # 从仓库根目录运行 backend/.venv/bin/python scripts/task_context.py M1-02 可只看一个任务。
 cross_module_history: docs/history/progress/cross-module.yaml
+simplification_326:
+  status: planned
+  scope: 6 项 P0、34 项 P1 全部纳入原任务，10 项 P2 随相关改动优化。仅更新文档，未启动实施或变更原验收状态。
+  baseline: a87dfb53
+  requirement_documents: [docs/adr/ADR-326.md, docs/product/simplification.md, docs/design/experience.md, docs/development/delivery-plan.md]
 project_principles_20261228:
   status: documented
   scope: 全项目后续需求、交互设计、开发、评审和验收均须遵循保持功能简单、交互直观、控制技术复杂度三项原则。仅更新规范，原任务排期和验收状态不变。
@@ -1351,8 +1356,8 @@ tasks:
   M1-06:
     status: in_progress
     history: docs/history/progress/M1-06.yaml
-    requirement_documents: [docs/adr/ADR-159.md, docs/adr/ADR-160.md, docs/adr/ADR-163.md, docs/adr/ADR-179.md, docs/adr/ADR-182.md, docs/adr/ADR-302.md]
-    remaining: 已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
+    requirement_documents: [docs/adr/ADR-159.md, docs/adr/ADR-160.md, docs/adr/ADR-163.md, docs/adr/ADR-179.md, docs/adr/ADR-182.md, docs/adr/ADR-302.md, docs/adr/ADR-326.md, docs/product/simplification.md]
+    remaining: ADR-326 增量待验，核对后台加载证据、账单含义、来源及管理入口。已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
     evidence: [docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
     topic_recovery_20261228: 38817543 合入，恢复投影与进度入口已在本机独立发布。抖音本场时间轴恢复 1 次、总结恢复 2 次，均无待处理或对账项。真实双平台登录验收仍待补。
@@ -1376,8 +1381,8 @@ tasks:
     read_candidate: 候选 f1a5dee1 含 b61d2f44 的同请求状态复用及 2beadaba 的查询次数断言。跨请求与跨场隔离、实机长场延迟待验。见 docs/development/consistency-20261228/README.md。
     delivery_316: bec666b1 已合入交付筛选、恢复标记和同场总结入口。首轮 4ec0322f 补强恢复范围与实际对账投影。计数跳转合成任务集合原 18 项不符数从 12 降至 0，新增 2 项重试通过。首轮实机遇到数据库超时，e0352930 仍超时，88378104 定向查询 3 场用时 1231 ms。fb2b8345 已单独部署，真实登录双宽度复验未再现数据库和 API 超时。筛选刷新与发布归属通过。4741e547 复验关闭前在途读取已结束，当次窄屏首次预载告警保留，b089cd4f 终验通过。旧链接、缺末页及混合来源仍需专项覆盖。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-08.yaml
-    remaining: ADR-321 手选场次、提示词使用入口、同片追溯、校对版本对照、异常恢复历史、三区定位、原行还焦及经费用返回原任务和直播已在本机部署，待登录后真实验证。其余分类证据按已有结果与调用逐项补齐，暂缓复杂关系图。原 UI-037 的 P0～P2 已有部署及部分实测记录；待补直接依赖、等待授权、重试后成功、历史缺失及只读导航的真实样本。UI-038 写操作由业务模块验收。
-    requirement_documents: [docs/development/M1-08.md, docs/adr/ADR-070.md, docs/development/M1-08/task-center.md, docs/adr/ADR-321.md]
+    remaining: ADR-326 增量待验，统一搜索和任务业务状态、待核去向，先复验已上线筛选、详情和处理建议。ADR-321 手选场次、提示词使用入口、同片追溯、校对版本对照、异常恢复历史、三区定位、原行还焦及经费用返回原任务和直播已在本机部署，待登录后真实验证。其余分类证据按已有结果与调用逐项补齐，暂缓复杂关系图。原 UI-037 的 P0～P2 已有部署及部分实测记录；待补直接依赖、等待授权、重试后成功、历史缺失及只读导航的真实样本。UI-038 写操作由业务模块验收。
+    requirement_documents: [docs/development/M1-08.md, docs/adr/ADR-070.md, docs/development/M1-08/task-center.md, docs/adr/ADR-321.md, docs/adr/ADR-326.md, docs/product/simplification.md]
     evidence:
       - docs/development/M1-08/task-center.md
       - docs/development/M1-07-topic-recovery-20261228.md
@@ -1419,8 +1424,8 @@ tasks:
     delivery_316: bec666b1 已合入通知与直播共用的交付恢复核验。待真实故障和恢复验证。见 docs/development/M1-07-delivery-316.md。
     bulk_read: UI-029 候选 9ff3d74a 含后端 0a515ea3、Web c5bdb39d 和合成浏览器脚本 c1cdfbad。隔离 PG17 一批 18 项通过。该候选当时未部署，最新发布另记。见 docs/development/M1-09-bulk-read.md。
     history: docs/history/progress/M1-09.yaml
-    remaining: 已有站内通知、巡检与恢复证据。待授权真实通知复验、登录态多标签、自然故障及恢复留史验收，405 响应缺 Allow 头待修复，站外推送不计入本项。
-    requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md]
+    remaining: ADR-326 增量待验，复核紧急未解除与未读组合、处理入口及触屏说明。已有站内通知、巡检与恢复证据。待授权真实通知复验、登录态多标签、自然故障及恢复留史验收，405 响应缺 Allow 头待修复，站外推送不计入本项。
+    requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md, docs/adr/ADR-326.md, docs/product/simplification.md]
     evidence: [docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md, docs/development/M1-09-bulk-read.md]
   M2-01:
     status: in_progress
@@ -1602,11 +1607,12 @@ tasks:
     remaining: 旧会话迟到的鉴权错误已有离线回归，合并版构建和隔离浏览器复测见 R2.md，待发布。真实账号验收单列。真机输入法、移动系统小窗及原生端随移动任务验收。真实发布和账单按原业务前置执行。其他对象进入对照按 ADR-312 分别核验权限和写入。
   M1-10:
     task_center_321: UI-041 选场、提示词版本范围、列表还焦、直播进度经任务与费用返回的任务侧离线回归已完成。跨来源整体验收及账单原行恢复待补。计划见 docs/development/M1-08/task-center.md。
+    requirement_documents: [docs/adr/ADR-326.md, docs/product/simplification.md]
     status: in_progress
     delivery_316: 86f8701f 已合入按交付状态搜索与模拟场景隔离。4ec0322f 含 e46adea5 与 7535c4ca，对齐直播计数与任务筛选。e46adea5 的 15 组共 30 个搜索计划达到原门槛。76442403 仅调整直播页链接断言。首轮任务查询 4 次数据库超时。fb2b8345 上线后本次超时 0，筛选与刷新通过。旧视图、重试次数与跨页任务数仍待专项复验。见 docs/development/M1-07-delivery-316.md。
     evidence: [docs/development/R1.md]
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
-    remaining: ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
+    remaining: ADR-326 增量待验，复核快照失效、导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。待隔离 PG17 执行筛选聚合、分页及费用排序，核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
     playback_long_verified: 2026-12-28 18:50 UI-042，已封存 160 段长场分段实测，d79d1844 修复片头未校时原稿提前显示和加速回看进度滞后，仅更新 Web。700/700 通过。线上同段 2、3 倍速复查未再提前显示，3 倍速仍有掉帧。录制器不变，未连续验完整场，见 docs/development/R2.md。
     playback_smooth: 2026-12-28 18:38 UI-042，a129eb9d 与 11370e5e 仅更新 Web。复用归档缓冲，校准步进、落点和逐字稿高亮，修复自动恢复时控件重现。697/697、Chrome 合成全套和最终挂载包播放器专项通过。录制器未变。新版真实长场与实体双机待验，见 docs/development/R2.md。
@@ -1627,7 +1633,7 @@ tasks:
       burst_320: 4eb16575 已上线 API 280a56847643、Web 18a63089de50。3533 任务登录五轮 HTTP 中位 1086 → 283 ms，点击至弹窗 1289 → 318 ms，完成组各 5/5 低于一秒。三档隔离六并发通过。独立进程首次 1136 ms、一次点击超时、实播和长期高分位仍需跟进。录制器未切换。
       development: 2026-12-28 用户确认暂停后续开发。保持功能简单、交互直观，控制技术复杂度。已上线范围不变，待验项保留。
       evidence: docs/development/M1-04/ai-progress.md
-    requirement_documents: [docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md]
+    requirement_documents: [docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md, docs/adr/ADR-326.md, docs/product/simplification.md]
     reading_tab_icons_317: 2026-12-28 阅读页签等宽排列，状态图标原位切换，列表保留一枚总结标签。Web 022ead97 已上线，后续 e1fb14e7 保留此改动。可访问的页面资源和三场只读数据经隔离浏览器复验，见 R2.md。登录后与真机待验。
     reading_status_compact_317: 2026-12-28 列表单条提示与单行阅读页签已通过本地构建、181 项回归和三场数据隔离浏览器验证。未发布，登录后与真机待验。详见 R2.md。
     reading_status_317: 2026-12-28 16:05 已核对本机 API 定向更新 58e9330f 和 Web 8daa3a77。三场的分项状态、正文、恢复链接和五阶段统计经运行服务只读查询及隔离 Chrome 验证。证据见 R2.md，登录后端到端与真机待验。
@@ -1643,17 +1649,19 @@ tasks:
     resume_candidate: 候选 f1a5dee1 含 87caea29 的可见合句分片定位和手动移开后首行续读，未据此认定发布或真机通过。见 docs/development/consistency-20261228/README.md。
     evidence: [docs/development/R1.md, docs/development/R2.md]
     completed_scope: UI-042 离线开发。总览任务范围隔离、监控直达及在播账号核对。近期直播带入平台与北京发现日，原查询隔离，复核最近三场本机续读。分来源恢复筛选及页码。桌面分栏、窄屏收起画面、手动阅读、按原分片跨页续读、回看倍速、快捷键、按证据连续观看和核对原始时间，以及独立字幕、原稿校时读取见 R2.md。旧版换稿和主题跳稿记录仅适用于原版本。已修正失效引用、旧选区、续播首帧与同起点字幕。合入 cf79b71c，发布子集通过离线跨包回归，尚未切换。
-    remaining: ADR-320 弹窗已上线并核对桌面及窄屏，真机待验五阶段样式、异常展开、窄屏和返回。按 R2.md 复查发布条件。待核对长场字幕、双稿查询的 PG17 实测、移动真机短总结、校对正文与选区、按主题归集、实体双机收藏同步和跨端恢复、导出发布及其余确认项。正式依赖 M1-02、M1-04、M1-07、M1-10 未通过。真机、实播和外部发布未验收。
+    remaining: ADR-326 增量待验，复核总览、监控、录制诊断、阅读范围及总结版本，单场 AI 进度继续暂停扩展。ADR-320 弹窗已上线并核对桌面及窄屏，真机待验五阶段样式、异常展开、窄屏和返回。按 R2.md 复查发布条件。待核对长场字幕、双稿查询的 PG17 实测、移动真机短总结、校对正文与选区、按主题归集、实体双机收藏同步和跨端恢复、导出发布及其余确认项。正式依赖 M1-02、M1-04、M1-07、M1-10 未通过。真机、实播和外部发布未验收。
   M1-12:
+    requirement_documents: [docs/adr/ADR-326.md, docs/product/simplification.md]
     status: in_progress
     evidence: [docs/development/R1.md]
     completed_scope: 在途子项已合并并通过离线回归。博主账号绑定、授权入口、停用确认及监控状态文案。
-    remaining: UI-043 已有子项的离线前置满足，后续实施仍排 R3。平台请求与尝试追溯、通知、授权冲突与容量保护仍待核验，保留全部正式依赖。
+    remaining: ADR-326 增量待验，先验换绑预核验零停录与双平台部分失败，再核对主页添加、列表及授权返回。UI-043 已有子项的离线前置满足，后续实施仍排 R3。平台请求与尝试追溯、通知、授权冲突与容量保护仍待核验，保留全部正式依赖。
   M1-13:
     task_center_321: UI-044 提示词入口由 M3-01 与 M1-08 完成离线联查。词库及转写入口和 M1-13 工程联验仍未开始。计划见 docs/development/M1-08/task-center.md。
+    requirement_documents: [docs/adr/ADR-326.md, docs/product/simplification.md]
     status: not_started
     evidence: []
-    remaining: UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
+    remaining: ADR-326 增量待验，核验服务、提示词与词库的主操作、评测样本及版本反馈。UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
   M1-14:
     source_guard_release_20261228: 01597405 合入 12b5fed5，806 项离线、24 项临时 PG、316 项按包回归通过。API、Scheduler 和 3 个 Worker 已独立发布，录制器不变，费用待核 0，保留 8 条已补交待核和 1 条交付待核。真实新场待验。见 docs/development/M1-14-source-guard.md。
     source_guard_20261228: 本地发布冲突退避、总结检查点和分阶段诊断。真实断电和新场验收保留，详见 docs/development/M1-14-source-guard.md。

@@ -326,6 +326,7 @@
 | [ADR-322](ADR-322.md) | 录制过程诊断与多格式副本回收前移 | accepted_scope_only |
 | [ADR-323](ADR-323.md) | 纯音频、剧场模式与本场重点收藏 | accepted_scope_only |
 | [ADR-324](ADR-324.md) | 场次重点同步、备注和 A-B 循环 | accepted_scope_only |
+| [ADR-325](ADR-325.md) | 播放器常用操作与更多选项 | accepted_scope_only |
+| [ADR-326](ADR-326.md) | 已有功能简化与录制中换绑保护 | accepted_scope_only |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。
-| [ADR-325](ADR-325.md) | 播放器常用操作与更多选项 | accepted_scope_only |

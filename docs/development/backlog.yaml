@@ -526,6 +526,7 @@ tasks:
   offline_depends_on: []
   status: in_progress
 - id: M1-06
+  scope: ADR-326 简化项 P0-04、P1-26、P1-27、P1-28。核对后台加载证据、账单含义、来源及管理入口。P2 随相关改动优化。见 docs/product/simplification.md。
   task_center_321: 逐笔核对账单与原请求、尝试及预留，未决费用和合并结算独立处理。见 docs/development/M1-08/task-center.md。
   unknown_review_301: ADR-301，待对账筛选隔离在途、无关和模拟调用，旧租约按任务核对。
   task_followup: 任务调用明细与管理中心同源，按请求与币种核对，提供服务配置和未决费用定位，已发送费用不明先对账。见 docs/development/M1-08.md。
@@ -570,6 +571,7 @@ tasks:
     - 重启补跑幂等，费用不明先对账，验证实际授权场次、处理时延和费用。
   status: in_progress
 - id: M1-08
+  scope: ADR-326 简化项 P0-03、P0-06、P1-20、P1-21、P1-22、P1-23、P2-05。统一搜索和任务业务状态、待核去向，先复验已上线筛选、详情和处理建议。P2 随相关改动优化。见 docs/product/simplification.md。
   task_center_321:
     status: in_progress
     offline_scope: 手选直播、提示词正式使用与评测筛选、同片五阶段追溯、校对逐处差异与输入稿版本对照、统一异常与恢复历史、任务列表及详情精简、返回列表恢复原行位置和焦点、经任务中心与详情返回直播进度和逐字稿位置、经费用明细定位原调用后回到原直播。真实跨页、工程来源、历史版本与恢复样本待验。
@@ -593,6 +595,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-09
+  scope: ADR-326 简化项 P1-24、P1-25、P2-08。复核紧急未解除与未读组合、处理入口及触屏说明。P2 随相关改动优化。见 docs/product/simplification.md。
   task_center_321: 通知复用同因异常、恢复和定位，已读、归档与解除分别核对。见 docs/development/M1-08/task-center.md。
   priority: P1
   title: 直播业务巡检与站内异常通知
@@ -1111,6 +1114,7 @@ tasks:
   approval: offline
   status: passed
 - id: M1-10
+  scope: ADR-326 简化项 P0-05、P1-03、P1-04、P1-05、P1-06、P1-09、P1-19、P2-01、P2-02、P2-06。复核快照失效、导航与搜索、作品监控意愿、跨页返回。P2 随相关改动优化。见 docs/product/simplification.md。
   task_center_321: D12-01～24 仍归 R1，复用 M1-08，统验来源交集、列表和三区定位返回。见 docs/development/M1-08/task-center.md。
   priority: P1
   title: 来源范围、监控状态与跨页返回
@@ -1123,6 +1127,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-11
+  scope: ADR-326 简化项 P1-01、P1-02、P1-10、P1-12、P1-13、P1-14、P1-15、P1-16、P1-17、P1-18、P2-03、P2-04、P2-07、P2-10。复核总览、监控、录制诊断、阅读范围及总结版本，单场 AI 进度继续暂停扩展。P2 随相关改动优化。见 docs/product/simplification.md。
   recording_process: UI-042、D07-09、D07-15 在诊断内按运行查看过程、重连、封存、回放和多格式清理保护。P0 关联逐次轮询、异常恢复、租约和缺口两侧回放，合成清理及审计按 M1-05，上传按 M2-04。
   playback_controls: D07-12、D08-10～12、14，画面内切换断流处理、回看原始缺口，长场常显刻度最多 12 个。播放器 P0 覆盖画幅、控制栏、目标帧和字幕避让，P1 按 ADR-323 增加纯音频、剧场模式与重点收藏，ADR-324 扩展同一服务内的同步、备注和 A-B 循环，ADR-325 收拢高级操作并保留原功能，见 docs/design/ui-ux/live.md。
   ai_progress_320: ADR-320，承接 M1-04 单场进度弹窗、阶段状态、三类产出、窄屏和跨页返回。本机已发布，暂停后续开发，保留自然实播与真机复核，见 docs/development/M1-04/ai-progress.md。
@@ -1139,6 +1144,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-12
+  scope: ADR-326 简化项 P0-01、P0-02、P1-07、P1-08、P1-11。先验换绑预核验零停录与双平台部分失败，再核对主页添加、列表及授权返回。P2 随相关改动优化。见 docs/product/simplification.md。
   priority: P1
   title: 博主、平台授权与异常处理
   batch: R3
@@ -1150,6 +1156,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-13
+  scope: ADR-326 简化项 P1-29、P1-30、P1-31、P1-32、P1-33、P1-34、P2-09。核验服务、提示词与词库的主操作、评测样本及版本反馈。P2 随相关改动优化。见 docs/product/simplification.md。
   task_center_321: D11 工程使用记录及实际版本联验，区分识别热词、校对词库、实体及评测。见 docs/development/M1-08/task-center.md。
   ai_progress_320: D09-01 综合验收复用 M1-04、M1-11 的五阶段统计，不重复建设。按后续规划核对词库和提速证据。
   priority: P1

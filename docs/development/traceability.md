@@ -1,5 +1,7 @@
 # 产品及 UI 验收追踪 V1.0
 
+[ADR-326 简化项](../product/simplification.md)沿用主责任务原验收。M1-06 对应 UI-014 及配置与账单原验收，M1-08 对应 UI-037，M1-09 对应 UI-029，M1-10～13 依次对应 UI-041～044。按[合并排期](delivery-plan.md#已有功能简化排期)逐项复用证据，新增要求待验，不改下表现有结论。
+
 按[五个方向的验收标准](delivery-plan.md#五个方向怎样验收)核对用户结果，用[原任务对照表](delivery-map.md)定位 ID。完整验收编号仍以 [backlog.yaml](backlog.yaml) 为准，单次页面或模拟测试只覆盖实际验证范围。
 
 本表映射 [PRD](../product/PRD.md) 的 63 个 AT、7 个 NFR、6 个 AVAT 和 [UI](../design/ui-ux.md) 的 49 项验收。状态只描述已有证据范围。M5-04 保留全量回归。
