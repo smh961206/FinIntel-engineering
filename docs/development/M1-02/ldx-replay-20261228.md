@@ -56,3 +56,26 @@ M1-11，UI-042。上一版把封存恢复结果同时放在主状态和诊断明
 在 apps/web 下，新增双平台和恢复场景断言在旧代码复现 3 项失败。修复前后的样本均包含待复核证据。合入 72a63dae 等并行变更后在 09f3f500 执行 `pnpm exec vitest run --maxWorkers=1 src/pages/live/RecordingNotice.test.tsx src/pages/LivePage.test.tsx src/test/webCurrent.test.ts src/test/experience.test.ts`，188 项通过。改动文件 ESLint 和 `pnpm run build` 通过。保留 jsdom 媒体 load 未实现和构建分块提示。隔离 Chrome 使用合成 MP4，1440、390 像素均复测封存失败与恢复登记、无常驻转圈、弹窗关闭后焦点返回，恢复场景解码通过。没有使用用户浏览器会话。
 
 等待并行发布释放锁后重新核对 Web 及录制器。22:02:58 仅用 --no-deps 切换 Web。切换前后主线 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service web` 均无受保护对象。49 个静态资源 HTTP 校验通过，健康正常，录制器 4765fc221792 和其余 7 个实例保持不变。无迁移。回退仅需持锁、复核基线及门禁后恢复原 Web 绑定。该轮真实场次核对限只读数据，未重新登录用户页面，下一场自然实播待验。
+
+## 12 月 28 日晚 P0 根因修复
+
+M1-02、M1-09。AT-053～055、UI-029、UI-042 的下播、封存与通知路径，关联 [ADR-147](../../adr/ADR-147.md)、[ADR-300](../../adr/ADR-300.md)、[ADR-322](../../adr/ADR-322.md)。2a335148 合入主线 5c92bb12。本节补充上文旧版时间轴拒绝记录，不改写历史事件或媒体。
+
+- 在线派生与离线重放共用 flv_timeline.py。continuous_processor.py 保存版本 4 统计。5 份原件摘要、场次、运行、代次、挂载均核对，逐卷复查录制保护。尾部为 251 包、脚本头、257 包、脚本头、255 包。第二组在重传后新增 6 包，第三组完整匹配到上一组最后一帧画面，原组另含 2 包音频。旧实现于 921404523 毫秒后拒绝。候选在全部原件上仅从派生流去除已逐字节证实的 506 个重复包，保留 295288 个媒体标签，无尾部残字节。FFmpeg 复制双轨至空输出退出 0。用本场编码头与末尾实际标签在内存封装 MKV，ffprobe 核对 87 个视频包、170 个音频包，FFmpeg 单线程 -xerror 双轨解码退出 0。未全场重新转码，未改动已经可看的 76 段。
+- notice_live.py 区分旧探测、异房间、停录收尾、新探测和实际恢复，覆盖媒体停滞和应录未录。该次历史通知仍保留。未改变监控请求、平台轮询频率或在播自动重连。
+- supervisor.py、reconcile.py、tail.py 在原锁、同场代次和空闲检查内只登记有充分证据的片段。全局录制保护在读取滚动批次、逐片摘要、解码、缺口复核和入库前生效。末片单独失败仍保留原失败原因、待核验及回收阻断。中间片失败、清单冲突、未提交前缀、保护状态变化均不能用本策略发布。检查按步骤让行，已经在做的单次读取或解码不会被强杀。
+
+### 验证
+
+- backend 下 `PYTHONPATH=src:tests .venv/bin/python -B -m pytest -q --tb=short tests/test_{flv_*,notice_live,recording_read,closed_flv_retry,input_*,online_replay,recording_diagnostics_unit,recording_prefix,recording_supervisor,media_discontinuity,spool_tail_recovery,live_reconcile}.py` 428 项通过，Starlette 测试客户端弃用警告 1 条。9 个改动 Python 文件 Ruff 和 mypy 通过。合入后重测时间轴、通知和空闲补偿 104 项及 `PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B -m pytest -q scripts/test_{inspect_flv_timeline,check_closed_flv}.py` 49 项通过。
+- 沿用 scripts/test_m1_pipeline.sh 在隔离 PG17 运行 `python -m pytest -v -m integration --tb=short tests/integration/test_{notice_live_pg,recording_reconcile,recording_tail}.py`，20 项通过。另在干净临时库单跑 test_deferred_spool_recovers_independently_closed_video 的两种关场样本，2 项通过。8 片均有效时全部登记，末片损坏时只有前 7 片进入索引，重试无重复登记，校验事件、摘要、审计及清理预览。各组有交集，均退出 0。未复跑含上文 4 个既有失败的全部流水线。
+
+### 下一场自然实播核对
+
+保留原约定的首场样本和录制保护。按自然发生顺序核对首次媒体、最后收件、停滞、首次离线、关场、首次登记及通知历史。对照上线时间，逐运行核对 derived_timestamps 版本、duplicate_groups、duplicate_tags、rebased_epochs、stop_error_stage。核对 independent_video_recovery 或 verified_prefix_recovery 的审计与重复登记情况。未触发重传或坏尾片时单列未触发，不把本次历史重放与合成故障当作新实播验收。
+
+### 本机发布证据
+
+22:01 至 22:03 持锁逐服务执行主线 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service 服务名`，每次切换前复查。均无受保护对象。比对实际挂载、检查回退包和无网导入后，按 Scheduler、API、Collector 顺序独立 --no-deps 更新。调度器更新提醒，API 对齐 FLV 只读检查，录制器更新派生和空闲补偿。每次另外 8 个实例不变，前两次保留原录制器。22:02:35 录制器切换完成。三者均 running、重启数 0。抖音 3 个、B 站 1 个已启用账号均有切换后成功轮询，检查时均为离线。Web、Worker 和数据库未作本项变更。无迁移。回退须持锁按服务复核当时运行基线和保护，恢复对应绑定。三份核对记录位于本机 data/releases/replay-5c92bb12-fi-tail-release 下的 *.verified.json。
+
+22:03 发布后执行 `PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B scripts/check_closed_flv.py --detected-at 2026-12-28T19:41:52.113027+08:00 --run-no 1`，退出 0。API、Collector 与当前解析器摘要一致，295799 个标签，已识别重传 506 个，修整及重基均 0。此前相同原件在同一脚本中被拒绝。此次验证的是历史原件派生能力，不更改旧场次封存结论。22:02:53 查询尚无新场次。原只读跟进已更新，每 5 分钟检查首个自然场次，关场验收后停止。

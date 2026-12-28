@@ -1168,6 +1168,7 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
+    tail_p0_20261228: 5c92bb12 已发布 FLV 派生版本 4、核验前缀兜底。历史 5 卷复测识别 506 个重复包，干净 PG 库复验末片损坏和完整登记。新实播待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     release_2150_20261228: 巡检和录制器独立发布，四个账号均已轮询，窗口内无在录样本。见 docs/development/M1-14.md。
     replay_recovery_20261228: 抖音真实场次已独立登记 76 段，Chrome 三处解码通过。空闲补偿已上线，修复后新自然故障待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     poll_history_20261228: 本机 e0a5a509 已部署。实播关场样本 803 轮，789 次 LIVE、14 次 OFFLINE，耗时均有记录。双平台连续场次待验。见 docs/development/M1-02/ldx-replay-20261228.md。
@@ -1433,6 +1434,7 @@ tasks:
       - backend/tests/integration/test_task_delivery_pg.py
       - backend/src/finintel/runtime/task_timeline.py
   M1-09:
+    tail_p0_20261228: 5c92bb12 已发布同场探测时序及收尾过滤，停滞与应录未录均有双平台回归。真实新场次误告警待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     replay_recovery_20261228: 下播前停滞首次提醒增加同场探测复核，本机调度器已发布。修复后自然下播告警待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     release_f0c9fa27: 94c892bc 先冻结再确认已上线。e9664980 合成 1440、390、320 像素通过，双标签保留两条新提醒，取消、过期与防重通过。通知页 CsBcgRZD 更新为 Cb0_XBVn，与验收文件逐字节一致。未改真实通知。
     status: in_progress
