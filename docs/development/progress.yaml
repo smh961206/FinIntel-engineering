@@ -1330,11 +1330,12 @@ tasks:
     evidence: [docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
     status: in_progress
+    short_gap_20261228: 348058c2 已部署本机 API 和三台 Worker。747c087f 自动建单并发布，读取 READY，665 个引用。分章后两页为本地摘录，详述改用本地汇编，4 节保留数字核对提示。未通过全模型质量及跨平台验收。
     delivery_316: 首轮冻结 4ec0322f 已含分章逐页来源、跨页去重和人工复用校验。12 月 28 日首轮仅本机 API 和 Web 更新，02:20 只读复核仍为 39/50，无积压或待核账。02:32:59 单独更新 API 至 fb2b8345，真实登录核实历史分章 7/7 页与两项任务完成。按原失败顺序隔离 PG17 复测 16 项通过，另有 513 段长场及手动恢复证据。见 docs/development/consistency-20261228/README.md。
     history: docs/history/progress/M1-07.yaml
-    remaining: ADR-316 已于 12 月 27 日合入 bec666b1，当晚未部署。早期匿名查询 49/50。d23f85b7 只读复核 39/50 符合交付条件，含 28 个报告版本、4 次分章恢复和 7 次空识别。10 条旧评测及 1 条停顿验证证据不足，不自动重发。补验新旧分章缺末页、混合来源、当前页补引及真实双平台交付。11:08 场已退役，保留原部分报告与费用记录，撤销录像补登及随后的自动处理验证安排，禁止手动重发，见 docs/development/M1-02/session-baseline-20261228.md。已有单场总结及恢复记录。补验实际收尾触发时延、跨章引用和缺口、正式路由及费用、迟到修订与人工版本保护、回放和索引，完成 AT-005、UI-038。新场次不要求 PT-004。
+    remaining: ADR-316 于 12 月 27 日合入 bec666b1，28 日本机已有正式交付样本。早期匿名查询 49/50。d23f85b7 只读复核 39/50 符合交付条件，含 28 个报告版本、4 次分章恢复和 7 次空识别。10 条旧评测及 1 条停顿验证证据不足，不自动重发。补验新旧分章缺末页、混合来源、当前页补引及真实双平台交付。11:08 场已退役，保留原部分报告与费用记录，撤销录像补登及随后的自动处理验证安排，禁止手动重发，见 docs/development/M1-02/session-baseline-20261228.md。已有单场总结及恢复记录。补验实际收尾触发时延、跨章引用和缺口、正式路由及费用、迟到修订与人工版本保护、回放和索引，完成 AT-005、UI-038。新场次不要求 PT-004。
     requirement_documents: [docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
-    evidence: [docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
+    evidence: [docs/development/M1-07-gap-20261228.md, docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
     report_owner_20261228: UI-037 已修复整场总结及阶段报告跨场预览与覆盖。隔离 PG17 原路径两项复现后 6 项通过，单测 74 项、在用 Web 包合成浏览器 6 种宽度通过。真实只读聚合 28/28 报告归属一致。11:33 本机 API 定向发布 9bd06289 的 2 个文件，容器内 299/299 一致，九服务健康，其他八实例不变。上线后 4/4 真实只读投影、匿名登录页双宽通过。登录后真实页面待验。新旧 API 包的分章续跑测试均 9 项失败，未切换 Worker。见 docs/development/M1-08.md。
     release_f0c9fa27: 同次详情读取复用交付核验、任务返回已上线。非法游标返回 500，真实长场延迟待验。
