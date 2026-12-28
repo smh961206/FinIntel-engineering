@@ -7,6 +7,7 @@ import logging
 from collections import Counter
 from datetime import datetime
 from itertools import pairwise
+from pathlib import Path
 from typing import Any
 
 from finintel.app_runtime import _database
@@ -20,9 +21,12 @@ from finintel.live_read import detail_query
 from finintel.recording.quality import run_trace, summarize
 from finintel.recording.reclaim_status import cleanup_blocks
 from sqlalchemy import select, text
+from sqlalchemy.exc import SQLAlchemyError
 
 
-async def evidence(database: Database, since: datetime) -> dict[str, Any]:
+async def evidence(
+    database: Database, since: datetime, *, preview_root: Path | None = None
+) -> dict[str, Any]:
     if since.tzinfo is None:
         raise ValueError("时间须含时区")
     async with database.session() as db:
@@ -82,7 +86,7 @@ async def evidence(database: Database, since: datetime) -> dict[str, Any]:
         detail = (await db.execute(detail_query(live.id))).mappings().one()
         runs = detail.get("quality_runs") or []
         quality = summarize(live.detected_at, runs, detail.get("quality_gaps") or [])
-        return {
+        report: dict[str, Any] = {
             "平台": platform,
             "发现": live.detected_at,
             "状态": live.state,
@@ -100,18 +104,40 @@ async def evidence(database: Database, since: datetime) -> dict[str, Any]:
             "已知登记保护": cleanup_blocks(detail, None, runs),
         }
 
+    if preview_root is not None and live.state == "CLOSED" and live.ended_at:
+        from finintel.recording.cleanup_preview import cleanup_preview
+        from finintel.recording.playback import playback_index
+
+        preview = await cleanup_preview(database, preview_root, live.id)
+        report["清理预览"] = preview.model_dump(mode="json", exclude={"session_id"})
+        index = await playback_index(database, live.id)
+        report["回放索引"] = dict(Counter(span.kind for span in index.items))
+    return report
+
 
 async def main() -> None:
     from finintel.config.loader import load_effective_settings
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--since", type=datetime.fromisoformat, required=True)
+    parser.add_argument(
+        "--closed-preview", action="store_true", help="仅关场后核对清单与回放索引"
+    )
     args = parser.parse_args()
-    database = _database(load_effective_settings(role=Role.API))
+    settings = load_effective_settings(role=Role.API)
+    database = _database(settings)
     try:
         print(
             json.dumps(
-                await evidence(database, args.since), ensure_ascii=False, default=str
+                await evidence(
+                    database,
+                    args.since,
+                    preview_root=settings.deployment.media_dir
+                    if args.closed_preview
+                    else None,
+                ),
+                ensure_ascii=False,
+                default=str,
             )
         )
     finally:
@@ -122,6 +148,14 @@ if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     try:
         asyncio.run(main())
-    except Exception as exc:  # noqa: BLE001  仅输出错误类型，避免连接信息外泄
+    except (
+        SQLAlchemyError,
+        OSError,
+        RuntimeError,
+        ValueError,
+        KeyError,
+        TypeError,
+        ImportError,
+    ) as exc:
         print("只读核对失败", type(exc).__name__)
         raise SystemExit(1) from None

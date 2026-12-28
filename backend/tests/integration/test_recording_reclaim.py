@@ -417,6 +417,16 @@ async def _history() -> None:
         assert sample["轮询次数"] == 37
         assert sample["结果计数"] == {"UNKNOWN": 37}
         assert str(account) not in str(sample)
+        async with database.session() as db, db.begin():
+            closed = await db.get_one(LiveSession, sid)
+            closed.state = "CLOSED"
+            closed.platform_state = "OFFLINE"
+            closed.ended_at = now
+        report = await evidence(database, since, preview_root=Path("/unavailable"))
+        assert report["回放索引"] == {}
+        assert report["清理预览"]["candidate_bytes"] is None
+        assert "session_id" not in report["清理预览"]
+        assert "已跳过文件检查" in report["清理预览"]["blocks"][0]
         assert await evidence(database, now + timedelta(days=1)) == {"样本": None}
         assert len(one.items) == 30
         assert one.next_cursor
