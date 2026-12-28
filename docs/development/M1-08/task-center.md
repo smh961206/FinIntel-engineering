@@ -203,3 +203,19 @@
 - `pnpm exec vitest run --maxWorkers=1 src/pages/*[Tt]ask*.test.*` 共 14 个文件 257 项通过。新增第二页续读、任务移出、范围改变、搜索接管和滚动中断五种情况。
 - `python -B scripts/test_tasks_browser.py` 隔离 Chrome 和模拟响应，列表布局六档宽度通过。长列表另验 1280 像素的键盘打开、详情刷新、平铺重排和标签返回，以及 390 像素的内容分组展开、点击和浏览器后退。两者均聚焦原任务，行顶偏差不超过 2 像素。
 - 变更文件 ESLint、Prettier、Ruff 检查及格式检查，`pnpm docs:check`、`pnpm api:check`、`pnpm build`（含类型检查）通过，保留构建分块较大的提示。
+
+## 第八批直播进度与任务详情往返
+
+2026-12-28，M1-08 / UI-037，复核 D12-10 的直播来源与返回。UI-041、UI-042 仍由对应任务统验。本批只修复已有跳转，不扩展单场进度功能或播放器。
+
+- 简版进度的任务链接原先先关闭弹窗，丢失返回记录。阶段结果、计数、查看任务和当前总结任务改用已有的进度返回记录。旧响应缺少明细时也能回到仍存在的原入口。详情页沿用场次校验，手选场次、评测、其他场次不增加返回入口。
+- 「返回直播」保留原弹窗、展开项、入口焦点与阅读位置。「定位分片」等显式目标此前被原弹窗遮挡，现优先显示目标。继续校验来源任务和版本。原任务不再可见时不按名称或时间猜测。
+- 768 像素宽的离线样例中，录像索引就绪后页面上方增高，原已选中的文字移出视口。现等索引加载结束再定位目标行，手动滚动取消定位。保留原有分页上限与无录像提示。
+
+以下 Web 命令在 `apps/web` 下执行，最终退出 0。
+
+- `pnpm exec vitest run --maxWorkers=1 src/pages/*[Tt]ask*.test.* src/pages/live/{LiveWorkbench.transcript,LiveProcessing.partial,ProgressPanel,LiveWorkbench.resume,useTaskResultOrigin}.test.tsx src/pages/LivePage.test.tsx` 共 20 个文件 461 项通过。含已结束直播经简版进度核验历史恢复、手动接管及录像索引延迟。模拟 DOM 不实现媒体加载，不作为真实播放验收。
+- `python -B scripts/test_processing_browser.py` 隔离 Chrome，只读合成响应。1440、768、390、320 像素浅色及 1190 像素深色通过。逐字稿读到分片 109，展开分句分段后经校对待对账计数、任务列表和任务详情返回。核对场次、类型、计数条件、入口焦点、展开项和阅读区滚动距离。再次进入详情定位分片 119，确认无旧弹窗覆盖，目标进入视口。
+- `pnpm typecheck`、`pnpm build`、`pnpm docs:check`、`pnpm api:check` 与改动文件 ESLint、Prettier、Ruff 检查通过。保留大分块构建提示。
+
+沿用已有标签、任务来源校验、阅读位置及弹窗，无新增依赖、接口、数据库迁移或调度变更。回退本批 Web 改动即可。未部署，真实登录、真机、实播及付费账单未验。后续可在现有样例上核对费用明细返回任务及直播的连续路径。

@@ -173,6 +173,8 @@ it("已结束直播通知从进度定位已恢复任务，不继承普通筛选�
   await screen.findByLabelText("复制场次编号");
   expect(location.pathname + location.search).toBe("/live/" + session);
   expect(screen.getByText("已结束")).toBeVisible();
+  const returned = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
+  await waitFor(() => expect(returned.getByRole("link", { name: "已恢复 1 次" })).toHaveFocus());
 });
 
 it("任务通知重复进入时重新核实记录，过期后不沿用旧任务与直播跳转", async () => {

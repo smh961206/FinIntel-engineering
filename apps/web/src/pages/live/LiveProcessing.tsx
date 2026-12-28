@@ -3,7 +3,7 @@ import { ProgressPanel, type ProgressView, type Inspection } from "./ProgressPan
 import { summaryBadge, summaryBusy, summaryTiming } from "./summaryState";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Clock3, CircleAlert, CircleCheck, ListChecks, RotateCw } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
 import {
   reprocessBusy,
@@ -124,16 +124,13 @@ function SummaryNote({ progress, sessionId }: { progress: Progress; sessionId?: 
         {summaryTiming(progress) && <span className="block">{summaryTiming(progress)}</span>}
       </p>
       {progress.task_id && (
-        <DialogClose asChild>
-          <Link
-            className="ml-auto shrink-0 font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-            to={
-              sessionId ? liveTaskHref(progress.task_id, sessionId) : "/tasks/" + progress.task_id
-            }
-          >
-            查看当前处理任务
-          </Link>
-        </DialogClose>
+        <Link
+          data-id="summary"
+          className="ml-auto shrink-0 font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          to={sessionId ? liveTaskHref(progress.task_id, sessionId) : "/tasks/" + progress.task_id}
+        >
+          查看当前处理任务
+        </Link>
       )}
     </div>
   );
@@ -190,17 +187,17 @@ function StageCard({
             <StatusBadge tone={status.tone}>{status.badge}</StatusBadge>
             {outcomes.map(([metric, count, label, unit, tone]) =>
               count > 0 ? (
-                <DialogClose asChild key={metric}>
-                  <Link
-                    className={cn(
-                      "rounded-sm text-xs font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-                      tone,
-                    )}
-                    to={sessionTasksHref(sessionId, { kind: row.kind, metric })}
-                  >
-                    {label} {count} {unit}
-                  </Link>
-                </DialogClose>
+                <Link
+                  key={metric}
+                  data-id={metric + row.kind}
+                  className={cn(
+                    "rounded-sm text-xs font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                    tone,
+                  )}
+                  to={sessionTasksHref(sessionId, { kind: row.kind, metric })}
+                >
+                  {label} {count} {unit}
+                </Link>
               ) : null,
             )}
           </div>
@@ -213,14 +210,13 @@ function StageCard({
             </p>
           )}
         </div>
-        <DialogClose asChild>
-          <Link
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-            to={sessionTasksHref(sessionId, { kind: row.kind })}
-          >
-            查看任务
-          </Link>
-        </DialogClose>
+        <Link
+          data-id={"list" + row.kind}
+          className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+          to={sessionTasksHref(sessionId, { kind: row.kind })}
+        >
+          查看任务
+        </Link>
       </div>
       <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
         {stats.length ? (
@@ -232,14 +228,13 @@ function StageCard({
               >
                 <dt className="text-muted">{label}</dt>
                 <dd className="tabular-nums text-ink">
-                  <DialogClose asChild>
-                    <Link
-                      className="rounded-sm font-semibold text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-                      to={sessionTasksHref(sessionId, { kind: row.kind, ...filter })}
-                    >
-                      {value}
-                    </Link>
-                  </DialogClose>
+                  <Link
+                    data-id={label + row.kind}
+                    className="rounded-sm font-semibold text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                    to={sessionTasksHref(sessionId, { kind: row.kind, ...filter })}
+                  >
+                    {value}
+                  </Link>
                 </dd>
               </div>
             ))}
@@ -399,8 +394,13 @@ export function LiveProcessing({
   const active = sessionTasksRunning(session);
   const waiting = rows.some((r) => r.pending > 0) || progress?.summary_state === "WAITING";
   const [saved, setSaved] = useTabState<ProgressView | null>("live.progress.return", null);
+  // 明确定位分片、时间轴、总结或通知时，不能让上次的进度弹窗盖住目标。
+  const { state } = useLocation() as {
+    state: { taskSession?: unknown; noticeSession?: unknown } | null;
+  };
+  const locating = state?.taskSession === session.id || state?.noticeSession === session.id;
   const [view, setView] = useState<ProgressView>(() =>
-    saved?.session === session.id && saved.returning
+    !locating && saved?.session === session.id && saved.returning
       ? saved
       : { session: session.id, expanded: {} },
   );
@@ -410,6 +410,9 @@ export function LiveProcessing({
     setSeenError(seenProcessingError(session.id, errorKey));
   }, [session.id, errorKey]);
   const [open, setOpen] = useState(defaultOpen || !!view.returning);
+  useEffect(() => {
+    if (locating && !open && saved) setSaved(null);
+  }, [locating, open, saved, setSaved]);
   const [editing, setEditing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [draft, setDraft] = useState<ReprocessDraft>();
@@ -422,16 +425,19 @@ export function LiveProcessing({
     onInspect?.(open);
   }, [open, onInspect]);
   useLayoutEffect(() => {
-    if (!open || !view.returning || !detailed || restored) return;
+    if (!open || !view.returning || restored) return;
     const handle = requestAnimationFrame(() => {
       const dialog = content.current;
       const body = dialog?.querySelector('[data-dialog-section="body"]');
       if (!dialog || !body) return;
-      body.scrollTop = view.scroll ?? 0;
       const target = Array.from(dialog.querySelectorAll<HTMLElement>("[data-id]")).find(
         (el) => el.dataset.id === view.focus && !el.closest("[hidden]"),
       );
+      // 简版和完整进度均有任务入口。只有简版时，等待尚未出现的明细链接。
+      if (!target && !detailed) return;
+      body.scrollTop = view.scroll ?? 0;
       (target ?? dialog).focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "nearest" });
       setRestored(true);
       setSaved(null);
     });
@@ -512,7 +518,7 @@ export function LiveProcessing({
         ref={content}
         onClickCapture={(e) => {
           const a = e.target instanceof Element ? e.target.closest("a") : null;
-          if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !detailed) return;
+          if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
           setSaved({
             ...view,
             session: session.id,
