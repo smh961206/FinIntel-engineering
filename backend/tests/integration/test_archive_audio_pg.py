@@ -180,6 +180,7 @@ async def _resume(root: Path) -> None:
         assert not checked["待处理"]["音频"]
         assert checked["转写"] == "处理中"
         assert checked["登记毫秒"]["多任务音频片数"] == 0
+        assert checked["登记毫秒"]["音频受影响的录制缺口数"] == 0
         assert checked["登记毫秒"]["各轮核验"][0]["状态"] == "APPENDED"
         assert not checked["整场总结"]["本轮可读"]
         async with database.session() as db:

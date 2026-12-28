@@ -22,6 +22,7 @@ from finintel.db.models import (
     UsageReservation,
 )
 from finintel.live_health import StageHealth, stage_overview
+from finintel.timeline.audio_gaps import audio_gaps
 from finintel.timeline.closeout import pending_archive, pending_audio, pending_text
 from finintel.timeline.coverage import Span, _duration, _merge, _subtract
 from finintel.timeline.progress import SummarySnapshot, _current_summary, read_progress
@@ -38,6 +39,7 @@ def reason(code: str) -> str:
         if code
         in {
             "MEDIA_GAP",
+            "MEDIA_DISCONTINUITY",
             "DISCONNECT",
             "CAPTURE_PAUSE",
             "TAIL_UNVERIFIED",
@@ -241,6 +243,8 @@ async def _media(db: AsyncSession, live: LiveSession) -> Report:
             .order_by(RecordingGap.start_ms, RecordingGap.id)
         )
     )
+    # 与冻结逐字稿共用投影。原录像边界仍单列，不能把两组区间相加。
+    projected = sorted(await audio_gaps(db, live.id), key=lambda g: (g.start_ms, g.id))
     tail = bool(
         runs
         and (
@@ -252,6 +256,8 @@ async def _media(db: AsyncSession, live: LiveSession) -> Report:
         **tracks(video, audio),
         "末尾未证实": tail or any(g[1] is None for g in gaps) or not runs,
         "录制缺口数": len(gaps),
+        "音频受影响的录制缺口数": len(projected),
+        "前十处音频投影": [(g.start_ms, g.end_ms, reason(g.reason)) for g in projected[:10]],
         "前十处录制缺口": [(a, b, reason(code)) for a, b, code in gaps[:10]],
         "未建转写任务": ranges(unregistered),
         "多任务音频片数": multi,
