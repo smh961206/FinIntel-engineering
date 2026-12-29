@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 import { App } from "../App";
 import type { Account, Creator } from "../api/creators";
 import { credentialPageFixture, healthFixture } from "../test/fixtures";
+import { BrowserEventSource } from "../test/setup";
 import { server } from "../test/server";
 
 const creator: Creator = {
@@ -78,6 +79,102 @@ function openDirectory(data: { creator: Creator; accounts: Account[] }) {
   window.history.replaceState({}, "", "/creators");
   render(<App />);
 }
+
+it("列表和档案只在监控确认的对应平台标记直播中，录制和绑定检查均不代替开播", async () => {
+  const user = userEvent.setup();
+  const status = {
+    account_id: douyin.id,
+    creator_id: creator.id,
+    platform: "douyin",
+    state: "LIVE",
+    reason: null,
+  };
+  server.use(http.get("*/api/v1/live-monitors", () => HttpResponse.json({ items: [status] })));
+  openDirectory({
+    creator,
+    accounts: [{ ...bili, live_status: "LIVE", recording_session_id: "old" }, douyin],
+  });
+  const row = await screen.findByRole("group", { name: "抖音账号" });
+  expect(await within(row).findByText("直播中")).toBeVisible();
+  expect(row).toHaveTextContent("已开启");
+  const other = screen.getByRole("group", { name: "B站账号" });
+  expect(other).toHaveTextContent("录制进行中");
+  expect(other).not.toHaveTextContent("直播中");
+  await user.click(within(row).getByRole("link"));
+  const panel = await screen.findByRole("group", { name: "抖音监控设置" });
+  expect(await screen.findByText("直播中")).toBeVisible();
+  expect(panel.closest("article")).toHaveTextContent("直播中");
+  expect(
+    screen.getByRole("group", { name: "B站监控设置" }).closest("article"),
+  ).not.toHaveTextContent("直播中");
+});
+
+it("监控刷新失败撤下在播标记，保留账号设置", async () => {
+  let failed = false;
+  server.use(
+    http.get("*/api/v1/live-monitors", () =>
+      failed
+        ? new HttpResponse(null, { status: 503 })
+        : HttpResponse.json({
+            items: [
+              {
+                account_id: bili.id,
+                creator_id: creator.id,
+                platform: "bilibili",
+                state: "LIVE",
+                reason: null,
+              },
+            ],
+          }),
+    ),
+  );
+  openDirectory({ creator, accounts: [bili] });
+  const badge = await screen.findByText("直播中");
+  failed = true;
+  const events = BrowserEventSource.instances.at(-1);
+  if (!events) throw Error("没有事件连接");
+  act(() => {
+    events.dispatchEvent(
+      new MessageEvent("stream.reset", { data: JSON.stringify({ reason: "cursor_expired" }) }),
+    );
+  });
+  await waitFor(() => expect(badge).not.toBeInTheDocument());
+  expect(screen.getByRole("group", { name: "B站账号" })).toHaveTextContent("直播监控已开启");
+});
+
+it.each([
+  { state: "UNKNOWN", reason: "STALE" },
+  { platform: "bilibili" },
+  { creator_id: "other" },
+  { state: "OFFLINE" },
+])("监控不匹配或未确认时隐藏在播标记 %o", async (patch) => {
+  server.use(
+    http.get("*/api/v1/live-monitors", () =>
+      HttpResponse.json({
+        items: [
+          {
+            account_id: douyin.id,
+            creator_id: creator.id,
+            platform: "douyin",
+            state: "LIVE",
+            reason: null,
+            ...patch,
+          },
+          {
+            account_id: bili.id,
+            creator_id: creator.id,
+            platform: "bilibili",
+            state: "LIVE",
+            reason: null,
+          },
+        ],
+      }),
+    ),
+  );
+  openDirectory({ creator, accounts: [bili, { ...douyin, live_status: "LIVE" }] });
+  await screen.findByText("直播中");
+  expect(screen.getByRole("group", { name: "抖音账号" })).not.toHaveTextContent("直播中");
+});
 
 it.each([
   ["UNRESOLVED", null, "直播间待绑定"],

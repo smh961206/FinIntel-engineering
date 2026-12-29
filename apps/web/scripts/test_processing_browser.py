@@ -313,6 +313,8 @@ def verify(browser: Browser, width: int, height: int, dark: bool = False) -> Non
     )
     link.click()
     page.wait_for_url("**/tasks?**")
+    expect(page.get_by_test_id("tasks-page")).to_be_visible()
+    expect(page.locator(".fi-dialog-overlay")).to_have_count(0)
     page.go_back()
     expect(dialog).to_be_visible()
     expect(link).to_be_focused()

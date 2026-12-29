@@ -1,3 +1,4 @@
+import { useBackgroundPlaybackPage } from "./live/workspacePlayback";
 import { useReadingVisit } from "./live/useReadingVisit";
 import { useTaskResultOrigin, type TaskResultOrigin } from "./live/useTaskResultOrigin";
 import { TaskResultNotice } from "./live/TaskResultNotice";
@@ -28,7 +29,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
-import { liveSessionPageRows, useActiveLiveSessions, useLiveSessions } from "./useLiveSessions";
+import { liveSessionPageRows, useLiveSessions } from "./useLiveSessions";
 import {
   allOverviewLive,
   rangeSnapshots,
@@ -160,6 +161,7 @@ function Documents({
   playbackAllowed: boolean;
   diagnosticPlayer: React.RefObject<GapPlayer | null>;
 }) {
+  const background = useBackgroundPlaybackPage();
   const { state: incoming, key } = useLocation() as {
     key: string;
     state: {
@@ -359,6 +361,7 @@ function Documents({
       timeline={timeline.data}
       summary={ended ? (summary.data ?? undefined) : undefined}
       summaryAction={
+        !background &&
         playbackAllowed &&
         canReprocess(session) &&
         summary.isSuccess &&
@@ -402,7 +405,11 @@ function LiveRecord({ id }: { id: string }) {
   const panel = state?.noticeSession === id ? state.noticePanel : null;
   const [manual, setManual] = useState<string | null>(null);
   const progressSeek = useRef<((ms: number) => void) | null>(null);
+  const background = useBackgroundPlaybackPage();
   const inspecting = useRef(panel === "processing");
+  useEffect(() => {
+    if (background) inspecting.current = false;
+  }, [background]);
   const detail = useQuery({
     refetchOnMount: "always",
     queryKey: ["live", "detail", id],
@@ -494,7 +501,8 @@ function LiveRecord({ id }: { id: string }) {
           )
         }
         actions={
-          session && (
+          session &&
+          !background && (
             <>
               <RecordingDiagnostics
                 key={"diag-" + session.id}
@@ -713,10 +721,6 @@ function Directory({
   );
   const preview = list.isPlaceholderData || value.search.trim() !== serverQuery;
   const visibleFilter = monitor ? "all" : value.monitor;
-  const { active, query: activeSessions } = useActiveLiveSessions(
-    monitors,
-    !collapsed && (visibleFilter === "all" || visibleFilter === "LIVE"),
-  );
   // 输入防抖与旧接口期间保留即时预览。正式查询完成后完全采用服务端筛选和计数。
   const rows =
     preview || pagination.controls.total == null
@@ -751,7 +755,7 @@ function Directory({
         description={
           range?.limited
             ? "按总览的发现时间查找，包含符合条件的在播场次。"
-            : "点账号查看博主，点「场次」按博主和平台筛选直播记录。"
+            : "点「查看直播记录」按博主和平台筛选，点记录打开场次。"
         }
       />
       {range && (
@@ -798,12 +802,10 @@ function Directory({
             <LiveMonitors
               query={monitors}
               filter={visibleFilter}
-              activeSessions={activeSessions}
               source={monitor}
               records={{
                 selected: (m) => sameSource(value.scope, m),
                 choose,
-                liveId: (m) => active.get(m.account_id)?.id,
               }}
               collapsed={collapsed}
               toggle={() => {

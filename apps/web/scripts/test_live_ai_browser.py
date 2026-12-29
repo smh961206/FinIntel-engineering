@@ -151,7 +151,10 @@ def verify_reading(page: Page, routes: dict[str, object]) -> None:
     expect(pane.locator("mark[data-active-search-hit]")).to_have_text("片合")
     search.press("Escape")
     expect(search).to_have_value("")
-    page.get_by_role("button", name="复制整场逐字稿").click()
+    copy = page.get_by_role("button", name="复制整场逐字稿")
+    expect(copy).to_have_text("")
+    expect(copy).to_have_attribute("title", "复制整场逐字稿")
+    copy.click()
     assert page.evaluate("window.copiedText") == "\n\n".join(texts)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -341,6 +344,10 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
     }
     page.reload()
     page.get_by_role("button", name="总结", exact=True).click()
+    copy = page.get_by_role("button", name="复制整场总结")
+    expect(copy).to_have_text("")
+    expect(copy).to_have_attribute("title", "复制整场总结 · 当前稿 · " + "c" * 64)
+    expect(page.get_by_text("当前稿 · cccccccc")).to_have_count(0)
     regenerate = page.get_by_role("button", name="重新生成总结", exact=True)
     expect(regenerate).to_be_visible()
     assert regenerate.evaluate(
@@ -357,6 +364,82 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
     expect(regenerate).to_be_focused()
     assert previews == [{"stage": "asr", "sequence": 0}, {"stage": "summary"}]
     assert not blocked, blocked
+
+
+def verify_overview(page: Page, routes: dict[str, object]) -> None:
+    account = {
+        "id": key(7),
+        "creator_id": CREATOR,
+        "platform": "bilibili",
+        "external_id": "1234567890",
+        "room_id": "654321",
+        "live_enabled": True,
+        "room_binding_state": "VERIFIED",
+        "publication_enabled": True,
+        "live_status": "OFFLINE",
+        "revision": 1,
+    }
+    monitor = {
+        "account_id": key(7),
+        "creator_id": CREATOR,
+        "platform": "bilibili",
+        "platform_nickname": "午后观察",
+        "state": "LIVE",
+        "reason": None,
+    }
+    live = {
+        "id": key(1),
+        "creator_id": CREATOR,
+        "content_id": key(2),
+        "avatar_account_id": key(7),
+        "platform_nickname": "午后观察",
+        "platform": "bilibili",
+        "platform_state": "LIVE",
+        "session_state": "ACTIVE",
+        "recording_state": "RECORDING",
+        "ai_state": "RUNNING",
+        "recorded_ms": 6000,
+        "detected_at": "2026-12-17T00:00:00Z",
+        "ended_at": None,
+        "reading_stages": [{"kind": "live_segment.correct", "state": "RUNNING"}],
+        "title": "午后复盘",
+        "revision": 1,
+    }
+    routes["/live-monitors"] = {"items": [monitor]}
+    routes["/live-sessions"] = {"items": [live], "total_count": 1, "next_cursor": None}
+    routes["/creators"] = {
+        "items": [routes[PROFILE]],
+        "accounts": [account],
+        "next_cursor": None,
+    }
+    routes[PROFILE + "/accounts"] = {"items": [account], "next_cursor": None}
+    page.goto(ORIGIN + "/")
+    header = page.locator(".page-header")
+    expect(header.get_by_role("link", name="进入直播")).to_be_visible()
+    expect(header).to_contain_text("午后观察（B站）正在直播")
+    assert header.evaluate("""h => {
+      const center = s => {const r=h.querySelector(s).getBoundingClientRect(); return r.y+r.height/2};
+      return h.scrollWidth <= h.clientWidth + 1 && (h.clientWidth < 576 ||
+        Math.abs(center('p') - center('a')) < 2 && Math.abs(center('h1') - center('a')) < 2);
+    }""")
+    for path in ("/", "/live"):
+        if path != "/":
+            page.goto(ORIGIN + path)
+        row = page.get_by_role("link", name="午后复盘")
+        expect(row).to_be_visible()
+        expect(row).to_contain_text("直播中")
+        expect(row).not_to_contain_text("逐字稿")
+    panel = page.get_by_role("region", name="直播监控")
+    expect(panel.get_by_role("link", name="进入直播")).to_have_count(0)
+    expect(panel.get_by_role("button", name="查看直播记录")).to_be_visible()
+    page.goto(ORIGIN + "/creators")
+    row = page.get_by_role("group", name="B站账号")
+    expect(row.get_by_text("直播中", exact=True)).to_be_visible()
+    row.get_by_role("link").click()
+    card = page.locator("#account-" + key(7))
+    expect(card.get_by_text("直播中", exact=True)).to_be_visible()
+    assert card.evaluate("c => c.scrollWidth <= c.clientWidth + 1")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> None:
@@ -427,6 +510,7 @@ def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> 
     expect(page.get_by_role("link", name="直播自动处理")).to_have_count(0)
     verify_reading(page, routes)
     verify_reprocess(page, routes)
+    verify_overview(page, routes)
     assert not errors, errors
     page.close()
     print(

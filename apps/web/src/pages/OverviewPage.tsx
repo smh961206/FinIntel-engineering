@@ -164,6 +164,7 @@ export function OverviewPage() {
   return (
     <div className="@container space-y-5" data-testid="overview-page">
       <PageHeader
+        inlineDescription
         description={
           monitors.isPending
             ? "正在检查直播状态…"

@@ -211,6 +211,13 @@ export function useWorkspacePlayback({
   return { pinned, controls, bar: <div className="shrink-0" ref={setSlot} /> };
 }
 
+// 后台播放和画中画会保留整页。挂到 body 的弹窗不受离屏容器的 inert 约束。
+export function useBackgroundPlaybackPage() {
+  const id = useTabIdentity();
+  const controls = useContext(WorkspacePlaybackContext);
+  return !!id && controls?.pinned?.identity === id && controls.current !== id;
+}
+
 export function useTabAudio(path: string) {
   const context = useContext(WorkspacePlaybackContext);
   const id = tabIdentity(path);

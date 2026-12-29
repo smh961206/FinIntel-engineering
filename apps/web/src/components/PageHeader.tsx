@@ -5,10 +5,12 @@ import { navigationItemForPath } from "./navigation";
 
 export function PageHeader({
   description,
+  inlineDescription = false,
   badge,
   children,
 }: {
   description?: string;
+  inlineDescription?: boolean;
   badge?: ReactNode;
   children?: ReactNode;
 }) {
@@ -24,14 +26,21 @@ export function PageHeader({
         </h1>
         {badge}
       </div>
+      {inlineDescription && (
+        <p className="min-w-0 flex-1 text-right text-sm wrap-anywhere text-secondary @max-[36rem]:order-last @max-[36rem]:flex-none @max-[36rem]:w-full @max-[36rem]:text-left">
+          {description ?? summary}
+        </p>
+      )}
       {children ? (
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           {children}
         </div>
       ) : null}
-      <p className="min-w-0 basis-full text-sm wrap-anywhere text-secondary">
-        {description ?? summary}
-      </p>
+      {!inlineDescription && (
+        <p className="min-w-0 basis-full text-sm wrap-anywhere text-secondary">
+          {description ?? summary}
+        </p>
+      )}
     </header>
   );
 }

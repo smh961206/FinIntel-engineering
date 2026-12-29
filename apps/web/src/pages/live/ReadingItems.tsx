@@ -16,11 +16,9 @@ const showOnHover =
 
 export function TranscriptCopy({
   lines,
-  showLabel = false,
   label,
   className,
 }: {
-  showLabel?: boolean;
   lines: readonly Pick<Segment, "text">[];
   label: string;
   className?: string;
@@ -31,7 +29,6 @@ export function TranscriptCopy({
       <CopyValue
         compact
         key={label}
-        showLabel={showLabel}
         className={className ?? ""}
         label={label}
         value={() => lines.map((line) => line.text).join("\n\n")}

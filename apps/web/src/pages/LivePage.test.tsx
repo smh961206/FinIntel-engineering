@@ -625,7 +625,7 @@ it("直播列表按详情字段合并状态，并支持标题、账号、时间�
   const row = await records.findByRole("link", { name: /夜间市场分析/ });
   const older = records.getByRole("link", { name: /晨间观察/ });
   expect(row).toHaveTextContent("已结束 · 录制失败");
-  expect(row).toHaveTextContent("AI 处理失败");
+  expect(row).not.toHaveTextContent("AI 处理失败");
   expect(row).not.toHaveTextContent("平台 未开播");
   expect(older).toHaveTextContent("已结束");
   expect(older).not.toHaveTextContent("已停止");
@@ -705,7 +705,7 @@ it("本场入口只接受身份一致且唯一的有效场次，按最新版本�
   expect(match({ ...confirmedLive, ended_at: session.detected_at }).size).toBe(0);
 });
 
-it("监控可直达本场，组合筛选有结果也可一次清除，监控筛选保持独立", async () => {
+it("监控卡片只提供设置与记录筛选，场次由记录进入，清除组合筛选不改变监控筛选", async () => {
   const user = userEvent.setup();
   let requests = 0;
   server.use(
@@ -721,11 +721,13 @@ it("监控可直达本场，组合筛选有结果也可一次清除，监控筛�
   const panel = within(monitors);
   const listing = screen.getByRole("region", { name: "全部直播记录" });
   const records = within(listing);
-  expect(await panel.findByRole("link", { name: "进入直播 · 午后观察 · B站" })).toHaveAttribute(
+  expect(await panel.findByTestId("monitor-status-current-account")).toHaveTextContent("直播中");
+  expect(panel.queryByRole("link", { name: /进入直播/ })).toBeNull();
+  expect(await records.findByRole("link", { name: /#abdcbabc/ })).toHaveAttribute(
     "href",
     "/live/" + session.id,
   );
-  expect(requests).toBe(2);
+  expect(requests).toBe(1);
   expect(panel.getByText("午后观察").closest("a")).toHaveAttribute(
     "href",
     "/creators/" + session.creator_id + "#account-current-account",
@@ -747,25 +749,13 @@ it("监控可直达本场，组合筛选有结果也可一次清除，监控筛�
   expect(panel.getByRole("button", { name: "直播中" })).toHaveAttribute("aria-pressed", "true");
 });
 
-it("在播关联独立翻页，历史只搜已结束的场次也不丢监控直达", async () => {
+it("监控账号正在直播时，搜索已结束的记录不再额外查询在播场次", async () => {
   const user = userEvent.setup();
-  const activeRequests: URLSearchParams[] = [];
   const history: URLSearchParams[] = [];
   server.use(
     http.get("*/api/v1/live-monitors", () => HttpResponse.json({ items: [broadcasting] })),
     http.get(directory, ({ request }) => {
       const params = new URL(request.url).searchParams;
-      if (params.get("state") === "ACTIVE") {
-        activeRequests.push(params);
-        const more = !params.has("cursor");
-        return HttpResponse.json({
-          items: more
-            ? [{ ...confirmedLive, id: "finishing", session_state: "FINALIZING" }]
-            : [confirmedLive],
-          total_count: 2,
-          next_cursor: more ? "second" : null,
-        });
-      }
       history.push(params);
       return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
     }),
@@ -773,18 +763,14 @@ it("在播关联独立翻页，历史只搜已结束的场次也不丢监控直�
   window.history.replaceState({}, "", "/live");
   render(<App />);
   const panel = within(await screen.findByRole("region", { name: "直播监控" }));
-  const live = await panel.findByRole("link", { name: /进入直播/ });
-  expect(live).toHaveAttribute("href", "/live/" + confirmedLive.id);
   const listing = within(screen.getByRole("region", { name: "全部直播记录" }));
   await user.click(listing.getByRole("button", { name: "已结束" }));
   await user.type(listing.getByLabelText("搜索直播记录"), "过去一周");
   await waitFor(() => expect(history.at(-1)?.get("q")).toBe("过去一周"));
   expect(history.at(-1)?.get("state")).toBe("CLOSED");
-  expect(live).toBeVisible();
-  expect(activeRequests.map((p) => Object.fromEntries(p))).toEqual([
-    { limit: "100", state: "ACTIVE" },
-    { limit: "100", state: "ACTIVE", cursor: "second" },
-  ]);
+  expect(panel.getByTestId("monitor-status-current-account")).toHaveTextContent("直播中");
+  expect(panel.queryByRole("link", { name: /进入直播/ })).toBeNull();
+  expect(history.some((p) => p.get("state") === "ACTIVE")).toBe(false);
 });
 
 it("监控深链展开已收起的监控并显示目标账号，保留右侧历史查询", async () => {
@@ -2787,6 +2773,44 @@ it("时间轴导出与阅读正文一致，原始数据不变", async () => {
     expect(text).not.toContain("未给出");
   }
   expect(topic.heading).toBe("主播回应");
+});
+
+it("后台播放时从处理进度进入任务页，释放遮罩，返回本场恢复焦点和原视频", async () => {
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...session,
+        session_state: "CLOSED",
+        ended_at: session.detected_at,
+        stage_health: [],
+      }),
+    ),
+    http.get(content + "/transcript", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+    http.get(directory + "/" + session.id + "/playback", () =>
+      HttpResponse.json({
+        session_id: session.id,
+        items: [{ kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 30000 }],
+      }),
+    ),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  const user = userEvent.setup();
+  render(<App />);
+  const video = await screen.findByLabelText("录像播放器");
+  await user.click(screen.getByRole("button", { name: "更多播放选项" }));
+  await user.click(screen.getByRole("button", { name: "允许后台播放" }));
+  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  const link = () => screen.getByRole("link", { name: "查看本场全部任务" });
+  await user.click(link());
+  await screen.findByTestId("tasks-page");
+  expect(document.querySelector(".fi-dialog-overlay")).toBeNull();
+  expect(document.body.style.pointerEvents).not.toBe("none");
+  expect(video.closest('[data-pip-outlet="background"]')).toHaveAttribute("inert");
+  await user.click(screen.getByRole("button", { name: /^返回播放页面/ }));
+  await waitFor(() => expect(link()).toHaveFocus());
+  await user.keyboard("{Escape}");
+  expect(screen.getByLabelText("录像播放器")).toBe(video);
 });
 
 it.each([403, 404])("后台播放失去回放索引（%s）时移除浮条和隐藏播放器", async (status) => {

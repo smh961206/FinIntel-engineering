@@ -1163,8 +1163,6 @@ export function LiveWorkbench({
                   >
                     {sentences.length > 0 && (
                       <TranscriptCopy
-                        showLabel
-                        className="h-8 text-xs"
                         label={
                           incomplete
                             ? "已加载的校对稿"

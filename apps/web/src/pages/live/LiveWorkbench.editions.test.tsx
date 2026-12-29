@@ -79,9 +79,11 @@ it("仅原稿、混合和迟到校对均不泄露未校对的文字，也不误�
   expect(screen.queryByRole("link", { name: "查看任务" })).toBeNull();
   expect(screen.queryByRole("button", { name: "复制整场逐字稿" })).toBeNull();
   const copy = screen.getByRole("button", { name: "复制已加载的校对稿" });
-  expect(copy).toHaveTextContent("复制已加载的校对稿");
+  expect(copy).toHaveAttribute("title", "复制已加载的校对稿");
+  expect(copy).toHaveTextContent(/^$/);
   await user.click(copy);
-  expect(copy).toHaveTextContent("已复制已加载的校对稿");
+  expect(within(copy).getByRole("status")).toHaveTextContent("已复制已加载的校对稿");
+  expect(within(copy).getByRole("status")).toHaveClass("sr-only");
   expect(await navigator.clipboard.readText()).not.toContain(pending.text);
   keyword("未经校对");
   expect(screen.getByText("校对稿搜索完成，仅含已加载内容")).toBeVisible();

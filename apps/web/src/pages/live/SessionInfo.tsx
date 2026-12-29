@@ -1,4 +1,3 @@
-import { ReadingStages } from "./ReadingIndicators";
 import { RecordingNotice } from "./RecordingNotice";
 import { LiveHint } from "./LiveHint";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -16,8 +15,6 @@ import {
   showsRecordingStatus,
   showsRecordedDuration,
   sessionTimes,
-  sessionAINotices,
-  liveDelay,
 } from "./sessionPresentation";
 
 type Session = ApiSchemas["LiveSession"];
@@ -40,7 +37,7 @@ export function SessionColumns() {
       )}
     >
       <span>直播场次 / 平台</span>
-      <span>状态 / AI</span>
+      <span>状态</span>
       <span>起止时间</span>
       <span>已录时长</span>
     </div>
@@ -298,13 +295,6 @@ export function SessionInfo({
       </div>
     );
   }
-  const delay = liveDelay(s);
-  const ai = sessionAINotices(s).map(({ text, warning }) => (
-    <span key={text} className={warning ? "text-warning" : undefined}>
-      {text}
-    </span>
-  ));
-
   return (
     <SessionGrid
       identity={
@@ -326,19 +316,7 @@ export function SessionInfo({
           </div>
         </>
       }
-      status={
-        <>
-          <SessionStatusBadge session={s} inLink />
-          {s.reading_stages?.length ? (
-            <>
-              <ReadingStages session={s} />
-              {delay && <span className="text-warning">{delay}</span>}
-            </>
-          ) : (
-            ai
-          )}
-        </>
-      }
+      status={<SessionStatusBadge session={s} inLink />}
       time={<SessionTimes session={s} />}
       duration={showDuration ? duration : "—"}
     />

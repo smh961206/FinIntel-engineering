@@ -1,6 +1,8 @@
 import { RecordingStopError } from "../api/recordingStop";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useLiveMonitors } from "./useLiveMonitors";
+import { createContext, useContext, useState } from "react";
+import type { ApiSchemas } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
 import { getHealth, runtimeMode } from "../api/session";
 import { listCredentials } from "../api/credentials";
@@ -108,6 +110,40 @@ function AvatarImage({ ids }: { ids: string[] }) {
         setIndex(index + 1);
       }}
     />
+  );
+}
+
+const CreatorLiveContext = createContext<ReadonlyMap<string, ApiSchemas["LiveMonitor"]>>(new Map());
+
+// 每页共用一次监控查询，账号绑定时的检查结果可能已经过期。
+export function CreatorLiveProvider({ children }: { children: React.ReactNode }) {
+  const monitors = useLiveMonitors();
+  const current =
+    monitors.isSuccess && !monitors.isPaused && (!monitors.isStale || monitors.isFetchedAfterMount)
+      ? monitors.data
+      : [];
+  return (
+    <CreatorLiveContext value={new Map(current.map((m) => [m.account_id, m]))}>
+      {children}
+    </CreatorLiveContext>
+  );
+}
+
+export function CreatorLiveBadge({ account }: { account: Account }) {
+  const monitor = useContext(CreatorLiveContext).get(account.id);
+  if (
+    !account.live_enabled ||
+    account.room_binding_state !== "VERIFIED" ||
+    monitor?.creator_id !== account.creator_id ||
+    monitor.platform !== account.platform ||
+    monitor.state !== "LIVE" ||
+    monitor.reason
+  )
+    return null;
+  return (
+    <StatusBadge tone="success" className="shrink-0 whitespace-nowrap">
+      直播中
+    </StatusBadge>
   );
 }
 

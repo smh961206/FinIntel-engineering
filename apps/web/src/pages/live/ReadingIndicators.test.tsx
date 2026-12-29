@@ -5,8 +5,7 @@ import type { ApiSchemas } from "../../api/client";
 import { first, render, session, timeline } from "../../test/liveWorkbench";
 import { LiveWorkbench } from "./LiveWorkbench";
 import { SessionRecordRow } from "./SessionInfo";
-import { ReadingStages } from "./ReadingIndicators";
-import { listStatus } from "./readingStatus";
+import { panelStatus } from "./readingStatus";
 
 const stage: ApiSchemas["LiveStageHealth"] = {
   kind: "live_segment.correct",
@@ -24,7 +23,7 @@ const stage: ApiSchemas["LiveStageHealth"] = {
   issues: [],
 };
 
-it("列表按分项提示，整行仍只有一个链接，保留延迟及旧接口汇总", () => {
+it("列表只显示直播与录制状态，分项、延迟和旧接口 AI 提示均不进入整行链接", () => {
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
   const view = render(
     <QueryClientProvider client={client}>
@@ -42,9 +41,8 @@ it("列表按分项提示，整行仍只有一个链接，保留延迟及旧接�
     </QueryClientProvider>,
   );
   const row = screen.getByRole("link");
-  expect(row).toHaveAccessibleName(/逐字稿.*失败.*时间轴.*已恢复.*总结.*待下播/);
-  expect(screen.getByText("逐字稿失败")).toBeVisible();
-  expect(row).toHaveTextContent("AI 延迟 92.0 秒");
+  expect(row).not.toHaveAccessibleName(/逐字稿|时间轴|总结|AI/);
+  expect(row).not.toHaveTextContent(/逐字稿|时间轴|总结|AI|延迟/);
   expect(row).toHaveAttribute("href", "/live/session");
   expect(screen.queryByRole("button")).toBeNull();
   view.rerender(
@@ -52,7 +50,7 @@ it("列表按分项提示，整行仍只有一个链接，保留延迟及旧接�
       <SessionRecordRow session={session} />
     </QueryClientProvider>,
   );
-  expect(row).toHaveTextContent("AI 处理中");
+  expect(row).not.toHaveTextContent("AI 处理中");
 });
 
 it("成功分章不证明整场已交付，单有转写也不代表已经校对", () => {
@@ -63,14 +61,16 @@ it("成功分章不证明整场已交付，单有转写也不代表已经校对"
       { kind: "live.summary", state: "SUCCESS" },
     ],
   };
-  expect(listStatus(item, "总结").label).toBe("待核对");
-  expect(listStatus(item, "逐字稿").label).toBe("待核对");
+  const input = { readable: false, failed: false, loading: false };
+  expect(panelStatus(item, "总结", input).tone).not.toBe("success");
+  expect(panelStatus(item, "逐字稿", { ...input, incomplete: true }).label).toBe("待校对");
   expect(
-    listStatus(
+    panelStatus(
       { ...item, reading_stages: [{ kind: "live.summary", state: "SUCCESS", has_report: true }] },
       "总结",
-    ).label,
-  ).toBe("有报告");
+      input,
+    ).tone,
+  ).not.toBe("success");
 });
 
 it("已生成内容继续可读，分项状态与任务入口跟随键盘切换，读取失败单独提示", () => {
@@ -164,7 +164,7 @@ it("转写任务成功但没有可读正文时，空态和页签都不显示完�
   expect(screen.getByRole("link", { name: "查看任务" })).toBeVisible();
 });
 
-it("三项已处理或恢复时，列表只显示一条总结提示，悬停可查看分项", () => {
+it.each([true, false])("已结束场次列表不展示 AI 提示或悬浮层，报告标记 %s", (has_report) => {
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -178,37 +178,18 @@ it("三项已处理或恢复时，列表只显示一条总结提示，悬停可�
           reading_stages: [
             { kind: "live_segment.correct", state: "SUCCESS" },
             { kind: "live.topics", state: "RECOVERED" },
-            { kind: "live.summary", state: "RECOVERED", has_report: true },
+            { kind: "live.summary", state: "RECOVERED", has_report },
           ],
         }}
       />
     </QueryClientProvider>,
   );
-  const hint = screen.getByText("有总结");
-  expect(hint).toBeVisible();
-  expect(hint.querySelectorAll("svg")).toHaveLength(1);
-  expect(hint.querySelector("svg")).toHaveClass("lucide-sparkles");
+  const row = screen.getByRole("link");
+  expect(row).toHaveTextContent("已结束");
+  expect(row).not.toHaveTextContent(/总结|时间轴|逐字稿|已恢复/);
+  expect(row.querySelector(".lucide-sparkles")).toBeNull();
+  fireEvent.pointerEnter(row, { pointerType: "mouse" });
   expect(screen.queryByRole("tooltip")).toBeNull();
-  fireEvent.pointerEnter(hint, { pointerType: "mouse" });
-  expect(screen.getByRole("tooltip")).toHaveTextContent("时间轴已恢复");
-  fireEvent.keyDown(document, { key: "Escape" });
-  expect(screen.queryByRole("tooltip")).toBeNull();
-});
-
-it("没有本场报告版本时，不用时间轴已处理掩盖待核对的总结", () => {
-  render(
-    <ReadingStages
-      session={{
-        ...session,
-        reading_stages: [
-          { kind: "live.topics", state: "SUCCESS" },
-          { kind: "live.summary", state: "SUCCESS", has_report: false },
-        ],
-      }}
-    />,
-  );
-  expect(screen.getByText("总结待核对")).toBeVisible();
-  expect(screen.queryByText("有总结")).toBeNull();
 });
 
 it("逐字稿和时间轴只在页签显示任务图标，正文只写一次具体阶段，任务链接随页签变化", () => {

@@ -49,12 +49,9 @@ async function listActivePages(signal: AbortSignal) {
   }
 }
 
-export function useActiveLiveSessions(
-  monitors: ReturnType<typeof useLiveMonitors>,
-  visible = true,
-) {
+export function useActiveLiveSessions(monitors: ReturnType<typeof useLiveMonitors>) {
   const accounts =
-    monitors.isSuccess && !monitors.isPaused && visible
+    monitors.isSuccess && !monitors.isPaused
       ? monitors.data
           .filter((m) => m.state === "LIVE")
           .map((m) => m.account_id)

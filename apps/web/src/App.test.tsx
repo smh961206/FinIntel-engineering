@@ -391,7 +391,7 @@ describe("application shell", () => {
     const matched = await overview.findByRole("link", { name: /历史B站昵称/ });
     expect(overview.getByRole("navigation", { name: "分页" })).toHaveTextContent("第 1 / 2 页");
     expect(matched).toHaveTextContent("已结束 · 录制失败");
-    expect(matched).toHaveTextContent("AI 处理失败");
+    expect(matched).not.toHaveTextContent("AI 处理失败");
     expect(matched).toHaveTextContent("2026/12/17 23:59:00 - 18 00:01:00");
     expect(overview.queryByRole("link", { name: /旧场次平台昵称/ })).toBeNull();
     expect(overview.queryByRole("button", { name: /刷新/ })).toBeNull();

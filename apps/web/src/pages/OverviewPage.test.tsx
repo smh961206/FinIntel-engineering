@@ -49,7 +49,8 @@ async function overview() {
   return within(await screen.findByTestId("overview-page", {}, { timeout: 5000 }));
 }
 
-it("只有一个已确认场次时页头直达详情，未知账号可独立核验", async () => {
+it("翻页后只有一个已确认场次时页头直达详情，未知账号可独立核验", async () => {
+  const activeRequests: URLSearchParams[] = [];
   server.use(
     http.get("*/api/v1/live-monitors", () =>
       HttpResponse.json({
@@ -60,8 +61,16 @@ it("只有一个已确认场次时页头直达详情，未知账号可独立核�
       }),
     ),
     http.get("*/api/v1/live-sessions", ({ request }) => {
-      const items = new URL(request.url).searchParams.get("state") === "ACTIVE" ? [session] : [];
-      return HttpResponse.json({ items, total_count: items.length, next_cursor: null });
+      const params = new URL(request.url).searchParams;
+      if (params.get("state") !== "ACTIVE")
+        return HttpResponse.json({ items: [], total_count: 0, next_cursor: null });
+      activeRequests.push(params);
+      const more = !params.has("cursor");
+      return HttpResponse.json({
+        items: more ? [{ ...session, id: "finishing", session_state: "FINALIZING" }] : [session],
+        total_count: 2,
+        next_cursor: more ? "second" : null,
+      });
     }),
   );
   const page = await overview();
@@ -69,6 +78,10 @@ it("只有一个已确认场次时页头直达详情，未知账号可独立核�
     "href",
     "/live/session-a",
   );
+  expect(activeRequests.map((p) => Object.fromEntries(p))).toEqual([
+    { limit: "100", state: "ACTIVE" },
+    { limit: "100", state: "ACTIVE", cursor: "second" },
+  ]);
   expect(page.getByText(/午后观察（抖音）正在直播。.*1 个账号状态待确认/)).toBeVisible();
   expect(page.getByRole("link", { name: "检查监控" })).toHaveAttribute("href", "/live?monitor=b");
   expect(page.queryByText(/本地档案/)).toBeNull();

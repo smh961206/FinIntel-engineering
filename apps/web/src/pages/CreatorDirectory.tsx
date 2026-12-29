@@ -21,7 +21,7 @@ import { CreateCreatorDialog } from "./CreateCreatorDialog";
 import { cn } from "../lib/utils";
 
 import { accountIdentifier, platform, publicationMonitorNotice, root } from "./creatorConfig";
-import { Avatar, StateBadge, PlatformBadge } from "./creatorUi";
+import { Avatar, StateBadge, PlatformBadge, CreatorLiveBadge } from "./creatorUi";
 import { ReadFailure } from "../components/ReadFailure";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 
@@ -124,11 +124,14 @@ function AccountLine({ creator, account }: { creator: Creator; account: Account 
         notice={publicationMonitorNotice}
         active={creator.active}
       />
-      <MonitorSetting
-        label="直播监控"
-        enabled={account.live_enabled}
-        active={creator.active && account.room_binding_state === "VERIFIED"}
-      />
+      <span className="flex flex-wrap items-center gap-1.5">
+        <MonitorSetting
+          label="直播监控"
+          enabled={account.live_enabled}
+          active={creator.active && account.room_binding_state === "VERIFIED"}
+        />
+        {creator.active && <CreatorLiveBadge account={account} />}
+      </span>
     </div>
   );
 }

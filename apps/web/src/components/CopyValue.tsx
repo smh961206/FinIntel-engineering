@@ -12,6 +12,7 @@ import { cn } from "../lib/utils";
 
 export function CopyValue({
   label,
+  description,
   value,
   compact,
   className,
@@ -20,6 +21,7 @@ export function CopyValue({
   onBlocked,
 }: {
   label: string;
+  description?: string | undefined;
   value: string | (() => string);
   compact?: boolean;
   className?: string;
@@ -57,7 +59,8 @@ export function CopyValue({
       )}
       onClick={() => void copy()}
       onBlur={() => setResult("")}
-      title={"复制" + label}
+      title={description ? "复制" + label + " · " + description : "复制" + label}
+      aria-description={description}
       aria-label={"复制" + label}
     >
       {result === "已复制" ? (
@@ -81,7 +84,7 @@ export function CopyValue({
               : "absolute right-full z-10 whitespace-nowrap rounded bg-surface px-2 py-1 text-secondary shadow-sm ring-1 ring-border"),
         )}
       >
-        {compact && showLabel && result === "已复制" ? result + label : result}
+        {compact && result === "已复制" ? result + label : result}
       </span>
     </button>
   );

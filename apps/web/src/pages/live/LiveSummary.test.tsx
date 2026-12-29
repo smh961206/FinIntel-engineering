@@ -896,7 +896,7 @@ it("已有独立概览只补缺栏，数字占位、摘录、重复导语与超�
   expect(JSON.stringify([withTopic, withPoint])).not.toMatch(/88%|看似结论|不应恢复/);
 });
 
-it.each(["PROCESSING", "WAITING", "FAILED"] as const)(
+it.each(["PROCESSING", "WAITING", "FAILED", "CANCELLED"] as const)(
   "新任务 %s 时保留旧稿，按实际任务区分版本",
   (state) => {
     const progress: ApiSchemas["LiveAnalysisProgress"] = {
@@ -912,12 +912,17 @@ it.each(["PROCESSING", "WAITING", "FAILED"] as const)(
       <LiveSummary summary={{ ...report, task_id, simulated }} progress={progress} />
     );
     const view = render(page("old"));
-    expect(screen.getByText("仍在阅读旧稿 · aaaaaaaa")).toBeVisible();
+    const copy = screen.getByRole("button", { name: "复制整场总结" });
+    expect(copy).toHaveTextContent(/^$/);
+    expect(copy).toHaveAttribute("title", "复制整场总结 · 仍在阅读旧稿 · " + report.version);
+    expect(screen.queryByText(/仍在阅读旧稿|aaaaaaaa/)).toBeNull();
     for (const id of ["new", null]) {
       view.rerender(page(id));
-      expect(screen.getByText("当前稿 · aaaaaaaa")).toBeVisible();
+      expect(copy).toHaveAttribute("aria-description", "当前稿 · " + report.version);
+      expect(screen.queryByText(/当前稿|aaaaaaaa/)).toBeNull();
     }
     view.rerender(page("old", true));
-    expect(screen.queryByText(/当前稿|仍在阅读旧稿/)).toBeNull();
+    expect(copy).not.toHaveAttribute("aria-description");
+    expect(copy).toHaveAttribute("title", "复制整场总结");
   },
 );

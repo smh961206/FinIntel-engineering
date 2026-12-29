@@ -244,6 +244,15 @@ export function LiveSummary({
       </div>
     );
   }
+  const previous =
+    progress?.task_id &&
+    summary.task_id &&
+    progress.task_id !== summary.task_id &&
+    ["WAITING", "PROCESSING", "FAILED", "CANCELLED"].includes(progress.summary_state);
+  const description =
+    !summary.simulated && summary.version
+      ? (previous ? "仍在阅读旧稿" : "当前稿") + " · " + summary.version
+      : undefined;
   return (
     <SearchableReading
       label="总结"
@@ -251,25 +260,13 @@ export function LiveSummary({
       active={active}
       revision={view}
       copy={
-        <div className="flex items-center gap-1 text-xs text-muted">
-          {!summary.simulated && summary.version && (
-            <span title={summary.version}>
-              {progress?.task_id &&
-              summary.task_id &&
-              progress.task_id !== summary.task_id &&
-              ["WAITING", "PROCESSING", "FAILED", "CANCELLED"].includes(progress.summary_state)
-                ? "仍在阅读旧稿"
-                : "当前稿"}{" "}
-              · {summary.version.slice(0, 8)}
-            </span>
-          )}
-          <CopyValue
-            compact
-            label="整场总结"
-            value={() => plainText(view, liveTitle)}
-            onBlocked={setManual}
-          />
-        </div>
+        <CopyValue
+          compact
+          label="整场总结"
+          description={description}
+          value={() => plainText(view, liveTitle)}
+          onBlocked={setManual}
+        />
       }
     >
       <div

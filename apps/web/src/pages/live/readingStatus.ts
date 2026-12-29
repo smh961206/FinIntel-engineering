@@ -1,7 +1,7 @@
 import { readableSummary } from "./digestText";
 import type { ApiSchemas } from "../../api/client";
 import type { StatusTone } from "../../components/ui/badge";
-import { canReadSummary, type PanelName } from "./sessionPresentation";
+import type { PanelName } from "./sessionPresentation";
 import { stageFailed, stageName } from "./stageStatus";
 import { taskTitle } from "../taskPresentation";
 import { summaryBadge, summaryPublished, summaryReadIssue } from "./summaryState";
@@ -50,7 +50,6 @@ export type ReadingStatus = {
   spinning?: boolean;
   waiting?: boolean;
   recovered?: boolean;
-  needsCheck?: boolean;
 };
 
 const tones = {
@@ -106,41 +105,6 @@ function taskStatus(row: Stage, title: string): ReadingStatus {
 
 const empty: ReadingStatus = { label: "暂无", tone: "neutral", detail: "暂无内容" };
 const checking: ReadingStatus = { label: "待核对", tone: "warning", detail: "交付结果待核对" };
-
-export function listStatus(session: Session, panel: PanelName): ReadingStatus {
-  const rows = session.reading_stages ?? [];
-  const row = current(rows, panel);
-  if (!row) {
-    if (panel === "总结" && !canReadSummary(session) && session.session_state === "ACTIVE")
-      return { label: "待下播", tone: "neutral", detail: "下播后生成" };
-    return { ...empty, detail: "暂无任务记录" };
-  }
-  const status = taskStatus(row, taskTitle(row.kind));
-  if (status.tone !== "success") return status;
-  if (panel === "总结") {
-    if (!row.has_report)
-      return {
-        ...checking,
-        tone: "neutral",
-        needsCheck: true,
-        detail: "任务已处理，尚未确认整场总结版本",
-      };
-    return {
-      ...status,
-      label: row.state === "RECOVERED" ? "已恢复" : "有报告",
-      detail: "已有报告版本，进入详情核对正文",
-    };
-  }
-  if (
-    panel === "逐字稿" &&
-    !rows.some(
-      (item) =>
-        item.kind === "live_segment.correct" && ["SUCCESS", "RECOVERED"].includes(item.state),
-    )
-  )
-    return { ...empty, needsCheck: true, label: "待核对", detail: "暂未确认校对稿" };
-  return status;
-}
 
 // 内容是否可读和后台是否还在工作是两个独立事实。先保留明确的异常，再解释已有正文。
 export function panelStatus(

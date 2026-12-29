@@ -1,7 +1,7 @@
 import { accountIdentifier } from "./creatorConfig";
 import { CopyValue } from "../components/CopyValue";
 import type { Account } from "../api/creators";
-import { PlatformBadge } from "./creatorUi";
+import { CreatorLiveBadge, PlatformBadge } from "./creatorUi";
 
 function Identifier({ label, value }: { label: string; value: string }) {
   return (
@@ -16,9 +16,11 @@ function Identifier({ label, value }: { label: string; value: string }) {
 
 export function PlatformHeader({
   account,
+  active,
   children,
 }: {
   account: Account;
+  active: boolean;
   children: React.ReactNode;
 }) {
   const identifier = accountIdentifier(account);
@@ -27,7 +29,10 @@ export function PlatformHeader({
       <h3 className="flex shrink-0 items-center [&_svg]:size-6">
         <PlatformBadge kind={account.platform} />
       </h3>
-      {identifier && <Identifier {...identifier} />}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        {identifier && <Identifier {...identifier} />}
+        {active && <CreatorLiveBadge account={account} />}
+      </div>
       <div className="ml-auto flex shrink-0 items-center @max-[300px]/account:[&_button]:size-7">
         {children}
       </div>

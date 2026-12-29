@@ -1,71 +1,9 @@
-import {
-  CircleAlert,
-  CircleX,
-  Clock3,
-  LoaderCircle,
-  Sparkles,
-  type LucideIcon,
-} from "lucide-react";
+import { CircleAlert, CircleX, Clock3, LoaderCircle, type LucideIcon } from "lucide-react";
 import { Link } from "react-router-dom";
-import type { ApiSchemas } from "../../api/client";
-import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
-import { LiveHint } from "./LiveHint";
-import { listStatus, statusColor, type ReadingStatus } from "./readingStatus";
+import { statusColor, type ReadingStatus } from "./readingStatus";
 import { sessionTasksHref } from "./sessionTasks";
-
-export function ReadingStages({ session }: { session: ApiSchemas["LiveSession"] }) {
-  const statuses = (["逐字稿", "时间轴", "总结"] as const).map((name) => ({
-    name,
-    ...listStatus(session, name),
-  }));
-  const [transcript, timeline, summary] = statuses;
-  const issue =
-    statuses.find((s) => s.tone === "danger") ?? statuses.find((s) => s.tone === "warning");
-  const active = statuses.find((s) => s.spinning) ?? statuses.find((s) => s.tone === "accent");
-  const needsCheck = statuses.find((s) => s.needsCheck);
-  const current = issue ?? active ?? needsCheck;
-  const available =
-    summary?.tone === "success"
-      ? "有总结"
-      : timeline?.tone === "success"
-        ? "时间轴已处理"
-        : transcript?.tone === "success"
-          ? "逐字稿已处理"
-          : null;
-  const label = current ? current.name + current.label : available;
-  const details = statuses.map((s) => s.name + " " + s.label).join("，");
-  if (!label) return <span className="sr-only">{details}</span>;
-  return (
-    <LiveHint
-      inLink
-      className="inline-flex items-center whitespace-nowrap"
-      description={
-        <span className="grid gap-1">
-          {statuses.map((s) => (
-            <span className="flex justify-between gap-4" key={s.name}>
-              {s.name}
-              <span className={statusColor(s)}>{s.label}</span>
-            </span>
-          ))}
-        </span>
-      }
-    >
-      {!current && summary?.tone === "success" ? (
-        <Badge aria-hidden className="border-accent/15 bg-accent/7 font-medium text-accent">
-          <Sparkles className="size-3.5" />
-          {label}
-        </Badge>
-      ) : (
-        <span aria-hidden className={current ? statusColor(current) : "text-muted"}>
-          {label}
-        </span>
-      )}
-      <span className="sr-only">{details}</span>
-    </LiveHint>
-  );
-}
 
 export function TabStatus({
   status,

@@ -15,7 +15,6 @@ import { listCreators } from "../api/creators";
 import { platform, root } from "./creatorConfig";
 import { Avatar, PlatformBadge } from "./creatorUi";
 import { Button } from "../components/ui/button";
-import type { useActiveLiveSessions } from "./useLiveSessions";
 import type { useLiveMonitors } from "./useLiveMonitors";
 import { Link, useLocation } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
@@ -85,7 +84,6 @@ function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
 interface RecordFilter {
   selected: (monitor: Monitor) => boolean;
   choose: (monitor: Monitor, name: string) => void;
-  liveId: (monitor: Monitor) => string | undefined;
 }
 
 function MonitorRow({
@@ -100,7 +98,6 @@ function MonitorRow({
   const name = liveSourceName({ platform_nickname: nickname });
   const filterName = nickname || m.name;
   const accountLabel = `${filterName} · ${platform[m.platform]}`;
-  const liveId = records?.liveId(m);
   const { setPanel } = usePlatformAuthPanel();
   return (
     <div
@@ -157,22 +154,10 @@ function MonitorRow({
               查看授权
             </Button>
           )}
-          {liveId && (
-            <Link
-              to={"/live/" + liveId}
-              className="relative z-10 ml-auto inline-flex min-h-8 shrink-0 items-center rounded-md bg-accent-soft px-2 font-medium text-accent hover:bg-accent/10 pointer-coarse:min-h-11"
-              aria-label={"进入直播 · " + accountLabel}
-            >
-              进入直播
-            </Link>
-          )}
           {records && (
             <button
               type="button"
-              className={cn(
-                "relative z-10 inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md px-2 font-medium hover:bg-accent/10 aria-pressed:bg-accent/10 pointer-coarse:min-h-11",
-                liveId ? "text-secondary" : "text-accent bg-accent-soft",
-              )}
+              className="relative z-10 inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md bg-accent-soft px-2 font-medium text-accent hover:bg-accent/10 aria-pressed:bg-accent/10 pointer-coarse:min-h-11"
               aria-label={"查看直播记录 · " + accountLabel}
               aria-pressed={records.selected(m)}
               onClick={() => records.choose(m, filterName)}
@@ -191,7 +176,6 @@ export type MonitorFilter = "all" | Monitor["state"];
 
 export function LiveMonitors({
   query,
-  activeSessions,
   source,
   overview = false,
   filter,
@@ -205,7 +189,6 @@ export function LiveMonitors({
   collapsed?: boolean;
   toggle?: () => void;
   query: ReturnType<typeof useLiveMonitors>;
-  activeSessions?: ReturnType<typeof useActiveLiveSessions>["query"];
   overview?: boolean;
   filter: MonitorFilter;
   setFilter: (value: MonitorFilter) => void;
@@ -318,16 +301,6 @@ export function LiveMonitors({
             message={query.data ? "刷新失败，以下为上次监控结果" : "暂时无法读取直播监控"}
             retrying={query.isFetching}
             retry={() => void query.refetch()}
-          />
-        </div>
-      )}
-      {!collapsed && activeSessions?.isError && (
-        <div className="p-4">
-          <ReadFailure
-            name="在播场次"
-            message="暂时无法核对在播场次，仍可查看监控和历史记录。"
-            retrying={activeSessions.isFetching}
-            retry={() => void activeSessions.refetch()}
           />
         </div>
       )}

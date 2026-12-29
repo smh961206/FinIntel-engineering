@@ -41,7 +41,7 @@ import {
 import { cn, formatBeijingTime } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 import { platform, publicationMonitorNotice, root, roomErrorMessage } from "./creatorConfig";
-import { Avatar, StateBadge, Failure } from "./creatorUi";
+import { Avatar, StateBadge, Failure, CreatorLiveProvider } from "./creatorUi";
 import { ReadFailure } from "../components/ReadFailure";
 import { AccountAuthorization, BindForm, RoomBinding } from "./CreatorBinding";
 import { ManagementAction } from "./CreatorManagement";
@@ -591,7 +591,7 @@ function Profile({ id }: { id: string }) {
                 selected === account.id && "ring-1 ring-accent/50",
               )}
             >
-              <PlatformHeader account={account}>
+              <PlatformHeader account={account} active={creator.active}>
                 <ManagementAction
                   creator={creator}
                   account={account}
@@ -694,9 +694,18 @@ export function CreatorsPage() {
   const { id } = useParams();
   const [search, setSearch] = useTabState("creators.search", "");
   const [filter, setFilter] = useTabState("creators.filter", "全部");
-  return id ? (
-    <Profile key={id} id={id} />
-  ) : (
-    <CreatorDirectory search={search} filter={filter} setSearch={setSearch} setFilter={setFilter} />
+  return (
+    <CreatorLiveProvider>
+      {id ? (
+        <Profile key={id} id={id} />
+      ) : (
+        <CreatorDirectory
+          search={search}
+          filter={filter}
+          setSearch={setSearch}
+          setFilter={setFilter}
+        />
+      )}
+    </CreatorLiveProvider>
   );
 }
