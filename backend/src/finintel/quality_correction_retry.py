@@ -62,7 +62,49 @@ LAYOUT = Permit(
     Decimal("0.03205800"),
     "PT-026",
 )
+LAYOUT_101 = Permit(
+    UUID("e40101d8-f1c1-4396-8f7b-f4e041b19330"),
+    UUID("2d8f63e3-0ea7-4a15-957c-d7882fe385a1"),
+    UUID("ac80ab0a-78e7-439a-95eb-7bcb2f429a17"),
+    Decimal("0.03228400"),
+    "PT-026",
+)
+LAYOUT_203 = Permit(
+    UUID("affb59d9-bec3-45fd-bb6b-6d4e64d77aca"),
+    UUID("f825bd91-bab8-4f26-8a2e-fbabcf3f719b"),
+    UUID("5db94827-1a32-4265-ba71-74d41dd04d0d"),
+    Decimal("0.03184400"),
+    "PT-026",
+)
+LAYOUT_237 = Permit(
+    UUID("7e70fce4-45b6-4ac4-8faf-115e60ded212"),
+    UUID("13320574-0194-428f-a167-9535998a5e53"),
+    UUID("39af83be-7d58-4b79-9853-faec58d5919f"),
+    Decimal("0.03298800"),
+    "PT-026",
+)
+LAYOUT_WINDOWS = {
+    LAYOUT.source: 53,
+    LAYOUT_101.source: 107,
+    LAYOUT_203.source: 209,
+    LAYOUT_237.source: 243,
+}
 LAYOUT_FROZEN = {
+    LAYOUT_101.source: (
+        "061037ca-807a-5827-a55e-e4f042ff5269",
+        "ff93f3df573efe35e5de0173d726099361143646517d7349bf42d83236895ac5",
+        "8d35f6a3-1e44-4ad3-92bf-150f91fdbd03",
+    ),
+    LAYOUT_203.source: (
+        "a9f09a14-6beb-5684-8233-a50f33a046c2",
+        "9c55f7b33a541e2f701eb64e56a52bab0dba6a0298c0472c52b763627d5cd661",
+        "184d6f19-fe62-4f1e-afc2-7794e93ff7de",
+    ),
+    LAYOUT_237.source: (
+        "3da93905-d38a-5951-99c4-abddd9fc58c0",
+        "b4fa3c05e766b1dfb6db84e348e8ef069f717c7dbf929cba74e9a514f6257e45",
+        "990f3eb8-fc7d-4a3f-b902-917911501144",
+    ),
     LAYOUT.source: (
         "2f3075a2-73e9-514a-ba25-e217467d2123",
         "4e0187cba71e2947f772539eaa353417e964ef1197b1718ebba6ef64243905eb",
@@ -103,7 +145,10 @@ def check_source(source: Task, permit: Permit) -> None:
         valid = (
             spec.get("content_id") == str(CONTENT_BY_SESSION[SESSION])
             and batch.get("session_id") == str(SESSION)
-            and (source.id != LAYOUT.source or (spec.get("part_no"), spec.get("window")) == (1, 53))
+            and (
+                source.id not in LAYOUT_WINDOWS
+                or (spec.get("part_no"), spec.get("window")) == (1, LAYOUT_WINDOWS[source.id])
+            )
         )
     elif code == "PT-025":
         ids = (m.get("scope_key"), spec.get("raw_version_id"), spec.get("base_version_id"))
@@ -127,14 +172,17 @@ def check_source(source: Task, permit: Permit) -> None:
         or failure.get("code") != expected
         or failure.get("reason") not in reasons
         or failure.get("side_effect_state") != "unknown"
-        or (permit.source in FIXED[code] and permit not in (FIRST, SECOND, LAYOUT))
+        or (
+            permit.source in FIXED[code]
+            and permit not in (FIRST, SECOND, LAYOUT, LAYOUT_101, LAYOUT_203, LAYOUT_237)
+        )
         or not Decimal(0) < permit.amount <= CAPS[code]
     ):
         raise ValueError("不属于批准的单笔原任务失败或对账范围")
 
 
 async def later_sources(db: AsyncSession, code: str = "PT-025") -> tuple[UUID, ...]:
-    first = LAYOUT if code == "PT-026" else SECOND
+    first = LAYOUT_237 if code == "PT-026" else SECOND
     after = select(Task.created_at).where(Task.id == first.source).scalar_subquery()
     return tuple(
         await db.scalars(
@@ -272,7 +320,7 @@ async def record_approval(db: AsyncSession, draft: TaskDraft) -> None:
                 **permit.proof(),
                 "amount": str(permit.amount),
                 "evidence": (
-                    "用户批准 27 日午场分段第 48 窗及之后最多两笔分段异常，"
+                    "用户批准 27 日午场分段第 237 窗及之后最多两笔分段异常，"
                     "各补一次，单笔至多 0.04 元，重算仍限 5 元"
                     if code == "PT-026"
                     else "用户批准 27 日午场第 1230 条及之后最多两笔同类超时，"

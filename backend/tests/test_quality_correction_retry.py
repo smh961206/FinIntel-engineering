@@ -153,8 +153,13 @@ def test_later_corrections_covered_once_and_within_cap() -> None:
     db.get.assert_not_called()
 
 
-def test_layout_permit_is_separate_and_bound_to_verified_window() -> None:
-    permit = once.LAYOUT
+@pytest.mark.parametrize(
+    ("permit", "window"),
+    [(once.LAYOUT, 53), (once.LAYOUT_101, 107), (once.LAYOUT_203, 209), (once.LAYOUT_237, 243)],
+)
+def test_layout_permit_is_separate_and_bound_to_verified_window(
+    permit: once.Permit, window: int
+) -> None:
     key, digest, base = once.LAYOUT_FROZEN[permit.source]
     batch = {"batch_id": BATCH_ID, "session_id": str(once.SESSION), "base_version_id": base}
     task, draft = source_task()
@@ -169,7 +174,7 @@ def test_layout_permit_is_separate_and_bound_to_verified_window() -> None:
         semantic_inputs={
             "digest": digest,
             "part_no": 1,
-            "window": 53,
+            "window": window,
             "quality_batch": batch,
             "content_id": str(task.content_id),
         },
@@ -197,7 +202,7 @@ def test_layout_permit_is_separate_and_bound_to_verified_window() -> None:
             once.check_source(task, invalid)
     spec = task.input_manifest["semantic_inputs"]
     assert isinstance(spec, dict)
-    spec["window"] = 54
+    spec["window"] = window + 1
     with pytest.raises(ValueError, match="不属于"):
         once.check_source(task, permit)
     task.id = uuid4()
