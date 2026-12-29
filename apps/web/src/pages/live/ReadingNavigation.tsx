@@ -166,6 +166,39 @@ export function ReadingText({ text }: { text: string }) {
   );
 }
 
+// 编号和标题分开排版，粘贴含编号的整行时仍只产生一个搜索命中。
+export function ReadingNumberedHeading({
+  number,
+  title,
+  badgeClass,
+  searchableNumber,
+}: {
+  number: string;
+  title: string;
+  badgeClass: string;
+  searchableNumber: boolean;
+}) {
+  const query = useContext(Query);
+  const full = number + "　" + title;
+  if (searchableNumber && query.includes("　") && keywordPattern(query).test(full)) {
+    return (
+      <span>
+        <ReadingText text={full} />
+      </span>
+    );
+  }
+  return (
+    <>
+      <span className={badgeClass}>
+        {searchableNumber ? <ReadingText text={number} /> : number}
+      </span>
+      <span className="min-w-0">
+        <ReadingText text={title} />
+      </span>
+    </>
+  );
+}
+
 export function SearchableReading({
   panel,
   label,
