@@ -31,7 +31,8 @@ def test_issue_from_asr_and_reading_inputs() -> None:
     assert asr.start_ms == 12000
     assert asr.end_ms == 13000
     assert asr.scope == "分片 #3 · 00:00:12–00:00:13"
-    assert asr.asr_retry_available is True
+    assert asr.reason == "ASR_INPUT_INVALID"
+    assert "asr_retry_available" not in asr.model_dump()
     reading = issue_from_task(
         kind="transcript.reading_layout",
         task_id=UUID(int=2),
@@ -51,7 +52,7 @@ def test_issue_from_asr_and_reading_inputs() -> None:
     )
     assert correction.sequence == 4
     assert correction.scope == "分片 #4 · 00:00:04–00:00:08"
-    assert correction.asr_retry_available is False
+    assert "asr_retry_available" not in correction.model_dump()
 
 
 def test_stage_and_list_reuse_verified_delivery_and_recovery() -> None:

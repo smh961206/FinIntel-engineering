@@ -2695,6 +2695,7 @@ it("处理进度只按阶段统计错误，不列出失败分片或重试入口"
     start_ms: index * 30000,
     end_ms: (index + 1) * 30000,
     scope: `分片 #${index}`,
+    // 旧 API 即使返回可重试标记，页面也不能提供重试。
     asr_retry_available: true,
   }));
   server.use(

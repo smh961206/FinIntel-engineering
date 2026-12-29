@@ -163,7 +163,7 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
     task.context?.exception_status === "REPROCESS" &&
     !visibleSession(task)
   )
-    return { advice: "请先核对来源、现有交付和用量。直播记录不可见，未自动重做。" };
+    return { advice: "直播记录不可见。可在任务详情核对来源、已有结果和用量。" };
   if (display === "UNDELIVERED" && task.missing_inputs.length)
     return { advice: "请核对缺失输入和已有结果的覆盖范围。" };
   if (

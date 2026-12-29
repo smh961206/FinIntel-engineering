@@ -1324,7 +1324,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-04:
-    live_read_only_330: UI-038 移除直播手动重做入口及两条写接口，保留自动处理和只读追溯。离线验证通过，未部署。见 docs/development/M1-08.md。
+    live_read_only_330: UI-038 移除直播手动重做入口、两条写接口及旧转写重试标记。临时 PG17 已验证五阶段由后台到期调度，未知结果不重发。未部署。见 docs/development/M1-08.md。
     reading_quality_329: 离线验证，未上线。候选断句复核与单窗原意校验。待实播核对延迟、误报和修复。见 docs/development/M1-live-reading-quality.md。
     live_ui_20261229: 4eaf3180 本机 Web 已发布。后台播放切换任务页释放进度弹窗，保留返回定位。合成验证通过，真机与实播交互待验。见 docs/development/ADR-326-P1-reading.md。
     d09_release_20261229: 首批等待不变时延长续批上限 1 秒可减少合成批数，仍待同语音端到端评测。见 docs/development/M1-transition-20261229.md。
