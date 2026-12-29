@@ -3683,3 +3683,59 @@ it("暂时无法读取任务时可原地重试，当前分片没有校对版本�
   expect(await screen.findByText("无法核对当前校对版本，请以任务详情为准。")).toBeVisible();
   expect(screen.getByRole("link", { name: "返回任务详情" })).toBeVisible();
 });
+
+it("进度首开等待完整明细，不能闪现简版阶段结论", async () => {
+  const user = await renderReprocess(closedWithProgress, publishedReport);
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  server.use(
+    http.get(directory + "/" + session.id, async () => {
+      await wait;
+      return HttpResponse.json({
+        ...closedWithProgress,
+        stage_health: [],
+        processing: { duration_ms: 31000, audio_pieces: 2, recognized: 2 },
+      });
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
+  try {
+    expect(dialog.queryByText("本场阶段任务已结束")).toBeNull();
+    expect(dialog.getByText("正在读取处理进度")).toBeVisible();
+  } finally {
+    finish();
+  }
+  expect(await dialog.findByLabelText("本场处理概况")).toBeVisible();
+  expect(dialog.queryByText("正在读取处理进度")).toBeNull();
+});
+
+it("进度重查已发布但读取失败的总结，仍失败时可在原弹窗重读", async () => {
+  let available = false;
+  const read = vi.fn();
+  server.use(
+    http.get(content + "/live-summary", () => {
+      read();
+      return available
+        ? HttpResponse.json(publishedReport)
+        : HttpResponse.json({ detail: "读取失败" }, { status: 409 });
+    }),
+  );
+  openTaskResult({ taskSession: session.id, livePanel: "总结" }, first, closedWithProgress);
+  const summary = await screen.findByRole("button", { name: "总结", pressed: true });
+  await waitFor(() => expect(summary).toHaveAttribute("aria-description", "读取失败"));
+  const before = read.mock.calls.length;
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
+  expect(await dialog.findByText("整场总结读取失败，暂时无法核对发布结果。")).toBeVisible();
+  expect(read).toHaveBeenCalledTimes(before + 1);
+  expect(dialog.queryByText("本场阶段任务已结束")).toBeNull();
+  available = true;
+  await user.click(dialog.getByRole("button", { name: "重新读取整场总结" }));
+  expect(await dialog.findByText("本场阶段任务已结束")).toBeVisible();
+  expect(dialog.queryByText("待核对")).toBeNull();
+  expect(read).toHaveBeenCalledTimes(before + 2);
+});

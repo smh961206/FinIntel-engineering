@@ -431,15 +431,6 @@ function LiveRecord({ id }: { id: string }) {
     liveDetailInterval(detail.data) === false &&
     !!detail.data.processing &&
     !!detail.data.stage_health?.every((stage) => stage.counts);
-  // 弹窗自己持有开关。切换时只更新后续请求需要的明细标志，避免重绘整个阅读区。
-  const inspectProgress = useCallback(
-    (open: boolean) => {
-      if (inspecting.current === open) return;
-      inspecting.current = open;
-      if (open && !canReuseProgress) void refreshDetail();
-    },
-    [refreshDetail, canReuseProgress],
-  );
   // 与 Documents 共用查询函数，断线重建快照时任一订阅者都能安全重读。
   const playbackEvidence = useQuery({
     queryKey: ["live", id, "playback"],
@@ -467,6 +458,25 @@ function LiveRecord({ id }: { id: string }) {
       return getLiveSummary(session.content_id, signal);
     },
   });
+  // 打开前的基础详情只用于页面。确认本次请求返回后，才允许降级显示旧接口的简版。
+  const [inspectionStarted, setInspectionStarted] = useState(panel === "processing");
+  const refreshReport = report.refetch;
+  const retryReport =
+    !!session &&
+    canReadSummary(session) &&
+    summaryPublished(session.analysis_progress) &&
+    report.isError &&
+    !(isProblemError(report.error) && [401, 403, 404].includes(report.error.status));
+  const inspectProgress = useCallback(
+    (open: boolean) => {
+      if (inspecting.current === open) return;
+      inspecting.current = open;
+      setInspectionStarted(open);
+      if (open && !canReuseProgress) void refreshDetail();
+      if (open && retryReport) void refreshReport({ cancelRefetch: false });
+    },
+    [refreshDetail, canReuseProgress, refreshReport, retryReport],
+  );
   useReadingVisit(session, detail.error);
   const origin = useTaskResultOrigin(state, session, id);
   if (isProblemError(detail.error) && detail.error.status === 404)
@@ -524,6 +534,9 @@ function LiveRecord({ id }: { id: string }) {
                 onInspect={inspectProgress}
                 inspection={{
                   synced: detail.dataUpdatedAt,
+                  loading: !inspectionStarted || detail.isFetching,
+                  retryReport:
+                    retryReport && !report.isFetching ? () => void refreshReport() : undefined,
                   failed: detail.isRefetchError,
                   retry: () => void refreshDetail(),
                   playback:

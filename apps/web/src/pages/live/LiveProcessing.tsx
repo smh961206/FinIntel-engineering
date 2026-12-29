@@ -15,7 +15,7 @@ import {
 } from "./stageStatus";
 import { StatusBadge, type StatusTone } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Spinner } from "../../components/ui/skeleton";
+import { InlineLoading, Spinner } from "../../components/ui/skeleton";
 import {
   Dialog,
   DialogBody,
@@ -421,6 +421,7 @@ export function LiveProcessing({
   const scrollTop = useRef(0);
   const busy = reprocessBusy(session);
   const detailed = session.processing && rows.every((row) => row.counts);
+  const loading = !detailed && inspection?.loading;
   useEffect(() => {
     onInspect?.(open);
   }, [open, onInspect]);
@@ -530,7 +531,7 @@ export function LiveProcessing({
         }}
 
         variant="large"
-        className={editing ? "h-[min(680px,var(--cap))]" : undefined}
+        className={editing ? "h-[min(680px,var(--cap))]" : loading ? "h-[var(--cap)]" : undefined}
       >
         {editing ? (
           <ReprocessForm
@@ -570,7 +571,14 @@ export function LiveProcessing({
                   上次查看「{view.previousCount}」，任务状态变化后以最新统计为准。
                 </p>
               )}
-              {detailed && session.processing ? (
+              {inspection?.retryReport && (
+                <Button size="compact" onClick={inspection.retryReport}>
+                  重新读取整场总结
+                </Button>
+              )}
+              {loading ? (
+                <InlineLoading label="正在读取处理进度" className="h-full w-full justify-center" />
+              ) : detailed && session.processing ? (
                 <ProgressPanel
                   session={session}
                   data={session.processing}

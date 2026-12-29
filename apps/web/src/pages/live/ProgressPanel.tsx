@@ -39,6 +39,8 @@ import {
 } from "./progressModel";
 
 export interface Inspection {
+  loading?: boolean;
+  retryReport?: (() => void) | undefined;
   synced: number;
   failed: boolean;
   retry: () => void;
