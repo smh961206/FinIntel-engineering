@@ -717,7 +717,7 @@ function AppTabs({
           ref={tabList}
           role="tablist"
           aria-label="应用标签页"
-          className="flex min-w-0 flex-1 items-stretch overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex min-w-0 flex-1 items-stretch overflow-x-auto overflow-y-hidden overscroll-x-contain md:border-r md:border-muted/40 md:shadow-[4px_0_6px_-5px_rgba(15,23,42,0.5)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           onDragOver={handleTabDragOver}
           onDragLeave={(event) => {
             if (!(
@@ -862,6 +862,7 @@ function AppTabs({
         >
           <Plus aria-hidden="true" />
         </Button>
+        <span aria-hidden className="hidden h-5 w-px shrink-0 self-center bg-muted/30 md:block" />
         <TabSwitcher
           tabList={tabList}
           items={labeledTabs}

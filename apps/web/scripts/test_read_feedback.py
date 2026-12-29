@@ -282,6 +282,11 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         switcher = page.get_by_title("查看已打开的标签")
         expect(switcher).to_contain_text("+")
         assert tabs.evaluate("el => getComputedStyle(el).scrollbarWidth === 'none'")
+        assert tabs.evaluate("""list => {
+            const divider = list.parentElement.querySelector('[title="查看已打开的标签"]').previousElementSibling;
+            return getComputedStyle(list).borderRightWidth === "1px"
+                && divider.offsetWidth === 1 && divider.offsetHeight > 0;
+        }"""), "滚动标签和右侧操作之间、搜索和切换菜单之间均应有固定分隔线"
         tabs.hover()
         page.mouse.wheel(0, -3000)
         page.wait_for_function(
