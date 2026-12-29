@@ -5418,7 +5418,69 @@ export interface components {
             registered_active: boolean;
             source_selected: boolean | null;
         };
+        ExternalServiceActivity: {
+            /** Format: uuid */
+            registration_id: string;
+            pending: number;
+            unknown: number;
+            /**
+             * Format: date-time
+             * @description 已核验执行成功且有对应真实结算的直接调用完成时间，不代表当前版本或正式验收
+             */
+            last_success_at: string | null;
+        };
+        ExternalSettlementPeriod: {
+            /** @enum {string} */
+            period: "day" | "month";
+            currency: string;
+            amount: string;
+            tokens: number | null;
+            audio_seconds: string | null;
+            cost_sources: components["schemas"]["CostSource"][];
+        };
+        /** @description 仅对有当前正式整场报告的业务场次分组。筛选内已结算费用除以报告冻结的整场有效音频小时，不含重试叠加时长。 */
+        ExternalAudioHourlyCost: {
+            report_revision: number;
+            audio_seconds: string;
+            amount: string;
+            partial: boolean;
+        };
+        /** @description 按调用登记日筛选并逐预留去重。仅已结算金额计入，估算与调整分列，未决不记零。 */
+        ExternalUsageTotal: {
+            /** @enum {string} */
+            purpose: "business" | "evaluation" | "unclassified";
+            currency: string;
+            group_id?: string | null;
+            group_name?: string | null;
+            audio_hourly_cost?: components["schemas"]["ExternalAudioHourlyCost"] | null;
+            calls: number;
+            settled: number;
+            pending: number;
+            unknown: number;
+            amount: string | null;
+            tokens: number | null;
+            audio_seconds: string | null;
+            cache_hit_tokens: number | null;
+            cache_miss_tokens: number | null;
+            cost_sources: components["schemas"]["CostSource"][];
+        };
         ExternalServiceUsage: {
+            /** @enum {string} */
+            purpose?: "business" | "evaluation" | "unclassified";
+            attempt_no?: number | null;
+            /** Format: uuid */
+            live_session_id?: string | null;
+            /** Format: date-time */
+            live_started_at?: string | null;
+            /**
+             * Format: date-time
+             * @description 本笔最后一条真实入账时间，包含调整
+             */
+            settled_at?: string | null;
+            price_versions?: string[];
+            runtime_revision?: number | null;
+            cache_hit_tokens?: number | null;
+            cache_miss_tokens?: number | null;
             /** @description 按相同币种和入账来源分项合计，尚未结算时为空，供应商报告用量不证明实扣。 */
             cost_sources?: components["schemas"]["CostSource"][];
             /** @description 输入与输出之和，不重复累加缓存 */
@@ -5444,11 +5506,27 @@ export interface components {
             created_at: string;
         };
         ExternalServiceUsagePage: {
+            /** @description 首页按用途和币种分列全部匹配记录，续页为空 */
+            totals?: components["schemas"]["ExternalUsageTotal"][];
+            groups?: components["schemas"]["ExternalUsageTotal"][];
+            groups_truncated?: boolean;
             items: components["schemas"]["ExternalServiceUsage"][];
             total_count: number;
             next_cursor: string | null;
         };
         ExternalServicesState: {
+            /**
+             * Format: date-time
+             * @description 服务和结算只读快照时间
+             */
+            as_of?: string;
+            /** @description 全部真实预留及调用中笔数 */
+            pending_calls?: number;
+            /** @description 全部真实待对账笔数，跨日期 */
+            unknown_calls?: number;
+            activity?: components["schemas"]["ExternalServiceActivity"][];
+            /** @description 北京时间按入账日汇总，按币种分列，无流水的默认币种使用 budget */
+            settlements?: components["schemas"]["ExternalSettlementPeriod"][];
             scenes?: components["schemas"]["ModelScene"][];
             scene_spend?: components["schemas"]["SceneSpend"][];
             catalog: components["schemas"]["ExternalServiceCatalogEntry"][];
@@ -11496,6 +11574,12 @@ export interface operations {
                 provider?: string;
                 state?: "reserved" | "submitted" | "unknown" | "settled" | "released";
                 q?: string;
+                /** @description 限定可见任务，避免同值预留编号扩大范围 */
+                task_id?: string;
+                /** @description 限定单笔预留 */
+                reservation_id?: string;
+                /** @description 首页附带筛选范围的分组统计，最多 30 组，合计不截断 */
+                group_by?: "model" | "creator" | "content" | "stage" | "attempt";
                 cursor?: string;
                 limit?: number;
             };

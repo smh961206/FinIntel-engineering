@@ -19,9 +19,13 @@ from finintel.ai.service_admin import build_service_admin_router, scene_spend
 from finintel.ai.service_policy import external_admission
 from finintel.db.models import (
     AgentRun,
+    BudgetPeriod,
+    Document,
+    DocumentVersion,
     LiveSession,
     Notification,
     ProviderConfig,
+    Report,
     Setting,
     Task,
     TaskAttempt,
@@ -471,7 +475,7 @@ async def scenario() -> None:
                     actual_amount=Decimal("6.12345678"),
                     provider="fixture",
                     provider_request_id=None,
-                    pricing_snapshot={},
+                    pricing_snapshot={"price_version": "last-price", "secret": "DO-NOT-RETURN"},
                     usage={
                         "input_tokens": 42,
                         "output_tokens": 8,
@@ -480,7 +484,18 @@ async def scenario() -> None:
                     },
                     simulated=is_simulation,
                 )
-            invoice = (await client.get("/external-services")).json()["budget"]
+            overview = (await client.get("/external-services")).json()
+            invoice = overview["budget"]
+            assert overview["as_of"]
+            assert overview["pending_calls"] > 0
+            assert overview["unknown_calls"] == 0
+            assert not any(row["last_success_at"] for row in overview["activity"])
+            for period in overview["settlements"]:
+                if period["currency"] == invoice["currency"]:
+                    assert period["amount"] == invoice[period["period"] + "_spent"]
+                    assert Decimal(period["amount"]) == sum(
+                        Decimal(source["amount"]) for source in period["cost_sources"]
+                    )
             for key in ("day_spent", "month_spent"):
                 assert Decimal(invoice[key]) == Decimal(initial[key]) + Decimal("6.12345678")
             for key in ("day_tokens", "month_tokens"):
@@ -531,6 +546,16 @@ async def scenario() -> None:
             records = (await client.get("/external-services/usage?limit=100")).json()["items"]
             rows_by_id = {row["reservation_id"]: row for row in records}
             assert rows_by_id[str(large.id)]["tokens"] == 50
+            row = rows_by_id[str(large.id)]
+            assert row["price_versions"] == ["last-price"]
+            assert row["live_session_id"] == str(live)
+            assert row["attempt_no"] == 1
+            assert row["runtime_revision"] == 7
+            assert row["model_id"] == "frozen-model"
+            assert row["settled_at"]
+            assert row["cache_hit_tokens"] == 10
+            assert row["cache_miss_tokens"] is None
+            assert "DO-NOT-RETURN" not in str(row)
             assert rows_by_id[str(pending.id)]["audio_seconds"] == "61.125"
             assert all(
                 row["reservation_id"] not in {str(legacy_reservation.id), str(simulated.id)}
@@ -571,6 +596,12 @@ async def scenario() -> None:
                 assert response.status_code == 200, response.text
                 page = response.json()
                 assert page["total_count"] == 53
+                if not found:
+                    (total,) = page["totals"]
+                    assert total["calls"] == 53
+                    assert total["amount"] is None
+                else:
+                    assert not page["totals"]
                 found.extend(UUID(x["reservation_id"]) for x in page["items"])
                 params["cursor"] = page["next_cursor"]
             assert page["next_cursor"] is None
@@ -600,6 +631,8 @@ async def scenario() -> None:
                 ] == 0
             for patch in (
                 {"cursor": "bad"},
+                {"group_by": "sql"},
+                {"task_id": "bad"},
                 {"limit": "101"},
                 {"date_to": "2037-01-01"},
                 {"state": "bad"},
@@ -652,6 +685,7 @@ async def scenario() -> None:
             await check_charge_sources(
                 database, client, real_run, task_ids[real_run], large.id, simulated.id
             )
+            await check_evaluation_and_currency(database, client, real_id, large.id)
     finally:
         await database.dispose()
         await second.dispose()
@@ -784,6 +818,46 @@ async def check_charge_sources(
         assert item["task_id"] == str(task_id)
         assert item["reservation_id"] == str(rid)
         assert item["cost_sources"] == (expected if rid == settled else [])
+        (total,) = data["totals"]
+        assert total["cost_sources"] == item["cost_sources"]
+        assert total["calls"] == 1
+        assert total["amount"] == ("0.13000000" if rid == settled else None)
+        assert total["unknown"] == (0 if rid == settled else 1)
+
+    overview = (await client.get("/external-services")).json()
+    assert overview["unknown_calls"] == 2
+    assert sum(row["unknown"] for row in overview["activity"]) == 2
+    assert all(row["last_success_at"] is None for row in overview["activity"])
+    for group in ("model", "creator", "content", "stage", "attempt"):
+        result = (
+            await client.get(
+                "/external-services/usage",
+                params={
+                    "task_id": str(task_id),
+                    "group_by": group,
+                    "limit": 1,
+                },
+            )
+        ).json()
+        (summary,) = result["totals"]
+        assert summary["calls"] == result["total_count"] > len(result["items"])
+        assert summary["purpose"] == "business"
+        assert summary["amount"] == bill.amount
+        assert summary["unknown"] == 2
+        assert summary["cache_hit_tokens"] == 10
+        assert sum(Decimal(part["amount"]) for part in result["groups"]) == Decimal(bill.amount)
+        assert result["groups"][0]["group_name"]
+        assert not result["groups_truncated"]
+    await check_hourly_cost(database, client, task_id, settled)
+    mismatch = await client.get(
+        "/external-services/usage",
+        params={
+            "task_id": str(uuid4()),
+            "reservation_id": str(first),
+        },
+    )
+    assert mismatch.json()["total_count"] == 0
+    assert not mismatch.json()["totals"]
 
     async with database.session_factory.begin() as db:
         db.add(Setting(key=f"history.deleted.task.{task_id}", value={}))
@@ -793,9 +867,184 @@ async def check_charge_sources(
         ).json()
         (item,) = [i for i in data["items"] if i["reservation_id"] == str(second)]
         assert item["task_id"] is None
+        assert item["task_kind"] is None
+        assert item["task_stage"] is None
         assert item["creator_name"] is None
         assert item["content_title"] is None
+        assert item["live_session_id"] is None
+        assert item["live_started_at"] is None
+        assert item["attempt_no"] is None
         assert item["state"] == "unknown"
+    hidden = (
+        await client.get(
+            "/external-services/usage",
+            params={
+                "reservation_id": str(second),
+                "group_by": "creator",
+            },
+        )
+    ).json()
+    assert hidden["groups"][0]["group_name"] is None
+    assert hidden["groups"][0]["group_id"] is None
+    hidden_task = await client.get("/external-services/usage", params={"task_id": str(task_id)})
+    assert hidden_task.json()["total_count"] == 0
     async with database.session() as db:
         (view,) = await _views(db, [notice(second)])
         assert view.reservation_id == second
+
+
+async def check_evaluation_and_currency(
+    database: Database, client: httpx.AsyncClient, provider_id: UUID, template_id: UUID
+) -> None:
+    """同一供应商的不同用途、币种和同一次预留的调整不得相互污染。"""
+    finished = datetime.now(UTC)
+    async with database.session_factory.begin() as db:
+        template = await db.get(UsageReservation, template_id)
+        assert template
+        periods = []
+        for key in (template.day_budget_id, template.month_budget_id):
+            base = await db.get(BudgetPeriod, key)
+            assert base
+            period = BudgetPeriod(
+                id=uuid4(),
+                kind=base.kind,
+                currency="USD",
+                limit_amount=Decimal("5"),
+                period_start=base.period_start,
+                period_end=base.period_end,
+            )
+            db.add(period)
+            periods.append(period.id)
+        for i, kind in enumerate(("prompt.test", "prompt.test.summary")):
+            task_id, attempt_id, run_id, rid = uuid4(), uuid4(), uuid4(), uuid4()
+            db.add(Task(id=task_id, kind=kind, state="SUCCESS", idempotency_key=str(task_id)))
+            await db.flush()
+            db.add(
+                TaskAttempt(
+                    id=attempt_id,
+                    task_id=task_id,
+                    dispatch_generation=0,
+                    attempt_no=i + 1,
+                    fence=1,
+                    state="SUCCEEDED",
+                )
+            )
+            await db.flush()
+            db.add(
+                AgentRun(
+                    id=run_id,
+                    provider_config_id=provider_id,
+                    task_attempt_id=attempt_id,
+                    agent_kind="evaluation",
+                    model_snapshot={"model_id": {"private": "DO-NOT-RETURN"}},
+                    input_manifest={},
+                    state="VALIDATED",
+                    finished_at=finished,
+                )
+            )
+            await db.flush()
+            db.add(
+                UsageReservation(
+                    id=rid,
+                    agent_run_id=run_id,
+                    request_key=str(rid),
+                    day_budget_id=periods[0],
+                    month_budget_id=periods[1],
+                    estimated_amount=Decimal("1"),
+                    state="settled",
+                )
+            )
+            await db.flush()
+            for value, quality in (("0.5", "reported"), ("-0.01", "reconciled")):
+                db.add(
+                    UsageLedger(
+                        reservation_id=rid,
+                        entry_key=str(uuid4()),
+                        provider="deepseek",
+                        native_amount=Decimal(value),
+                        native_currency="USD",
+                        budget_amount=Decimal(value),
+                        budget_currency="USD",
+                        fx_rate=1,
+                        quality=quality,
+                        pricing_snapshot={"price_version": "v1"},
+                        usage={"real_supplier_spend": True},
+                    )
+                )
+    response = await client.get("/external-services/usage", params={"group_by": "attempt"})
+    assert response.status_code == 200
+    assert "DO-NOT-RETURN" not in response.text
+    data = response.json()
+    (review,) = [row for row in data["totals"] if row["currency"] == "USD"]
+    assert review["purpose"] == "evaluation"
+    assert review["calls"] == review["settled"] == 2
+    assert Decimal(review["amount"]) == Decimal("0.98")
+    assert {row["group_name"] for row in data["groups"] if row["currency"] == "USD"} == {
+        "first",
+        "retry",
+    }
+    summary = (await client.get("/external-services")).json()
+    (registration,) = [r for r in summary["activity"] if r["registration_id"] == str(provider_id)]
+    assert datetime.fromisoformat(registration["last_success_at"]) == finished
+    periods_by_currency = [r for r in summary["settlements"] if r["currency"] == "USD"]
+    assert {row["period"] for row in periods_by_currency} == {"day", "month"}
+    assert all(Decimal(row["amount"]) == Decimal("0.98") for row in periods_by_currency)
+
+
+async def check_hourly_cost(
+    database: Database, client: httpx.AsyncClient, task_id: UUID, settled: UUID
+) -> None:
+    """有效小时仅取当前正式报告的整场覆盖快照。混有未决金额时不折算。"""
+    scope = {"group_by": "content", "task_id": str(task_id)}
+    one = {**scope, "reservation_id": str(settled)}
+    before = (await client.get("/external-services/usage", params=one)).json()
+    assert before["groups"][0]["audio_hourly_cost"] is None
+    async with database.session_factory.begin() as db:
+        task = await db.get(Task, task_id)
+        assert task
+        cid = task.content_id
+        live = await db.scalar(select(LiveSession).where(LiveSession.content_id == cid))
+        assert live
+        doc = Document(kind="report", content_id=cid)
+        db.add(doc)
+        await db.flush()
+        db.add(
+            Report(
+                document_id=doc.id,
+                content_id=cid,
+                kind="live_transcript",
+                report_key=f"transcript_final_v1:{live.id}",
+            )
+        )
+        version = DocumentVersion(
+            document_id=doc.id,
+            revision=1,
+            origin="ai",
+            schema_version="transcript_final_v1",
+            input_hash="fixture",
+            payload={
+                "simulated": False,
+                "view": {"simulated": False},
+                "coverage": {
+                    "session_id": str(live.id),
+                    "content_id": str(cid),
+                    "duration_ms": 2100000,
+                    "audio_ms": 1800000,
+                    "partial": True,
+                },
+            },
+        )
+        db.add(version)
+        await db.flush()
+        doc.current_version_id = version.id
+    page = (await client.get("/external-services/usage", params=one)).json()
+    (row,) = page["groups"]
+    assert row["audio_hourly_cost"] == {
+        "amount": "0.26000000",
+        "report_revision": 1,
+        "audio_seconds": "1800",
+        "partial": True,
+    }
+    mixed = (await client.get("/external-services/usage", params=scope)).json()
+    assert mixed["groups"][0]["unknown"] == 2
+    assert mixed["groups"][0]["audio_hourly_cost"] is None

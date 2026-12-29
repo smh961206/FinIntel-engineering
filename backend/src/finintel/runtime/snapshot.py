@@ -18,11 +18,10 @@ from finintel.db.models import (
     Notification,
     Task,
     TaskAttempt,
-    UsageLedger,
 )
 from finintel.db.session import Database
 from finintel.live_read import session_query, sessions
-from finintel.runtime.ledger_usage import ledger_audio_seconds, ledger_tokens
+from finintel.runtime.ledger_usage import SettlementPeriod, settlement_periods
 from finintel.runtime.models import BudgetDTO, SnapshotDTO, StorageDTO
 from finintel.runtime.service import ACTIVE_TASK_STATES, TaskView
 
@@ -129,7 +128,9 @@ class SnapshotService:
         return {task_id: int(attempt_no) for task_id, attempt_no in rows}
 
     @staticmethod
-    async def _budget(session: AsyncSession) -> BudgetDTO:
+    async def _budget(
+        session: AsyncSession, settlements: list[SettlementPeriod] | None = None
+    ) -> BudgetDTO:
         periods = list(
             (
                 await session.execute(
@@ -153,46 +154,28 @@ class SnapshotService:
         def amount(value: Decimal | None) -> str:
             return f"{(value or Decimal('0')):.2f}"
 
-        # 按流水入账时间统计，跨日对账归入确认日。仅汇总真实供应商费用。
-        now = func.current_timestamp()
-        today = func.date_trunc("day", now, "Asia/Shanghai")
-        this_month = func.date_trunc("month", now, "Asia/Shanghai")
-        spent = func.sum(UsageLedger.budget_amount)
-        tokens = func.sum(ledger_tokens())
-        audio = func.sum(ledger_audio_seconds())
-        is_today = UsageLedger.created_at >= today
-        day_total, month_total, day_tokens, month_tokens, day_audio, month_audio = (
-            await session.execute(
-                select(
-                    spent.filter(is_today),
-                    spent,
-                    tokens.filter(is_today),
-                    tokens,
-                    audio.filter(is_today),
-                    audio,
-                ).where(
-                    UsageLedger.created_at >= this_month,
-                    UsageLedger.created_at <= now,
-                    UsageLedger.budget_currency == currency,
-                    UsageLedger.usage["real_supplier_spend"].as_boolean().is_(True),
-                )
-            )
-        ).one()
+        if settlements is None:
+            settlements = await settlement_periods(session, currency)
+        totals = {s.period: s for s in settlements if s.currency == currency}
+        today = totals.get("day")
+        this_month = totals.get("month")
 
         return BudgetDTO(
             currency=currency,
             # 旧客户端保留字段，正式任务不使用这些额度。
             daily_limit=amount(day.limit_amount if day else None),
             monthly_limit=amount(month.limit_amount if month else None),
-            day_spent=format(day_total or Decimal("0.00"), "f"),
-            month_spent=format(month_total or Decimal("0.00"), "f"),
-            day_tokens=day_tokens,
-            month_tokens=month_tokens,
-            day_audio_seconds=day_audio,
-            month_audio_seconds=month_audio,
+            day_spent=today.amount if today else "0.00",
+            month_spent=this_month.amount if this_month else "0.00",
+            day_tokens=today.tokens if today else None,
+            month_tokens=this_month.tokens if this_month else None,
+            day_audio_seconds=today.audio_seconds if today else None,
+            month_audio_seconds=this_month.audio_seconds if this_month else None,
             day_reserved=amount(None if day is None else day.reserved_amount),
             month_reserved=amount(None if month is None else month.reserved_amount),
-            revision=1 if selected is not None or month_total else 0,
+            revision=1
+            if selected is not None or (this_month and Decimal(this_month.amount))
+            else 0,
         )
 
 

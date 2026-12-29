@@ -1,8 +1,10 @@
 """费用查询共用的逐行用量；缓存分类已包含在输入中。"""
 
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy import (
     BigInteger,
     ColumnElement,
@@ -35,13 +37,14 @@ from finintel.runtime.models import CostKind, CostSource
 _usage = UsageLedger.usage
 
 
-def ledger_tokens() -> ColumnElement[int]:
-    def count(key: str) -> ColumnElement[int]:
-        value = _usage[key].astext
-        return case((value.regexp_match("^[0-9]{1,15}$"), cast(value, BigInteger)))
+def ledger_token_count(key: str) -> ColumnElement[int]:
+    value = _usage[key].astext
+    return case((value.regexp_match("^[0-9]{1,15}$"), cast(value, BigInteger)))
 
-    inputs = count("input_tokens")
-    outputs = count("output_tokens")
+
+def ledger_tokens() -> ColumnElement[int]:
+    inputs = ledger_token_count("input_tokens")
+    outputs = ledger_token_count("output_tokens")
     # ASR 回执包含默认的零 Token，对账调整可能没有任何用量。
     return case(
         (
@@ -96,6 +99,76 @@ def cost_sources(row: RowMapping) -> list[CostSource]:
         for kind in COST_KINDS
         if (value := row["cost_" + kind]) is not None
     ]
+
+
+class SettlementPeriod(BaseModel):
+    period: Literal["day", "month"]
+    currency: str
+    amount: str
+    tokens: int | None
+    audio_seconds: Decimal | None
+    cost_sources: list[CostSource]
+
+
+async def settlement_periods(
+    session: AsyncSession, currency: str | None = None
+) -> list[SettlementPeriod]:
+    """全局快照只需当前币种，管理页同时读取各币种的入账依据。"""
+    now = func.current_timestamp()
+    today = func.date_trunc("day", now, "Asia/Shanghai")
+    month = func.date_trunc("month", now, "Asia/Shanghai")
+    is_today = UsageLedger.created_at >= today
+    spent = func.sum(UsageLedger.budget_amount)
+    tokens = func.sum(ledger_tokens())
+    audio = func.sum(ledger_audio_seconds())
+    query = (
+        select(
+            UsageLedger.budget_currency.label("currency"),
+            spent.filter(is_today).label("day_amount"),
+            spent.label("month_amount"),
+            tokens.filter(is_today).label("day_tokens"),
+            tokens.label("month_tokens"),
+            audio.filter(is_today).label("day_audio"),
+            audio.label("month_audio"),
+        )
+        .join(UsageReservation, UsageReservation.id == UsageLedger.reservation_id)
+        .where(
+            UsageReservation.state == "settled",
+            UsageLedger.created_at >= month,
+            UsageLedger.created_at <= now,
+            _usage["real_supplier_spend"].as_boolean().is_(True),
+        )
+        .group_by(UsageLedger.budget_currency)
+        .order_by(UsageLedger.budget_currency)
+    )
+    if currency is not None:
+        query = query.where(UsageLedger.budget_currency == currency)
+    else:
+        source = ledger_source()
+        for kind in COST_KINDS:
+            query = query.add_columns(
+                spent.filter(is_today, source == kind).label("day_" + kind),
+                spent.filter(source == kind).label("month_" + kind),
+            )
+    results = []
+    for row in (await session.execute(query)).mappings():
+        for period in ("day", "month"):
+            sources = [
+                CostSource(source=kind, amount=format(value, "f"))
+                for kind in COST_KINDS
+                if (value := row.get(period + "_" + kind)) is not None
+            ]
+            results.append(
+                SettlementPeriod(
+                    period=period,
+                    currency=row["currency"],
+                    amount=format(row[period + "_amount"] or Decimal("0.00"), "f"),
+                    tokens=row[period + "_tokens"],
+                    audio_seconds=row[period + "_audio"],
+                    cost_sources=sources,
+                )
+            )
+    return results
 
 
 def registered_bill_targets() -> Select[UUID, UUID]:

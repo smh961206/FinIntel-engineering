@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import yaml
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import case, func, or_, select, tuple_
+from sqlalchemy import Integer, Text, case, cast, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,6 +48,16 @@ from finintel.ai.service_runtime import (
     runtime_state,
     shared_credential_state,
 )
+from finintel.ai.service_usage import (
+    GROUP_LIMIT,
+    ServiceActivity,
+    UsageGrouping,
+    UsagePurpose,
+    UsageTotal,
+    include_audio_hourly_cost,
+    service_activity,
+    usage_totals,
+)
 from finintel.auth.platform_sessions import installation_id
 from finintel.db.models import (
     AgentRun,
@@ -70,11 +80,14 @@ from finintel.history import visible
 from finintel.runtime.api import Dependency
 from finintel.runtime.ledger_usage import (
     COST_KINDS,
+    SettlementPeriod,
     cost_columns,
     cost_sources,
     ledger_audio_seconds,
+    ledger_token_count,
     ledger_tokens,
     reservation_runs,
+    settlement_periods,
 )
 from finintel.runtime.models import Ack, BudgetDTO, CostSource
 from finintel.runtime.service import TASK_KIND_LABELS, TASK_KIND_SEARCH_ALIASES
@@ -99,6 +112,15 @@ class ServiceRegistration(BaseModel):
 
 
 class ServiceUsage(BaseModel):
+    purpose: UsagePurpose
+    attempt_no: int | None
+    live_session_id: UUID | None
+    live_started_at: datetime | None
+    settled_at: datetime | None
+    price_versions: list[str]
+    runtime_revision: int | None
+    cache_hit_tokens: int | None
+    cache_miss_tokens: int | None
     cost_sources: list[CostSource] = Field(default_factory=list)
     reservation_id: UUID
     provider: str
@@ -152,6 +174,7 @@ async def scene_spend(db: AsyncSession) -> list[SceneSpend]:
         .join(UsageLedger, UsageReservation.id == UsageLedger.reservation_id)
         .where(
             usage["real_supplier_spend"].as_boolean().is_(True),
+            UsageReservation.state == "settled",
             AgentRun.agent_kind.like("PT-%") | (AgentRun.agent_kind == "asr"),
             model.is_not(None),
             UsageLedger.provider == "deepseek",
@@ -166,6 +189,11 @@ async def scene_spend(db: AsyncSession) -> list[SceneSpend]:
 
 
 class ExternalServicesState(BaseModel):
+    as_of: datetime
+    activity: list[ServiceActivity]
+    pending_calls: int
+    unknown_calls: int
+    settlements: list[SettlementPeriod]
     scenes: list[ModelScene]
     scene_spend: list[SceneSpend]
     catalog: list[ServiceCatalogEntry]
@@ -263,12 +291,18 @@ async def validate_references(db: AsyncSession, policy: ServicePolicy) -> None:
 
 
 class ExternalServiceUsagePage(BaseModel):
+    totals: list[UsageTotal]
+    groups: list[UsageTotal]
+    groups_truncated: bool
     items: list[ServiceUsage]
     total_count: int = Field(ge=0)
     next_cursor: str | None
 
 
 class UsageFilters(BaseModel):
+    task_id: UUID | None = None
+    reservation_id: UUID | None = None
+    group_by: UsageGrouping | None = None
     date_from: date | None = None
     date_to: date | None = None
     provider: str | None = Field(None, max_length=128)
@@ -294,16 +328,25 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
             raise HTTPException(422, "调用记录游标无效") from error
 
     # 先按调用汇总真实入账，避免一笔多条流水重复计数或逐条扫描整张账本。
+    price_version = UsageLedger.pricing_snapshot["price_version"].astext
+    runtime_revision = AgentRun.model_snapshot["runtime_revision"].astext
     billed = (
         select(
             UsageLedger.reservation_id,
+            UsageLedger.budget_currency,
+            func.max(UsageLedger.created_at).label("settled_at"),
+            func.array_agg(price_version.distinct())
+            .filter(price_version.regexp_match(r"^[^:\s]{1,128}$"))
+            .label("price_versions"),
+            func.sum(ledger_token_count("cache_hit_input_tokens")).label("cache_hit_tokens"),
+            func.sum(ledger_token_count("cache_miss_input_tokens")).label("cache_miss_tokens"),
             func.sum(UsageLedger.budget_amount).label("actual_amount"),
             *cost_columns(),
             func.sum(ledger_tokens()).label("tokens"),
             func.sum(ledger_audio_seconds()).label("audio_seconds"),
         )
         .where(UsageLedger.usage["real_supplier_spend"].as_boolean().is_(True))
-        .group_by(UsageLedger.reservation_id)
+        .group_by(UsageLedger.reservation_id, UsageLedger.budget_currency)
         .subquery()
     )
     # 隐藏业务详情后仍可按原编号对账，但不能通过账单重新暴露标题或不可用的链接。
@@ -313,19 +356,49 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         (can_show, func.coalesce(func.nullif(LiveSession.platform_title, ""), Content.title))
     )
     creator = case((can_show, Creator.name))
+    purpose = case(
+        (Task.kind.is_(None), "unclassified"),
+        ((Task.kind == "prompt.test") | Task.kind.startswith("prompt.test."), "evaluation"),
+        else_="business",
+    )
+    frozen_model = AgentRun.model_snapshot["model_id"]
+    model = case(
+        (
+            (func.jsonb_typeof(frozen_model) == "string")
+            & func.length(frozen_model.astext).between(1, 256)
+            & frozen_model.astext.regexp_match(r"^[^\s]+$"),
+            frozen_model.astext,
+        ),
+        else_=ProviderConfig.model_id,
+    )
+    attempt = case((can_open, TaskAttempt.attempt_no))
     query = (
         select(
             UsageReservation.id.label("reservation_id"),
             ProviderConfig.provider,
-            ProviderConfig.model_id,
+            model.label("model_id"),
+            purpose.label("purpose"),
+            attempt.label("attempt_no"),
+            case((can_show, LiveSession.id)).label("live_session_id"),
+            case((can_show, LiveSession.started_at)).label("live_started_at"),
+            case(
+                (
+                    runtime_revision.regexp_match("^[1-9][0-9]{0,8}$"),
+                    cast(runtime_revision, Integer),
+                )
+            ).label("runtime_revision"),
             case((can_open, Task.id)).label("task_id"),
-            Task.kind.label("task_kind"),
-            task_stage_expr().label("task_stage"),
+            case((can_open, Task.kind)).label("task_kind"),
+            case((can_open, task_stage_expr())).label("task_stage"),
             title.label("content_title"),
             creator.label("creator_name"),
             UsageReservation.state,
             UsageReservation.estimated_amount,
             billed.c.actual_amount,
+            billed.c.settled_at,
+            billed.c.price_versions,
+            billed.c.cache_hit_tokens,
+            billed.c.cache_miss_tokens,
             *(billed.c["cost_" + kind] for kind in COST_KINDS),
             billed.c.tokens,
             billed.c.audio_seconds,
@@ -333,8 +406,13 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
             UsageReservation.created_at,
         )
         .select_from(reservation_runs())
-        .outerjoin(billed, billed.c.reservation_id == UsageReservation.id)
         .join(BudgetPeriod, BudgetPeriod.id == UsageReservation.day_budget_id)
+        .outerjoin(
+            billed,
+            (billed.c.reservation_id == UsageReservation.id)
+            & (billed.c.budget_currency == BudgetPeriod.currency)
+            & (UsageReservation.state == "settled"),
+        )
         .join(ProviderConfig, registered_provider_join())
         .outerjoin(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
         .outerjoin(Task, Task.id == TaskAttempt.task_id)
@@ -345,6 +423,10 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         .where(AgentRun.model_snapshot["simulated"].as_boolean().is_not(True))
         .where(or_(UsageReservation.state != "settled", billed.c.reservation_id.is_not(None)))
     )
+    if filters.task_id:
+        query = query.where(can_open, Task.id == filters.task_id)
+    if filters.reservation_id:
+        query = query.where(UsageReservation.id == filters.reservation_id)
     zone = ZoneInfo("Asia/Shanghai")
     if filters.date_from:
         query = query.where(
@@ -361,7 +443,7 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         kinds = [item for item in filters.task_kind.split(",") if item]
         clause = task_stages_clause(kinds)
         if clause is not None:
-            query = query.where(clause)
+            query = query.where(can_open, clause)
     labels = {
         kind: " ".join((label, *TASK_KIND_SEARCH_ALIASES.get(kind, ())))
         for kind, label in TASK_KIND_LABELS.items()
@@ -382,19 +464,38 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         type_clause = task_stages_clause(matched_types)
         options = [
             contains(ProviderConfig.provider, term),
-            contains(ProviderConfig.model_id, term),
+            contains(model, term),
             contains(creator, term),
             contains(title, term),
-            contains(Task.kind, term),
+            can_open & contains(Task.kind, term),
             ProviderConfig.provider.in_([k for k, v in providers.items() if term in v]),
         ]
         if type_clause is not None:
-            options.append(type_clause)
+            options.append(can_open & type_clause)
         query = query.where(or_(*options))
     await page_snapshot(db)
-    total = await count_matches(db, query)
+    totals: list[UsageTotal] = []
+    groups: list[UsageTotal] = []
     if cursor:
+        total = await count_matches(db, query)
         query = query.where(tuple_(UsageReservation.created_at, UsageReservation.id) < cursor)
+    else:
+        totals = await usage_totals(db, query.subquery())
+        total = sum(row.calls for row in totals)
+        if filters.group_by:
+            # 只按允许的映射分组，隐藏来源的记录不暴露标题、编号及尝试次数。
+            retry = case((attempt == 1, "first"), (attempt > 1, "retry"))
+            group_id, name = {
+                "creator": (case((can_show, cast(Creator.id, Text))), creator),
+                "content": (case((can_show, cast(Content.id, Text))), title),
+                "model": (ProviderConfig.provider, model),
+                "stage": (case((can_open, task_stage_expr())), case((can_open, task_stage_expr()))),
+                "attempt": (retry, retry),
+            }[filters.group_by]
+            grouped = query.add_columns(group_id.label("group_id"), name.label("group_name"))
+            groups = await usage_totals(db, grouped.subquery(), filters.group_by)
+            if filters.group_by == "content":
+                await include_audio_hourly_cost(db, groups[:GROUP_LIMIT])
     rows = (
         (
             await db.execute(
@@ -407,14 +508,27 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         .all()
     )
     items = [
-        ServiceUsage.model_validate({**row, "cost_sources": cost_sources(row)})
+        ServiceUsage.model_validate(
+            {
+                **row,
+                "price_versions": sorted(row["price_versions"] or []),
+                "cost_sources": cost_sources(row),
+            }
+        )
         for row in rows[: filters.limit]
     ]
     following = None
     if len(rows) > filters.limit:
         last = items[-1]
         following = f"{last.created_at.isoformat()}|{last.reservation_id}"
-    return ExternalServiceUsagePage(items=items, total_count=total, next_cursor=following)
+    return ExternalServiceUsagePage(
+        items=items,
+        total_count=total,
+        next_cursor=following,
+        totals=totals,
+        groups=groups[:GROUP_LIMIT],
+        groups_truncated=len(groups) > GROUP_LIMIT,
+    )
 
 
 async def credential_receipt(
@@ -466,6 +580,8 @@ def build_service_admin_router(
     @router.get("/external-services", operation_id="getExternalServices")
     async def get_services() -> ExternalServicesState:
         async with database.session() as db:
+            await page_snapshot(db)
+            as_of = (await db.execute(select(func.current_timestamp()))).scalar_one()
             rows = list(
                 await db.scalars(
                     select(ProviderConfig)
@@ -477,14 +593,21 @@ def build_service_admin_router(
             )
             published = await read_policy(db)
             source = published.policy.a_share_provider or a_share_provider
+            activity = await service_activity(db)
+            settlements = await settlement_periods(db)
             return ExternalServicesState(
+                as_of=as_of,
+                activity=activity,
+                pending_calls=sum(a.pending for a in activity),
+                unknown_calls=sum(a.unknown for a in activity),
+                settlements=settlements,
                 scenes=list(scenes.values()),
                 scene_spend=await scene_spend(db),
                 catalog=project_catalog(rows, source),
                 a_share_provider=source,
                 providers=[provider_view(row) for row in rows],
                 published=published,
-                budget=await SnapshotService._budget(db),
+                budget=await SnapshotService._budget(db, settlements),
             )
 
     @router.get("/external-services/usage", operation_id="listExternalServiceUsage")

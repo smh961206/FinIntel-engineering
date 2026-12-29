@@ -8152,6 +8152,9 @@ paths:
       - {name: provider, in: query, schema: {type: string, maxLength: 128}}
       - {name: state, in: query, schema: {type: string, enum: [reserved, submitted, unknown, settled, released]}}
       - {name: q, in: query, schema: {type: string, maxLength: 120}}
+      - {name: task_id, in: query, schema: {type: string, format: uuid}, description: 限定可见任务，避免同值预留编号扩大范围}
+      - {name: reservation_id, in: query, schema: {type: string, format: uuid}, description: 限定单笔预留}
+      - {name: group_by, in: query, schema: {type: string, enum: [model, creator, content, stage, attempt]}, description: 首页附带筛选范围的分组统计，最多 30 组，合计不截断}
       - {name: cursor, in: query, schema: {type: string, maxLength: 128}}
       - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 10}}
       responses:
@@ -14111,10 +14114,77 @@ components:
         source_selected:
           type: [boolean, 'null']
       required: [key, name, provider, category, capabilities, model_ids, endpoint, purpose, credential_fields, poc, qualification, registration_ids, registered_active, source_selected]
+    ExternalServiceActivity:
+      type: object
+      additionalProperties: false
+      required: [registration_id, pending, unknown, last_success_at]
+      properties:
+        registration_id: {type: string, format: uuid}
+        pending: {type: integer, minimum: 0}
+        unknown: {type: integer, minimum: 0}
+        last_success_at: {type: [string, 'null'], format: date-time, description: 已核验执行成功且有对应真实结算的直接调用完成时间，不代表当前版本或正式验收}
+    ExternalSettlementPeriod:
+      type: object
+      additionalProperties: false
+      required: [period, currency, amount, tokens, audio_seconds, cost_sources]
+      properties:
+        period: {type: string, enum: [day, month]}
+        currency: {type: string}
+        amount: {type: string}
+        tokens: {type: [integer, 'null']}
+        audio_seconds: {type: [string, 'null']}
+        cost_sources:
+          type: array
+          items: {$ref: '#/components/schemas/CostSource'}
+    ExternalAudioHourlyCost:
+      type: object
+      additionalProperties: false
+      description: 仅对有当前正式整场报告的业务场次分组。筛选内已结算费用除以报告冻结的整场有效音频小时，不含重试叠加时长。
+      required: [report_revision, audio_seconds, amount, partial]
+      properties:
+        report_revision: {type: integer, minimum: 1}
+        audio_seconds: {type: string}
+        amount: {type: string}
+        partial: {type: boolean}
+    ExternalUsageTotal:
+      type: object
+      additionalProperties: false
+      description: 按调用登记日筛选并逐预留去重。仅已结算金额计入，估算与调整分列，未决不记零。
+      required: [purpose, currency, calls, settled, pending, unknown, amount, tokens, audio_seconds, cache_hit_tokens, cache_miss_tokens, cost_sources]
+      properties:
+        purpose: {type: string, enum: [business, evaluation, unclassified]}
+        currency: {type: string}
+        group_id: {type: [string, 'null']}
+        group_name: {type: [string, 'null']}
+        audio_hourly_cost:
+          anyOf:
+            - $ref: '#/components/schemas/ExternalAudioHourlyCost'
+            - {type: 'null'}
+        calls: {type: integer, minimum: 0}
+        settled: {type: integer, minimum: 0}
+        pending: {type: integer, minimum: 0}
+        unknown: {type: integer, minimum: 0}
+        amount: {type: [string, 'null']}
+        tokens: {type: [integer, 'null']}
+        audio_seconds: {type: [string, 'null']}
+        cache_hit_tokens: {type: [integer, 'null']}
+        cache_miss_tokens: {type: [integer, 'null']}
+        cost_sources:
+          type: array
+          items: {$ref: '#/components/schemas/CostSource'}
     ExternalServiceUsage:
       type: object
       additionalProperties: false
       properties:
+        purpose: {type: string, enum: [business, evaluation, unclassified]}
+        attempt_no: {type: [integer, 'null'], minimum: 1}
+        live_session_id: {type: [string, 'null'], format: uuid}
+        live_started_at: {type: [string, 'null'], format: date-time}
+        settled_at: {type: [string, 'null'], format: date-time, description: 本笔最后一条真实入账时间，包含调整}
+        price_versions: {type: array, items: {type: string}}
+        runtime_revision: {type: [integer, 'null'], minimum: 1}
+        cache_hit_tokens: {type: [integer, 'null']}
+        cache_miss_tokens: {type: [integer, 'null']}
         cost_sources:
           type: array
           description: 按相同币种和入账来源分项合计，尚未结算时为空，供应商报告用量不证明实扣。
@@ -14156,6 +14226,14 @@ components:
       type: object
       additionalProperties: false
       properties:
+        totals:
+          type: array
+          description: 首页按用途和币种分列全部匹配记录，续页为空
+          items: {$ref: '#/components/schemas/ExternalUsageTotal'}
+        groups:
+          type: array
+          items: {$ref: '#/components/schemas/ExternalUsageTotal'}
+        groups_truncated: {type: boolean}
         items:
           type: array
           items: {$ref: '#/components/schemas/ExternalServiceUsage'}
@@ -14166,6 +14244,16 @@ components:
       type: object
       additionalProperties: false
       properties:
+        as_of: {type: string, format: date-time, description: 服务和结算只读快照时间}
+        pending_calls: {type: integer, minimum: 0, description: 全部真实预留及调用中笔数}
+        unknown_calls: {type: integer, minimum: 0, description: 全部真实待对账笔数，跨日期}
+        activity:
+          type: array
+          items: {$ref: '#/components/schemas/ExternalServiceActivity'}
+        settlements:
+          type: array
+          description: 北京时间按入账日汇总，按币种分列，无流水的默认币种使用 budget
+          items: {$ref: '#/components/schemas/ExternalSettlementPeriod'}
         scenes:
           type: array
           items: {$ref: '#/components/schemas/ModelScene'}
