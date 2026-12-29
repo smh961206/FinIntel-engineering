@@ -25,3 +25,19 @@
 - 发布锁内按主线 `check_live_recovery.py --service web` 在准备、切换前后均未检测到受保护对象。仅以 `--no-deps` 替换 Web，`fb36a596a001` → `3bbb860072a8`。其他 8 个实例保持不变，录制器 `fa247c6952c8` 启动时间、挂载和重启计数 0 不变。API、数据库健康，容器 1048 份文件核对一致，HTTP 验证本次构建 49 个资源和 8 个页面路径。运行证据位于本机 `data/releases/reading-p13-24d6b168-5ZZSAKae/web.verified.json`。旧包 `replay-3879513e-MUx3Rh` 保留。
 - 隔离 Chrome 登录本机，已结束场次 `43c0548f`、`697109fc`、`832deed5` 分别以 1440、390、320 像素复验。更多操作可关闭、无停录入口，诊断时长、运行折叠、异常筛选、核验页和总结正文及版本可读。三场均显示已加载逐字稿范围，搜索可暂停、继续、完成、清空，暂停时不误报无匹配，页面和页头未横向溢出。无页面错误、API 错误或业务写入。
 - 复制使用页面内替身接收真实正文，首场注入剪贴板拒绝并核对手动复制长度。未改系统剪贴板。停录、删除、旧稿与新任务并存、故障分支为模拟回归。未验证真实直播中切换、真机或新一次供应商调用。M1-11 整体保持进行中，下一项 P1-19 随 M1-10 复验跨页返回。
+
+## 12 月 29 日午间界面修订
+
+按 [ADR-326](../adr/ADR-326.md) 更新上文 P1-16、18 及[前批 P1-12](ADR-326-P1.md)，代码 `4eaf3180`。范围为 M1-01、04、11，关联 UI-007、UI-038、UI-042。
+
+- 开启后台播放时跳到任务列表，旧直播页面仍挂载，原弹窗通过 Portal 留在页面顶层。新增回归在改前检出打开的遮罩。改后后台播放、画中画共用前台判断，页头操作和独立总结重做入口随页面退出前台，停止请求额外进度。返回原场复用视频和已保存的进度位置。检查阶段、统计、全部任务及重做回执的跳转路径。展开明细仍在原弹窗内。
+- 三个阅读搜索栏统一使用单个复制图标，保留实际复制范围、稿件版本提示、成功反馈和拒绝剪贴板后的手动复制。总览与直播中心共用场次行，去除所有 AI 分项、延迟、旧接口提示及总结标记，保留录制异常和详情诊断。总览页头说明和按钮同排，窄屏换行。监控卡片移除在播直达及额外查询，总览仍独立核对活动场次。
+- 博主列表与账号卡片共享本机监控查询。按档案、平台、账号及开启和绑定状态判断，刷新失败撤下标记。初次测试发现切换到详情时新挂载的观察者未采用仍有效的查询缓存，已修复并补测，无额外平台访问。
+
+### 验证与发布
+
+以下最终检查退出码均为 0。Web 在独立目录构建，首次缺少仓库外层类型文件，补齐同一基线的交接脚本、类型声明和设计令牌后通过。发布前按提交树逐文件核对构建输入。
+
+- 在 `apps/web` 执行 `pnpm exec vitest run --maxWorkers=2 src/App.test.tsx src/pages/{LivePage,OverviewPage,CreatorsPage,CreatorMonitoringState}.test.tsx src/pages/taskNoticeReturn.test.tsx src/pages/live/{LiveWorkbench.*,LiveWorkbench,LiveProcessing.partial,ReadingIndicators,LiveSummary,ProgressPanel,workspacePlayback,RecordingNotice}.test.tsx src/test/{webCurrent,experience}.test.ts`，22 文件 588 项通过。变更范围 ESLint、Prettier、Ruff 检查、`pnpm build` 通过。保留 jsdom 媒体方法未实现与 HLS 分块提示。
+- 指定候选 `FININTEL_UI_BUNDLE`，用 `backend/.venv/bin/python -B` 分别运行 `apps/web/scripts/test_live_ai_browser.py` 和 `apps/web/scripts/test_processing_browser.py`，隔离 Chrome 合成数据，1440、768、390、320 和 1190 深色各通过。覆盖总览对齐、卡片、在播来源、列表、复制与任务往返。后台保留原视频节点的跳转为模拟 DOM 回归。未做真实账号登录、真机、系统画中画或实播播放连续性验收。
+- 北京时间 12:12:59 本机 finintel-demo 仅切换 Web，`3bbb860072a8` → `673f1f23f7b8`。持锁准备、切换前后按 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service web` 复查，李大霄抖音直播会话、监控、录制和租约均受保护。使用 `--no-deps --no-build --pull never`，录制器 `b1ca993261f4` 启动时间、挂载和重启次数 0 不变，其余八个非 Web 实例均未变化。核对容器 1105 文件、HTTP 49 份资源与 8 个页面路径、健康及数据库。证据见本机 `data/releases/live-ui-4eaf3180-4FsemS/web.verified.json`。无迁移，回退需重新持锁核对实例与保护后只恢复旧 Web 只读挂载，未执行回退。后续可按 UI-042 核对真机和实播期间跨页返回。
