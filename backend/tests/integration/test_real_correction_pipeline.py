@@ -745,6 +745,14 @@ async def _scenario(
             ) -> None:
                 stages[name] = scan
 
+            async def scan_all(stage: str) -> None:
+                # 账号模式按 UUID 每页四场，关场后目标可能从活动集合移到后续页。
+                cursor = None
+                seen: set[UUID] = set()
+                while (cursor := await stages[stage](cursor)) is not None:
+                    assert cursor not in seen
+                    seen.add(cursor)
+
             async def stage_tasks(kind: str) -> list[Task]:
                 async with database.session() as db:
                     return list(
@@ -779,10 +787,10 @@ async def _scenario(
                         correction_seed_path=ROOT / "config/ai/correction-glossary.yaml",
                     ):
                         await asyncio.sleep(0)
-                        await stages["real-correction"](None)
+                        await scan_all("real-correction")
                         work = await stage_tasks("live_segment.correct")
                         assert len(work) == 7
-                        await stages["reading-layout"](None)
+                        await scan_all("reading-layout")
                         if cycle == 0:
                             await execute(work[0])
                             assert not await stage_tasks("transcript.reading_layout")
@@ -792,7 +800,7 @@ async def _scenario(
                             for task in work:
                                 if task.state != "SUCCESS":
                                     await execute(task)
-                            await stages["reading-layout"](None)
+                            await scan_all("reading-layout")
                             (current,) = await stage_tasks("transcript.reading_layout")
                             await execute(current)
                             async with database.session_factory.begin() as db:
@@ -801,7 +809,7 @@ async def _scenario(
                                 live.state = "CLOSED"
                                 live.platform_state = "OFFLINE"
                                 live.ended_at = datetime.now(UTC)
-                            await stages["reading-layout"](None)
+                            await scan_all("reading-layout")
                             assert len(await stage_tasks("transcript.reading_layout")) == 1
                             async with database.session_factory.begin() as db:
                                 recording = await db.get(RecordingRun, run_id)
@@ -812,7 +820,7 @@ async def _scenario(
                         layouts = await stage_tasks("transcript.reading_layout")
                         assert len(layouts) == 2
                         await execute(next(task for task in layouts if task.state != "SUCCESS"))
-                        await stages["reading-layout"](None)
+                        await scan_all("reading-layout")
                         published = await stage_tasks("transcript.reading_layout")
                         assert len(published) == 2
                         assert all(task.state == "SUCCESS" for task in published)
