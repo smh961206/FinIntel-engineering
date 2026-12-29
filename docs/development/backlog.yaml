@@ -606,6 +606,7 @@ tasks:
   task_center_321: 通知复用同因异常、恢复和定位，已读、归档与解除分别核对。见 docs/development/M1-08/task-center.md。
   priority: P1
   title: 直播业务巡检与站内异常通知
+  live_guard_20261229: 按 ADR-300 补录制盘预警、无采集登记时的授权及持续开播未关联场次。通知只提醒，完整运维能力归 M5-02。
   bulk_read:
     title: 通知中心批量已读与全部已读
     status: in_progress
