@@ -1,0 +1,191 @@
+"""ADR-331。一个已人工核账的终态校对失败，只允许补一笔，不改变原任务。"""
+
+from dataclasses import replace
+from decimal import Decimal
+from typing import Any
+from uuid import UUID, uuid5
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.db.models import AgentRun, AuditLog, Task, TaskAttempt, UsageLedger, UsageReservation
+from finintel.quality_batch import BATCH_ID, CONTENT_BY_SESSION, KINDS, check_quality_batch
+from finintel.runtime.service import TaskDraft
+
+SOURCE = UUID("72b1b929-6917-4aae-8a3f-ebb1ad1e1c94")
+RESERVATION = UUID("dbf57f18-417c-4ce6-96d2-c885ed4628b3")
+LEDGER = UUID("09894c59-d0ed-48f6-b6ed-a99387f788ee")
+SESSION = UUID("697109fc-55e0-4ec5-b614-9951675a2ceb")
+SEGMENT = "144ab05c-fb24-44bb-b9db-0396ce1a226a"
+TARGET = uuid5(LEDGER, "PT-025-once")
+KEY = "quality_correction_retry"
+AMOUNT = Decimal("0.02292800")
+PROOF = {
+    "source": str(SOURCE),
+    "ledger_id": str(LEDGER),
+    "reservation_id": str(RESERVATION),
+    "max_calls": 1,
+}
+OPERATION = "live.quality_correction_retry_approved"
+
+
+def check_source(source: Task) -> None:
+    m = source.input_manifest
+    spec = m["semantic_inputs"]
+    failed = source.result_manifest.get("failure", {})
+    if (
+        source.id != SOURCE
+        or source.kind != KINDS["PT-025"]
+        or source.state != "FAILED"
+        or source.content_id != CONTENT_BY_SESSION[SESSION]
+        or m.get("scope_key") != SEGMENT
+        or m.get("external_side_effects") is not True
+        or m.get("runtime_queue") != "realtime_analysis"
+        or KEY in m
+        or spec.get("segment_id") != SEGMENT
+        or spec.get("session_id") != str(SESSION)
+        or spec.get("raw_version_id") != "7f1dbf22-56c3-4875-b115-9834500b5914"
+        or spec.get("base_version_id") != "58b898aa-e2c4-427f-ab66-d021b6b6026b"
+        or spec.get("quality_batch") != m["quality_batch"]
+        or m["quality_batch"]["batch_id"] != BATCH_ID
+        or failed.get("code") != "CORRECTION_FAILED"
+        or failed.get("reason") != "CORRECTION_HTTP_UNKNOWN"
+        or failed.get("side_effect_state") != "unknown"
+    ):
+        raise ValueError("不属于批准的单条校对失败")
+
+
+async def checked_source(db: AsyncSession) -> Task:
+    source = await db.get(Task, SOURCE)
+    if not source:
+        raise ValueError("校对原任务不存在")
+    check_source(source)
+    await check_quality_batch(
+        db, source.input_manifest["quality_batch"], "PT-025", CONTENT_BY_SESSION[SESSION]
+    )
+    rows = (
+        await db.execute(
+            select(
+                AgentRun.state,
+                AgentRun.agent_kind,
+                UsageReservation.id,
+                UsageReservation.state,
+                UsageReservation.estimated_amount,
+                UsageLedger.id,
+                UsageLedger.quality,
+                UsageLedger.budget_amount,
+                UsageLedger.budget_currency,
+                UsageLedger.usage,
+            )
+            .select_from(TaskAttempt)
+            .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
+            .outerjoin(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
+            .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+            .where(TaskAttempt.task_id == SOURCE)
+        )
+    ).all()
+    if (
+        len(rows) != 1
+        or tuple(rows[0][:-1])
+        != (
+            "UNKNOWN_EXTERNAL",
+            "PT-025",
+            RESERVATION,
+            "settled",
+            AMOUNT,
+            LEDGER,
+            "reconciled",
+            AMOUNT,
+            "CNY",
+        )
+        or rows[0][-1].get("manual_reconciliation") is not True
+        or rows[0][-1].get("real_supplier_spend") is not True
+        or rows[0][-1].get("simulated") is not False
+    ):
+        raise ValueError("校对单笔对账凭据不符")
+    if not await db.scalar(
+        select(AuditLog.id).where(
+            AuditLog.actor == "operator",
+            AuditLog.operation == "live.unknown_reconciled",
+            AuditLog.object_id == SOURCE,
+            AuditLog.changes.contains(
+                {
+                    "ledger_id": str(LEDGER),
+                    "reservation_id": str(RESERVATION),
+                    "amount": str(AMOUNT),
+                    "basis": "reserved_upper_bound",
+                }
+            ),
+        )
+    ):
+        raise ValueError("校对缺少上限核账审计")
+    return source
+
+
+def replacement(source: Task, draft: TaskDraft) -> TaskDraft:
+    check_source(source)
+    if (
+        draft.kind != source.kind
+        or draft.content_id != source.content_id
+        or draft.idempotency_key() != source.idempotency_key
+        or draft.rerun_generation != 0
+        or any(source.input_manifest.get(k) != v for k, v in draft.manifest().items())
+    ):
+        raise ValueError("补校对与原稿、授权或任务配置不一致")
+    return replace(
+        draft,
+        task_id=TARGET,
+        rerun_generation=1,
+        input_manifest={**draft.input_manifest, KEY: PROOF},
+    )
+
+
+async def record_approval(db: AsyncSession, draft: TaskDraft) -> None:
+    """由本次调度的 create_task 事务调用，建单失败一起回滚。"""
+    source = await checked_source(db)
+    original = replace(
+        draft,
+        task_id=None,
+        rerun_generation=0,
+        input_manifest={k: v for k, v in draft.input_manifest.items() if k != KEY},
+    )
+    if draft != replacement(source, original) or await db.get(Task, TARGET) is not None:
+        raise ValueError("校对许可已使用或不适用于本单")
+    db.add(
+        AuditLog(
+            actor="operator",
+            operation=OPERATION,
+            object_id=TARGET,
+            changes={
+                **PROOF,
+                "evidence": "用户批准 12 月 27 日午场第 1219 条补校对一次，仍在原重算上限内",
+            },
+        )
+    )
+
+
+def matches(source: Task, task: Task) -> bool:
+    extra: dict[str, Any] = {KEY: PROOF}
+    return (
+        task.id == TARGET
+        and task.kind == source.kind
+        and task.content_id == source.content_id
+        and task.input_manifest == {**source.input_manifest, **extra}
+    )
+
+
+async def check_replacement(db: AsyncSession, task: Task, attempt_no: int) -> None:
+    source = await checked_source(db)
+    if (
+        attempt_no != 1
+        or not matches(source, task)
+        or not await db.scalar(
+            select(AuditLog.id).where(
+                AuditLog.actor == "operator",
+                AuditLog.operation == OPERATION,
+                AuditLog.object_id == TARGET,
+                AuditLog.changes.contains(PROOF),
+            )
+        )
+    ):
+        raise ValueError("补校对缺少唯一的单次批准或冻结路由变化")

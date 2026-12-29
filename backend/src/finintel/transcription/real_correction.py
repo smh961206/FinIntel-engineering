@@ -560,10 +560,17 @@ class RealCorrectionHandler:
             ):
                 raise ValueError("校对模型或授权不匹配")
             async with self.runtime.database.session() as db:
+                rounds = 2
                 if quality is not None:
                     await verify_text(db, quality, spec)
                 line, raw, nearby, selected, personal, approved = await self._inputs(db, spec)
                 current_task = (await context.runtime.get_task(context.claim.task_id)).task
+                if quality is not None:
+                    from finintel import quality_correction_retry as once
+
+                    if once.KEY in context.manifest or str(spec.segment_id) == once.SEGMENT:
+                        await once.check_replacement(db, current_task, context.claim.attempt_no)
+                        rounds = 1
                 if await prior_usage_blocks(
                     db,
                     context.claim.task_id,
@@ -584,7 +591,7 @@ class RealCorrectionHandler:
                 model_role=MODEL_ROLE,
                 envelope=envelope,
                 input_version_ids=(raw.id, *spec.neighbor_versions.values()),
-                limits=AgentLimits(max_rounds=2, max_tool_calls=0),
+                limits=AgentLimits(max_rounds=rounds, max_tool_calls=0),
                 approvals=ApprovalSet(
                     task_allowed_tools=frozenset(),
                     user_authorized_tools=frozenset(),

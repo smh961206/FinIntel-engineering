@@ -214,6 +214,7 @@ async def plan_upstream(
     seed: tuple[Term, ...],
 ) -> TaskDraft | None:
     """仅在已完成前一单后规划本阶段下一单。None 表示本阶段没有待建项。"""
+    from finintel import quality_correction_retry as once
     from finintel.quality_batch import BATCH_ID, SESSION_IDS, bind_quality_batch
 
     if (
@@ -237,6 +238,7 @@ async def plan_upstream(
             Task.input_manifest["scope_key"].astext,
             Task.result_manifest["result_version_ids"][0].astext,
             Task.input_manifest["quality_batch"]["prompt_ids"],
+            Task.id,
         ).where(
             Task.content_id == live.content_id,
             Task.kind == kind,
@@ -246,15 +248,25 @@ async def plan_upstream(
     prompts = await analysis.stack.prompts.published_snapshot(code)
     ids = [str(v.id) for v in prompts.versions]
     done: dict[str, str] = {}
-    for state, key, result, bound_ids in rows:
+    retry = False
+    for state, key, result, bound_ids, task_id in rows:
+        if code == corr.PROMPT and session_id == once.SESSION and key == once.SEGMENT:
+            if task_id == once.SOURCE and state == "FAILED" and not result and ids == bound_ids:
+                retry = True
+                continue
+            if task_id != once.TARGET:
+                raise ValueError("补校对任务身份不符")
         if state != "SUCCESS" or not result or key in done or ids != bound_ids:
             raise ValueError("阶段有未完成、重复或已变更版本的任务")
         done[key] = result
+    pending_retry = retry and once.SEGMENT not in done
     if code == corr.PROMPT:
         draft = await _next_correction(db, live, correction, seed, done)
     else:
         draft = await _next_layout(db, live, reading, done)
     if not draft:
+        if pending_retry:
+            raise ValueError("补校对原文不存在")
         return None
     spec: corr.RealCorrection | layout.Window
     if code == corr.PROMPT:
@@ -271,4 +283,7 @@ async def plan_upstream(
         "prompt_ids": ids,
     }
     await verify_text(db, batch, spec)
-    return bind_quality_batch(draft, batch)
+    bound_draft = bind_quality_batch(draft, batch)
+    if pending_retry:
+        return once.replacement(await once.checked_source(db), bound_draft)
+    return bound_draft
