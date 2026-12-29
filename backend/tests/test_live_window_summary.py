@@ -119,7 +119,7 @@ def test_source_prompt_owns_the_single_window_protocol() -> None:
     resources = AIResources(ROOT)
     template = resources.manifest.template("PT-003")
     body = resources.path(template.path).read_text(encoding="utf-8")
-    assert template.version == "1.3.5"
+    assert template.version == "1.3.9"
     assert candidate_owns_business_rules("PT-003", body, {})
     assert candidate_owns_business_rules("PT-003", body.replace("整段主线", "整窗主线"), {})
     assert not candidate_owns_business_rules("PT-003", body.replace("整段主线", ""), {})

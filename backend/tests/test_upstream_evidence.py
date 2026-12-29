@@ -22,6 +22,8 @@ def test_model_example_compiles_and_closes_outer_decision() -> None:
     result = PromptCompiler(resources()).compile(version, sample)
     (example,) = [s for s in version.task.body.split("`") if s.startswith('{"decision":')]
     assert example in result.messages[0].content
+    assert "明确的投资前提不能被后来的问答挤掉" in result.messages[0].content
+    assert "属于被读的提议" in result.messages[0].content
     output = AgentDecision.model_validate(parse_strict_json(example)).output
     assert output
     output["operations"][0]["entry"]["anchor_refs"] = ["s1"]

@@ -167,6 +167,7 @@ class BudgetService:
             else (kind,)
         )
         async with UnitOfWork(self.database.session_factory) as uow:
+            quality_call = False
             if scope is not None:
                 content_id, cap = scope[:2]
                 if (
@@ -177,12 +178,17 @@ class BudgetService:
                     raise ValueError("场次试用预算无效")
                 owner = (
                     await uow.session.execute(
-                        select(Task.content_id, Task.kind)
+                        select(
+                            Task.content_id,
+                            Task.kind,
+                            Task.input_manifest["quality_batch"].is_not(None),
+                        )
                         .join(TaskAttempt, TaskAttempt.task_id == Task.id)
                         .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
                         .where(AgentRun.id == agent_run_id, Task.kind.in_(scope_kinds))
                     )
                 ).one_or_none()
+                quality_call = bool(owner and owner[2])
                 if owner and analysis_content_cap:
                     if owner[1].startswith("prompt.test."):
                         kind = "live.topics" if owner[1] == "prompt.test.topics" else "live.summary"
@@ -208,6 +214,11 @@ class BudgetService:
                 assert day is not None
                 return _reservation(existing, day.currency)
 
+            if quality_call:
+                from finintel.quality_batch import admit_quality_call
+
+                assert agent_run_id is not None
+                await admit_quality_call(uow.session, agent_run_id, amount, self.limits.currency)
             admission = await external_admission(uow.session, agent_run_id)
             day, month = await self._ensure_periods(uow.session, at=moment)
             if admission is not None:

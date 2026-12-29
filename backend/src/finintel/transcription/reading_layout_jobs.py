@@ -566,7 +566,11 @@ class ReadingLayoutHandler:
             raw_inputs = context.manifest["semantic_inputs"]
             if not isinstance(raw_inputs, dict):
                 raise ValueError("分段任务缺少输入")
-            inputs = dict(raw_inputs)
+            from finintel.quality_upstream import split_inputs, verify_text
+
+            inputs, quality = split_inputs(context.manifest)
+            if quality is not None and "boundary_after" in inputs:
+                raise ValueError("限定重算不允许失败替代")
             boundary_after = inputs.pop("boundary_after", None)
             spec = Window.model_validate(inputs)
             pilot = self.pilot if spec.pilot_hash else None
@@ -592,6 +596,8 @@ class ReadingLayoutHandler:
             if task.task.content_id != spec.content_id:
                 raise ValueError("语义分段任务归属错误")
             async with self.runtime.database.session() as db:
+                if quality is not None:
+                    await verify_text(db, quality, spec)
                 if pilot:
                     await _authorize(db, spec.content_id, pilot)
                     if await prior_usage_blocks(
@@ -676,6 +682,8 @@ class ReadingLayoutHandler:
                     ):
                         raise TaskSuperseded("语义分段场次授权已变化")
                     await _authorize(db, spec.content_id, pilot)
+                    if quality is not None:
+                        await verify_text(db, quality, spec)
                     current = await read_window(db, spec.content_id, spec.part_no, spec.window)
                     if not await spec.matches(db, current):
                         raise TaskSuperseded("语义分段源版本或音频缺口已变化")
@@ -747,7 +755,9 @@ class ReadingLayoutHandler:
 
         async def publish(db: AsyncSession, task: Task) -> dict[str, object]:
             # Scope and the lease are rechecked by the shared worker transaction.
-            if task.content_id != spec.content_id:
+            if task.content_id != spec.content_id or (
+                quality is not None and task.input_manifest != context.manifest
+            ):
                 raise ValueError("分段归属变化")
             content = await db.get(Content, spec.content_id, with_for_update=True)
             if not content or content.archived_at or content.merged_into_id:
@@ -774,6 +784,8 @@ class ReadingLayoutHandler:
                 if doc.current_version_id
                 else None
             )
+            if quality is not None:
+                await verify_text(db, quality, spec)
             manual = context.manifest.get("manual_live")
             if isinstance(manual, dict) and manual["base"] != (str(parent.id) if parent else None):
                 raise ValueError("排版基线已变化")
@@ -801,7 +813,8 @@ class ReadingLayoutHandler:
             # 人工重算可与系统补偿选出相同断点，仍须保留新版本的实际来源和运行。
             origin = "system" if local else "ai"
             if (
-                parent
+                quality is None
+                and parent
                 and parent.input_hash == spec.digest
                 and parent.origin == origin
                 and tuple(parent.payload.get("audio_gap_after", ())) == spec.audio_gap_after

@@ -80,6 +80,8 @@ def test_overview_compiles_both_sections_only() -> None:
     for body in (overview, detail, stage_body(template, None)):
         assert "title、brief 和所有 heading" in body
         assert "不能补成年份" in body
+        assert "严禁写摘要者自己的编辑说明" in body
+        assert "转给下一主体" in body
         assert "本节所引用的 anchors.text" in body
     assert "章节引用逐个列出" not in detail
     assert "章节引用逐个列出" in stage_body(template, None)
