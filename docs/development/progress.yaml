@@ -1361,7 +1361,7 @@ tasks:
       performance_1s: f68196d9 已上线 API 54c4cfa6592f、Web e856d919be57。3533 任务场中位 1020 → 643 ms，稳定复测 508 ms，5/5 低于一秒。隔离六并发连接峰值 6 → 2。正式登录 HTTP 两组中位 2547 和 952 ms，首开弹窗 1968 和 1373 ms，高负载及首开仍待优化。录制器未切换，定向包保留旧版两项静音包测试差异。
       burst_320: 4eb16575 已上线 API 280a56847643、Web 18a63089de50。3533 任务登录五轮 HTTP 中位 1086 → 283 ms，点击至弹窗 1289 → 318 ms，完成组各 5/5 低于一秒。三档隔离六并发通过。独立进程首次 1136 ms、一次点击超时、实播和长期高分位仍需跟进。录制器未切换。
       development: 2026-12-29 按用户确认处理首开、刷新、费用和耗时观察，其他扩展继续暂停。
-      latency: 首开和合并重读离线回归通过，部署与实测见 docs/development/M1-04/progress-latency.md。
+      latency: 08d649ee、2ded0886 已独立部署 API 和 Web。本机同场三次首帧 21.5～23.4 ms，完整明细 217.7～482.2 ms。自然实播高负载待验。见 docs/development/M1-04/progress-latency.md。
       evidence: docs/development/M1-04/ai-progress.md
     release_f0c9fa27: 跨场返回时先复核场次详情与回放索引再预载已上线。窄屏首次详情替代响应已核验，跨场不一致数据仍待核验。
     playback_controls_319: 5e25f5a4 已部署本机 Web。字幕一键开关与五档回看经隔离 Chrome 合成视频复验通过，真机与真实长场待验。见 docs/development/R2.md。
@@ -1429,7 +1429,7 @@ tasks:
     preview_20261228: bdc8c58c 合入，首场自然实播只读跟踪待样本，详见 docs/development/M1-05.md。
     remaining: 待 M1-02 正式通过、符合条件的双平台真实长场封装与独立重建、业务卷故障和长场资源验证、逐文件依赖与真实回放、CAP-10、DB-08、AT-014。本机只读发布已核对读取端、媒体工具和独立临时空间，后续启用回收前须重新复核。封装超限、空间不足或证据存疑时保留。真实回收仍须单独授权。
   M1-06:
-    scene_read_320: 费用场景聚合改为先投影标量再排序。原查询与候选 7 组结果一致，临时 PG17 通过。见 docs/development/M1-04/progress-latency.md。
+    scene_read_320: 费用场景聚合改为先投影标量再排序。原查询与候选 7 组结果一致，临时 PG17 通过。已部署，费用和排队计时已出数。见 docs/development/M1-04/progress-latency.md。
     settings_repair_20261229: 08a47af3 已推送，本机系统概况可就地查看和修改密钥、参数、A 股来源。三家财经凭据已在 API 与 Worker 独立只读进程核对，未联网验证。Chrome 登录后八区两档 16 项通过。真实编辑保留原门槛。见 docs/development/M1-06/settings-repair-20261229.md。
     system_settings_d15_20261229: D15-01～12、18～20，add74d7c、13275d32 通过临时库及 14 组 Chrome 离线回归。远端 088fb3ee 的设置 API 与 Web 于 19:42 依次在本机上线，登录后八区两档视口共 16 项通过。4 项配置生效，2 项财经凭据仅有保存记录。七个非目标实例未变。见 docs/development/M1-06/system-settings-20261229.md。
     settings_20261229: ADR-326 P1-26～28 完成三个分区的离线实现。70b819f0、7cb3dd61 已通过两组临时 PG17、全站 1583 项前端及 14 组浏览器回归。18:32～18:33 已按 7df1721e 的设置改动依次更新本机 API 和 Web，健康及静态资源核验通过。配置按发布与加载证据核对，密钥轮换前复核当前会话及影响。日月入账与筛选内调用分开统计，保留待对账、来源、历史计价和未知项。见 docs/development/M1-06/settings-20261229.md。
@@ -1741,7 +1741,7 @@ tasks:
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，直播分析按 ADR-330 撤下手动重做。
     remaining: ADR-326 P0-05 登录后隔离模拟快照 503、403 及真实恢复通过。后续核对导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。已验临时 PG17 合成分页与费用排序，仍待核实大集合开销。登录后的真实长场原句、实际版本与自动恢复、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
-    monitor_label_20261229: UI-042。监控行移除常驻「监控设置」文字，保留平台图标和档案定位。验收见 docs/development/M1-04/progress-latency.md。
+    monitor_label_20261229: UI-042。监控行移除常驻「监控设置」文字，保留平台图标和档案定位。2ded0886 上线后本机 6 行核对通过。验收见 docs/development/M1-04/progress-latency.md。
     reading_style_20261229: UI-042。总结、时间轴、逐字稿统一各阶段占位与重试，保留已有正文，修正汇总未到时取消状态误显暂无。272 项定向回归、150 个合成 Chrome 画面通过。e758a521 已独立部署本机 Web，51 个运行文件及 10 条路由核验通过，其他八实例不变。整站、实播及移动真机待验。见 docs/development/M1-04/reading-states.md。
     reading_toolbar_20261229: UI-042。三个阅读页签已有正文时移除搜索框上方提示条和任务链接。隔离快照 143 项测试及三档宽度模拟浏览器验证通过，已随 e758a521 发布，实播和真机待验。见 docs/development/M1-04/reading-states.md。
     reading_art_20261229: UI-042。总结、时间轴、逐字稿暂无内容时恢复浅灰静态插图，低高度适配。53 项定向单测和四档宽度合成 Chrome 检查通过。已随 e758a521 发布，整站回归未完成，实播与真机待验。见 docs/development/M1-04/reading-states.md。
@@ -1790,7 +1790,7 @@ tasks:
       performance_1s: f68196d9 已上线 API 54c4cfa6592f、Web e856d919be57。3533 任务场中位 1020 → 643 ms，稳定复测 508 ms，5/5 低于一秒。隔离六并发连接峰值 6 → 2。正式登录 HTTP 两组中位 2547 和 952 ms，首开弹窗 1968 和 1373 ms，高负载及首开仍待优化。录制器未切换，定向包保留旧版两项静音包测试差异。
       burst_320: 4eb16575 已上线 API 280a56847643、Web 18a63089de50。3533 任务登录五轮 HTTP 中位 1086 → 283 ms，点击至弹窗 1289 → 318 ms，完成组各 5/5 低于一秒。三档隔离六并发通过。独立进程首次 1136 ms、一次点击超时、实播和长期高分位仍需跟进。录制器未切换。
       development: 2026-12-29 按用户确认处理首开、刷新、费用和耗时观察，其他扩展继续暂停。
-      latency: 首开和合并重读离线回归通过，部署与实测见 docs/development/M1-04/progress-latency.md。
+      latency: 08d649ee、2ded0886 已独立部署 API 和 Web。本机同场三次首帧 21.5～23.4 ms，完整明细 217.7～482.2 ms。自然实播高负载待验。见 docs/development/M1-04/progress-latency.md。
       evidence: docs/development/M1-04/ai-progress.md
     requirement_documents: [docs/adr/ADR-330.md, docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md, docs/adr/ADR-326.md, docs/product/simplification.md]
     reading_tab_icons_317: 2026-12-28 阅读页签等宽排列，状态图标原位切换，列表保留一枚总结标签。Web 022ead97 已上线，后续 e1fb14e7 保留此改动。可访问的页面资源和三场只读数据经隔离浏览器复验，见 R2.md。登录后与真机待验。
