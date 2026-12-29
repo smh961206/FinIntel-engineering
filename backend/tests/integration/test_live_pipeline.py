@@ -136,6 +136,11 @@ def test_real_asr_empty_recovery_pipeline(tmp_path: Path) -> None:
     asyncio.run(_real_asr_pipeline(tmp_path, synthetic(48), recover_empty=True))
 
 
+def test_real_asr_unchanged_gain_pipeline(tmp_path: Path) -> None:
+    """合成高电平首片返回空，只结算一次，尾片正常识别。"""
+    asyncio.run(_real_asr_pipeline(tmp_path, synthetic(48, loud=True), unchanged=True))
+
+
 def test_next_asr_pipeline(tmp_path: Path) -> None:
     asyncio.run(_real_asr_pipeline(tmp_path, synthetic(48), pilot=True))
 
@@ -192,7 +197,12 @@ def test_closed_archived_pilot_can_correct_but_cannot_resume_asr() -> None:
 
 
 async def _real_asr_pipeline(
-    root: Path, source: bytes, *, pilot: bool = False, recover_empty: bool = False
+    root: Path,
+    source: bytes,
+    *,
+    pilot: bool = False,
+    recover_empty: bool = False,
+    unchanged: bool = False,
 ) -> None:
     database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
     calls: list[int] = []
@@ -203,8 +213,16 @@ async def _real_asr_pipeline(
         start = data.index(b"RIFF")
         samples = struct.unpack_from("<I", data, start + 40)[0] // 2
         calls.append(samples)
-        empty = recover_empty and len(calls) == 1
-        prefix = "recover" if recover_empty else "next" if pilot else "fixture"
+        empty = (recover_empty or unchanged) and len(calls) == 1
+        prefix = (
+            "unchanged"
+            if unchanged
+            else "recover"
+            if recover_empty
+            else "next"
+            if pilot
+            else "fixture"
+        )
         return httpx.Response(
             200,
             json={
@@ -399,6 +417,33 @@ async def _real_asr_pipeline(
             ).all()
             assert [line.sequence_no for line in lines] == [0, 1]
             assert lines[1].start_ms >= lines[0].end_ms
+            if unchanged:
+                assert len(calls) == 2
+                raw = await db.scalar(
+                    select(DocumentVersion)
+                    .join(Document, Document.current_version_id == DocumentVersion.id)
+                    .where(Document.id == lines[0].raw_document_id)
+                )
+                assert raw is not None
+                assert raw.payload["text"] == ""
+                assert not raw.payload.get("attempts")
+                assert raw.payload["audio_quality"]["gain_changes_pcm"] is False
+                assert raw.payload["usage"]["requests"] == 1
+                single_ledger = (
+                    await db.scalars(
+                        select(UsageLedger).where(UsageLedger.provider_request_id == "unchanged-1")
+                    )
+                ).one()
+                assert single_ledger.usage["requests"] == 1
+                assert single_ledger.native_amount == Decimal(raw.payload["actual_cost"])
+                tail_version = await db.scalar(
+                    select(DocumentVersion)
+                    .join(Document, Document.current_version_id == DocumentVersion.id)
+                    .where(Document.id == lines[1].raw_document_id)
+                )
+                assert tail_version is not None
+                assert tail_version.payload["text"] == "第2段"
+                return
             docs = (
                 await db.execute(line_query(content).order_by(TranscriptSegment.sequence_no))
             ).all()

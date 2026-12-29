@@ -81,11 +81,17 @@ def test_reconstruct_exact_source(monkeypatch: pytest.MonkeyPatch, code: str, ch
     provider = MagicMock(spec=DeepSeekCorrectionProvider)
     pilot = CorrectionPilot if code == "PT-025" else ReadingLayoutPilot
     account = change in {"account", "revoked", "unbound", "another"}
-    provider.pilot = pilot(
+    selected = pilot(
         session_id="account" if account else "next_live" if change == "next" else live.id,
         limit_cny=Decimal("1"),
         max_calls=2,
     )
+    # 线上两种任务共享校对适配器。它的 pilot 不能给分段或其他场次授权。
+    provider.pilot = CorrectionPilot(session_id=uuid4(), limit_cny=Decimal("9"), max_calls=30)
+    if isinstance(selected, CorrectionPilot):
+        handler.correction_pilot = selected
+    else:
+        handler.reading_pilot = selected
     if account:
         if change != "unbound":
             spec = spec.model_copy(update={"text_session_id": live.id})
@@ -157,7 +163,7 @@ def test_reconstruct_exact_source(monkeypatch: pytest.MonkeyPatch, code: str, ch
     if change in ("none", "account"):
         assert asyncio.run(request).input_version_ids == (first, second)
         if account:
-            assert provider.pilot.session_id == "account"
+            assert selected.session_id == "account"
     elif account or change == "next":
         with pytest.raises(ValueError, match=r"授权|单场"):
             asyncio.run(request)
@@ -379,4 +385,20 @@ def test_queued_snapshot_provenance_across_rollback(
         assert failure.value.code == "PROMPT_REVIEW_SNAPSHOT_INVALID"
         assert failure.value.side_effect_state == "not_sent"
         assert not failure.value.retryable
+    service.run.assert_not_awaited()
+
+
+@pytest.mark.parametrize("code", ["PT-025", "PT-026"])
+def test_shared_adapter_alone_does_not_grant_text_review(
+    monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    handler, context, service, _ = setup_review(monkeypatch, provider=True)
+    inputs = context.manifest["semantic_inputs"]
+    inputs["request"]["task_code"] = code
+    provider = MagicMock(spec=DeepSeekCorrectionProvider)
+    provider.pilot = CorrectionPilot(session_id="account", limit_cny=Decimal("2"), max_calls=3)
+    service.providers.registration_for_role.return_value.provider = provider
+    spec = review.ReviewSpec.model_validate(inputs)
+    with pytest.raises(ValueError, match="未配置该阶段"):
+        asyncio.run(review.PromptReviewHandler.provider_request(handler, spec))
     service.run.assert_not_awaited()

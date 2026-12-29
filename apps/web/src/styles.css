@@ -415,7 +415,41 @@
       border-color var(--fi-motion-fast) ease;
   }
 
-  /* 工作区是唯一的页面滚动容器，工具栏随所属列表结束而离开。 */
+  /* 双栏占满工作区剩余高度。单栏、收起监控和低窗口沿用整页滚动。 */
+  @media (min-height: 620px) {
+    @container workspace (min-width: 64rem) {
+      [data-workspace-scroll]
+        > div:has(> [data-pip-outlet="active"] > [data-live-directory] .live-directory-grid),
+      [data-pip-outlet="active"]:has(> [data-live-directory] .live-directory-grid) {
+        height: 100%;
+      }
+
+      [data-live-directory]:has(.live-directory-grid) {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+      }
+
+      [data-live-directory] > :has(> .live-directory-grid) {
+        flex: 1;
+        min-height: 0;
+      }
+
+      [data-live-directory] .live-directory-grid {
+        height: 100%;
+        grid-template-rows: minmax(0, 1fr);
+      }
+
+      .live-directory-grid > section {
+        max-height: 100%;
+        overflow-y: auto;
+        overscroll-behavior-y: contain;
+        scrollbar-width: thin;
+      }
+    }
+  }
+
+  /* 工具栏随所属列表结束而离开。 */
   @media (min-height: 620px) {
     .list-toolbar {
       position: sticky;

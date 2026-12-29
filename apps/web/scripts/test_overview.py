@@ -43,7 +43,13 @@ def session(index: int, name: str, active: bool, date: str) -> dict[str, object]
 
 
 def verify(
-    browser: Browser, bundle: Path, width: int, height: int, empty: bool
+    browser: Browser,
+    bundle: Path,
+    width: int,
+    height: int,
+    empty: bool,
+    *,
+    monitor_scroll: bool = False,
 ) -> None:
     context = browser.new_context(
         viewport={"width": width, "height": height},
@@ -201,6 +207,70 @@ def verify(
             route.abort()
 
     context.route("**/*", intercept)
+    if monitor_scroll:
+        monitors.extend(
+            dict(monitors[0], account_id=key(i), creator_id=key(i + 50))
+            for i in range(200, 214)
+        )
+        page.goto(ORIGIN + "/live")
+        monitors_region = page.get_by_role("region", name="直播监控")
+        badge = monitors_region.get_by_role("link").get_by_role("img").first
+        expect(badge).to_be_visible()
+        assert badge.evaluate("""badge => {
+            const bar = badge.closest("section").querySelector(".list-toolbar");
+            const panel = badge.closest("section");
+            const main = getComputedStyle(panel).overflowY === "auto"
+                ? panel : bar.closest("[data-workspace-scroll]");
+            bar.scrollIntoView({block: "start", behavior: "instant"});
+            const center = el => el.getBoundingClientRect().top + el.offsetHeight / 2;
+            main.scrollTop += center(badge) - center(bar);
+            const rect = badge.getBoundingClientRect();
+            return bar.contains(document.elementFromPoint(
+                rect.left + rect.width / 2, center(badge)
+            ));
+        }"""), "滚动后平台图标位置应由吸顶筛选栏接收点击"
+        records = page.get_by_role("region", name="全部直播记录")
+        expect(records.get_by_text("市场研判", exact=True).first).to_be_visible()
+        if width == 1440:
+            assert monitors_region.evaluate("""panel => {
+                const workspace = panel.closest("[data-workspace-scroll]");
+                const records = panel.nextElementSibling;
+                const before = panel.scrollTop;
+                records.scrollTop = 120;
+                return before > 0 && records.scrollTop > 0 && panel.scrollTop === before
+                    && workspace.scrollHeight <= workspace.clientHeight + 1;
+            }"""), "双栏应独立滚动，工作区不应产生第三条滚动条"
+            position = records.evaluate("el => el.scrollTop")
+            monitors_region.get_by_role("button", name="下一页").click()
+            expect(monitors_region.get_by_text("第 2", exact=False)).to_be_visible()
+            assert monitors_region.evaluate("el => el.scrollTop") == 0
+            assert records.evaluate("el => el.scrollTop") == position
+            monitors_region.evaluate("el => el.scrollTop = 90")
+            before = monitors_region.evaluate("el => el.scrollTop")
+            records.get_by_role("button", name="进行中", exact=True).click()
+            assert records.evaluate("el => el.scrollTop") == 0
+            assert (
+                before > 0 and monitors_region.evaluate("el => el.scrollTop") == before
+            )
+            page.set_viewport_size({"width": width, "height": 540})
+            for region in (monitors_region, records):
+                assert region.evaluate(
+                    "el => getComputedStyle(el).overflowY === 'visible'"
+                )
+            assert records.evaluate("""el => {
+                const workspace = el.closest("[data-workspace-scroll]");
+                return workspace.scrollHeight > workspace.clientHeight;
+            }""")
+        else:
+            assert monitors_region.evaluate(
+                "el => el.closest('[data-workspace-scroll]').scrollTop > 0"
+            )
+        monitors_region.get_by_role("button", name="未开播", exact=True).click()
+        expect(monitors_region.get_by_text("未开播账号", exact=True)).to_be_visible()
+        assert not errors, errors
+        context.close()
+        print(width, "监控筛选栏滚动通过")
+        return
     page.goto(ORIGIN)
     usage = page.get_by_role("region", name="用量与费用")
     expect(usage).to_be_visible()
@@ -343,8 +413,11 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True)
         try:
-            for width, height in [(320, 640), (390, 844), (768, 900), (1440, 900)]:
-                for empty in (False, True):
-                    verify(browser, bundle, width, height, empty)
+            for width in (390, 1440):
+                verify(browser, bundle, width, 720, False, monitor_scroll=True)
+            if "--monitor-scroll" not in sys.argv:
+                for width, height in [(320, 640), (390, 844), (768, 900), (1440, 900)]:
+                    for empty in (False, True):
+                        verify(browser, bundle, width, height, empty)
         finally:
             browser.close()

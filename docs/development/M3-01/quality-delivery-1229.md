@@ -22,7 +22,39 @@
 
 14:52 在用 Worker 的 ready_coverage 对前四场与冻结版本完全一致，29 日报无语音证据越界。定位 7561158～7561160 毫秒视频缺口跨解码批次，两片 PCM 在 7561159 毫秒相接，前末包与后首包时钟均为 42538913/5625。历史逻辑只看后片的末包。按 ADR-224 核实直接接头的独立候选 3ae6168e 先复现失败，再通过音频边界、覆盖、时钟尾差、评测、关场与取窗等 77 项，Ruff、mypy 通过。14:55 独立低优先级进程以只读事务复核五场，29 日 970 条正文与原版相同，仅缺口变化。保留两段共 401 毫秒及录像恢复后新增的末尾 10258 毫秒音频缺口，保留尾部未核实。共享查询影响取窗、校对排版、主题发布、关场覆盖和巡检。主线同因修复独立集成，不重复覆盖。未修改录像、原始缺口或旧稿。
 
-## 阶段
+## 发布和验收
 
-- 首批兼容候选 af4eb836 和 416e4a1b 已在独立工作树集成。待逐台验证运行版本，再执行真实评测。
-- 正式发布、历史四阶段新版本及发布后自然直播验收待核。旧稿可读不计新交付。
+截至 15:37，9 张正式评测单，10 次模型调用。2 组有同源双侧有效结果。完整依据见[校对、分段与时间轴](upstream-1229.md)和[整场](../M1-07-pt010-1310.md)。评分为人工非盲小样本复核。模型未返回的候选不打分。
+
+| 模板 | 正式证据与内容判断 | 本机发布状态 |
+|---|---|---|
+| 校对 PT-025 | 27 日午 f2add756。旧版建议存疑扩写“恒科”，新版保留口语简称。单个负例 80 → 100。没有证明纠错召回提升 | 15:36:32 发布 V5 1.0.4，原 V2 保留 |
+| 分段 PT-026 | 29 日 bfe1c049 发送前拒绝。共享 Flash 注册误取校对授权，改成分别注入阶段授权。修复后 27 日 8425516c 基线超时 | V4，V5 草稿 |
+| 时间轴 PT-003 | 29 日 ba0cc516 两侧均 94，保留情绪双向偏离，候选避免把推测写成定论，漏掉销量 40 多本。27 日 b023f419 基线 JSON 无效，银行资金和模拟发言归属未完成跨场核实 | V8，V10 草稿 |
+| 整场 PT-010 | B 站短概览 b10511e3 数字，28 晚详述 28d02fcb 超长、分章 c8f9a9de 漏引，B 站详述 502e4603 超时。均止于基线，V33 未调用。29 日当前缺口与历史输入哈希不同，不替换送测 | V31，V33 草稿 |
+
+PT-025 在本机 API 容器调用正式管理业务服务。复核录制保护、历史任务所属账号和阶段、批准场次、源正文摘要、旧版 ID、草稿 ETag、冻结三层版本、同源同模型、双侧校验及费用。以 f2add756-ad84-5d7b-9fea-6072837388f7 通过 check_release_evidence，短事务内加锁发布并写幂等回执及 prompt.published 审计。回查管理库当前版本 38f8704b-665e-4ed7-993e-2c1f94338af3。未验证新直播实际加载。
+
+## 本轮费用
+
+逐个 TaskAttempt、AgentRun、预留与账本复核。8 笔 reported 共 0.15901632 元。两笔超时分别经用户明确批准，按 [ADR-241](../../adr/ADR-241.md) 指定唯一任务及依据，用 reconcile_live_unknown 的 --apply 保守入账，复核审计 live.unknown_reconciled。均未给重发许可，重排 0，旧任务和原始失败保留。首次本对话默认预览被自动审批拒绝，先通过只读 SQL 确认范围，写账按两次明确授权执行。
+
+| 单号 | 预留 ID | 账本 ID | 上限入账（元） |
+|---|---|---|---:|
+| 8425516c | 6c1cf4a1-919f-476e-8316-e720abeee9ec | 82b37018-d41e-408b-9db0-eec240065d08 | 0.08264000 |
+| 502e4603 | 13239e9e-2a24-4685-addc-22c7b8068810 | 4f8b987b-09c7-4915-bdf9-768e8583a164 | 0.23052800 |
+
+10 笔均 settled。两笔没有逐笔供应商回执，0.31316800 元为人工上限。评测计入 0.47218432 / 5 元，其中上游 0.12572064、整场 0.34646368。剩余 4.52781568 元。重算 0 / 5 元。上轮独立超时未计入本轮。
+
+## 服务、代码和回退
+
+- 主线 64ddc50f 集成两组候选，评测按单冻结双侧输出上限，清除已撤销手动重做的四条失效契约示例。15:08 API 完成，随后 audio-join-api-1b068b05 保留本轮源码。15:12 至 15:13 逐台更新批处理 1、2 和主 Worker。15:14 Web 0691ef5d 上线，页面与 49 个资源核对。分段修复 921e0660 经 15:19 至 15:22 三次逐实例交接完成。回执分别在本机 data/releases 下 live-quality-64ddc50f、quality-web-0691ef5d、live-quality-921e0660 的各服务 verified.json。
+- 主线 check_live_recovery.py --service 按目标复查，切换窗口保护四类全空。持发布锁、只读基线核对、断网导入、独立 --no-deps，Worker 使用 worker_rollout.py --execute --expect-plan，逐台核实费用、积压、恢复接单和回退包。本轮没有切换 Scheduler 或 collector，录制器 a28314ac2600 的实例、启动时间、挂载不变，0 重启。无迁移。回退需从原已验版本创建回退版本，待冻结任务处理完再逐实例执行同一门禁。
+- 并行 ASR 发布 pcm-guard-71d1fd79 后来仅切换批处理 1，保留本轮代码。[该次交接](../M1-unattended-20261229.md)基线内外各有一笔上述评测失败。15:35:32 只读 worker_backlog.py verify --baseline 原 pending 返回 3，blocked、failed、reconciliation_required，未结束、未知预留均 0。保留失败和交接证据，未绕过门禁。最终观察 9 个容器健康。连续两笔 180 秒超时后停止新增付费。无凭据 HEAD 返回 401，仅证明 HTTP 可达，尚无推理恢复证据。不能据此判定超时根因。
+
+## 回归和剩余项
+
+- 在 backend 设置 PYTHONPATH=src:tests，执行 python -B -m pytest -q tests/test_{audio_boundaries,coverage,audio_clock_tail,summary_stage_recovery,prompt_review_source,review_window_snapshot,pt010_context,pt010_finance_focus,analysis_review,live_evidence,live_window_summary,reading_layout,summary_attribution,summary_review_input,upstream_evidence,timeline_heading,closeout_audit,live_window_policy,prompt_review_delivery,review_model,provider_review_cap,openapi_contract}.py，325 项通过。scripts/validate_ai_contracts.py、scripts/validate_runtime_contracts.py、scripts/adr_relations.py --check 通过。修复后单跑 test_prompt_review_source 与 test_provider_review_cap 共 63 项通过。
+- test_transcript_summary_plan 14 项通过。Web 在 apps/web 执行 pnpm exec vitest run src/pages/live/LiveSummary.test.tsx src/pages/live/digestText.test.ts --maxWorkers=1 共 163 项通过，pnpm api:check、pnpm run build 通过，有大分包提示。未做登录后浏览器和听音验收。
+- 五场重算保留在独立分支 codex/quality-batch-1229 的 b53c695c，未合入或部署。整合阶段候选，防止普通扫描和派单抢占，按当前场次、阶段、模板、报告基线和累计费用复核。python -B -m pytest -q tests/test_quality*.py tests/test_*maintenance*.py tests/test_summary_stage_recovery.py tests/test_provider_review_cap.py 共 77 项通过，整合处五文件 Ruff、mypy 通过。宿主缺少 postgres 服务端，改用临时 PostgreSQL 17 合成数据，验证在途阻断、恰好 5 元可用、超额阻断及有最终版本才恢复普通派单。未验生产并发及真实重算。
+- 待确认 Worker 交接及真实 Flash 链路恢复后，优先补 29 日分段、关键数字与模拟发言、28 日午场详述的独立同源对照。原超时单不重发。通过评审后分别发布。四项新版本齐备再逐场从校对开始，不重跑 ASR，重算任务数 0，历史稿保留。发布后自然开播的场次按真实加载、引用、数字、条件及可读终稿验收，可与历史重算并行。15:36:32 后暂无自然样本。

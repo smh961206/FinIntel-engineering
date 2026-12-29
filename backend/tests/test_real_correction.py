@@ -59,8 +59,11 @@ def test_gain_keeps_audio_length_and_bounds() -> None:
     assert measured.request_sha256 == hashlib.sha256(raw).hexdigest()
 
 
-def test_empty_pcm16_response_records_signal_level_without_enhancing(tmp_path: Path) -> None:
-    raw = _wav(1100)
+@pytest.mark.parametrize(("level", "changed"), [(1100, True), (32700, False), (0, False)])
+def test_empty_pcm16_response_records_signal_level_without_enhancing(
+    tmp_path: Path, level: int, changed: bool
+) -> None:
+    raw = _wav(level)
     audio = AudioSegment.from_wav(raw, run_id=uuid4(), seq=0, start_ms=0, sample_count=16000)
     path = tmp_path / "audio" / audio.sha256[:2] / f"{audio.sha256}.wav"
     path.parent.mkdir(parents=True)
@@ -92,7 +95,10 @@ def test_empty_pcm16_response_records_signal_level_without_enhancing(tmp_path: P
             assert result.text == ""
             assert result.audio_quality is not None
             assert result.audio_quality["gain_db"] == 0
-            assert result.audio_quality["rms_dbfs"] >= -60
+            assert result.audio_quality["request_sha256"] == audio.sha256
+            assert result.audio_quality["gain_changes_pcm"] is changed
+            if level:
+                assert result.audio_quality["rms_dbfs"] >= -60
             assert path.read_bytes() == raw
         finally:
             await provider.close()

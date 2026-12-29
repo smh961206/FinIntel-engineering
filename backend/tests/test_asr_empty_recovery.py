@@ -25,7 +25,12 @@ def _response(
         usage=ProviderUsage(audio_seconds=Decimal("2"), requests=1),
         actual_cost=Decimal(cost),
         cost_currency="CNY",
-        audio_quality={"rms_dbfs": rms, "peak_dbfs": rms, "gain_db": gain_db},
+        audio_quality={
+            "rms_dbfs": rms,
+            "peak_dbfs": rms,
+            "gain_db": gain_db,
+            "gain_changes_pcm": True,
+        },
     )
 
 
@@ -39,6 +44,11 @@ def test_only_non_silent_empty_response_requests_one_recovery() -> None:
     assert not _needs_empty_recovery(digital_silence)
     assert not _needs_empty_recovery(quiet_noise)
     assert not _needs_empty_recovery(recognized)
+    for marker in (None, 1, "true", False):
+        evidence: dict[str, object] = {"rms_dbfs": -41.9}
+        if marker is not None:
+            evidence["gain_changes_pcm"] = marker
+        assert not _needs_empty_recovery(low_signal.model_copy(update={"audio_quality": evidence}))
 
 
 def test_empty_recovery_keeps_both_requests_and_sums_usage_and_cost() -> None:

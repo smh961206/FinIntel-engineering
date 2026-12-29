@@ -5,7 +5,7 @@ import { ReadFailure } from "../components/ReadFailure";
 import { usePlatformAuthPanel } from "../components/platformAuthContext";
 import { LiveHint } from "./live/LiveHint";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { RowSkeletons } from "../components/Loading";
 import { RefreshLine } from "../components/ui/skeleton";
 import { PanelHeader } from "../components/PanelHeader";
@@ -232,6 +232,9 @@ export function LiveMonitors({
     source ? "source:" + source + ":" + sourceKey : filter,
     overview ? 5 : 6,
   );
+  useLayoutEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0;
+  }, [filter, pagination.controls.page, source]);
   return (
     <section
       ref={panel}
@@ -316,7 +319,7 @@ export function LiveMonitors({
         <>
           <div
             className={cn(
-              "mt-1 grid",
+              "mt-1 grid isolate",
               !overview &&
                 "mt-3 border-t border-border @[640px]:grid-cols-2 [&>div+div]:border-t [&>div]:border-border @[640px]:[&>div:nth-child(2)]:border-t-0 @[640px]:[&>div:nth-child(even)]:border-l",
             )}

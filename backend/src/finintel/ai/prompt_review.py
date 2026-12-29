@@ -425,9 +425,17 @@ type _ModelIdentity = tuple[str, str, str, str | None, int | None, int | None]
 
 class PromptReviewHandler:
     def __init__(
-        self, runtime: AgentRuntime, seed_path: Path, analysis_pilot: AnalysisPilot | None = None
+        self,
+        runtime: AgentRuntime,
+        seed_path: Path,
+        analysis_pilot: AnalysisPilot | None = None,
+        *,
+        correction_pilot: CorrectionPilot | None = None,
+        reading_pilot: ReadingLayoutPilot | None = None,
     ) -> None:
         self.analysis_pilot = analysis_pilot
+        self.correction_pilot = correction_pilot
+        self.reading_pilot = reading_pilot
         self.runtime = runtime
         self.seed_path = seed_path
 
@@ -596,7 +604,11 @@ class PromptReviewHandler:
         registration = self.runtime.providers.registration_for_role(role)
         if not isinstance(registration.provider, DeepSeekCorrectionProvider):
             raise ValueError("当前 Worker 未配置该场景的真实评测授权")
-        return await self.text_request(spec, registration.provider.pilot)
+        # Flash 路由按模型共用注册与并发池。授权场次和限额必须分别来自业务阶段。
+        pilot = self.correction_pilot if body.task_code == "PT-025" else self.reading_pilot
+        if pilot is None:
+            raise ValueError("当前 Worker 未配置该阶段的文字评测授权")
+        return await self.text_request(spec, pilot)
 
     async def text_request(
         self, spec: ReviewSpec, pilot: CorrectionPilot | ReadingLayoutPilot
