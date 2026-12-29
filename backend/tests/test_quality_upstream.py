@@ -133,6 +133,20 @@ def sample() -> Coverage:
     )
 
 
+@pytest.mark.parametrize(("gap", "count"), [(1, 1), (30_000, 1), (30_001, 2)])
+def test_rebuild_uses_live_gap_boundary(gap: int, count: int) -> None:
+    coverage = sample()
+    first, second = coverage.lines[:2]
+    shifted = second.model_copy(
+        update={"start_ms": second.start_ms + gap, "end_ms": second.end_ms + gap}
+    )
+    groups = timeline.partition(coverage.model_copy(update={"lines": (first, shifted)}))
+    assert len(groups) == count
+    assert [ref for group in groups for ref in group] == [first.anchor_id, second.anchor_id]
+    with pytest.raises(ValueError, match="重复"):
+        timeline.partition(coverage.model_copy(update={"lines": (first, first)}))
+
+
 def test_topic_rejects_repeated_and_out_of_order_evidence() -> None:
     first, tail = timeline.partition(sample())
     assert len(first) == 30

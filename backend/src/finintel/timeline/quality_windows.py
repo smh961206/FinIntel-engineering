@@ -15,7 +15,7 @@ from .analysis import AnalysisHandler, Plan
 from .coverage import Coverage
 from .delta import Batch
 from .final_store import REBUILD_NOTE, current_timeline
-from .live_window import WindowCandidate, select_live_window
+from .live_window import WindowCandidate, select_live_window, unused_window_candidates
 from .persistence import publish
 from .recovery import topic_digest, topic_window_hash
 from .revision import read_inputs
@@ -30,6 +30,8 @@ def partition(coverage: Coverage) -> list[tuple[UUID, ...]]:
     ]
     if not rows or len({r.id for r in rows}) != len(rows):
         raise ValueError("原文引用为空或重复")
+    # 与正式直播选窗一样标记连续性，由选窗器判断短间隔，保留原始缺口。
+    rows = unused_window_candidates(rows, set())
     result = []
     while rows:
         selected = select_live_window(rows, closing=True)
