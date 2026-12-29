@@ -1025,6 +1025,19 @@ class AnalysisHandler:
                 ):
                     raise ValueError("整场重算身份不符")
                 plan = await plan_quality_summary(self, batch_scope)
+            elif spec.get("code") == "PT-003" and (
+                "quality_batch" in spec or "quality_batch" in context.manifest
+            ):
+                from .quality_windows import plan_window
+
+                if not isinstance(spec.get("quality_batch"), dict) or spec[
+                    "quality_batch"
+                ] != context.manifest.get("quality_batch"):
+                    raise ValueError("限定时间轴身份不一致")
+                async with self.stack.runtime.database.session() as db:
+                    plan = await plan_window(
+                        db, self, UUID(str(spec["session_id"])), exclude=context.claim.task_id
+                    )
             else:
                 plan = await self.plan(
                     live=spec.get("code") == "PT-003",
@@ -1260,6 +1273,12 @@ class AnalysisHandler:
                 raise ValueError("发布范围已失效")
             if plan.batch:
                 batch = plan.batch.model_copy(update={"delta": output})
+                if "quality_batch" in plan.draft.semantic_inputs:
+                    from .quality_windows import save_window
+
+                    if not run:
+                        raise ValueError("限定时间轴必须有真实运行")
+                    return await save_window(db, self, task, batch, run)
                 try:
                     if any(
                         op["op"] not in request.envelope.payload["allowed_operations"]

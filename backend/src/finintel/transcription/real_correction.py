@@ -497,7 +497,10 @@ class RealCorrectionHandler:
 
     async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
         try:
-            spec = RealCorrection.model_validate(context.manifest["semantic_inputs"])
+            from finintel.quality_upstream import split_inputs, verify_text
+
+            inputs, quality = split_inputs(context.manifest)
+            spec = RealCorrection.model_validate(inputs)
             manual = context.manifest.get("manual_live")
             frozen = None
             if isinstance(manual, dict):
@@ -514,6 +517,10 @@ class RealCorrectionHandler:
                     manual["prompt_ids"]
                 ):
                     raise ValueError("校对模板已变化")
+            elif quality is not None:
+                frozen = await self.runtime.prompts.published_snapshot(PROMPT)
+                if [str(v.id) for v in frozen.versions] != quality.get("prompt_ids"):
+                    raise ValueError("校对提示词已变化")
             elif spec.base_version_id:
                 raise ValueError("自动任务禁止替换校对版本")
             registration = self.runtime.providers.registration_for_role(MODEL_ROLE)
@@ -523,6 +530,8 @@ class RealCorrectionHandler:
             signature = context.manifest.get("config_signature")
             config = {"prompt": PROMPT, "pilot": pilot, "seed": spec.seed_hash}
             legacy_noop = False
+            if quality is not None and signature != canonical_sha256(config):
+                raise ValueError("限定重算必须采用当前配置")
             if signature != canonical_sha256(config):
                 # 只识别旧签名：避免把升级前已排队的免费任务变成付费请求。
                 old_flags = [
@@ -541,12 +550,18 @@ class RealCorrectionHandler:
                 )
             if (
                 context.task_kind != KIND
-                or (not manual and context.claim.task_id != task_id(spec.raw_version_id))
+                or (
+                    not manual
+                    and quality is None
+                    and context.claim.task_id != task_id(spec.raw_version_id)
+                )
                 or not isinstance(registration.provider, DeepSeekCorrectionProvider)
                 or registration.provider.pilot != self.pilot
             ):
                 raise ValueError("校对模型或授权不匹配")
             async with self.runtime.database.session() as db:
+                if quality is not None:
+                    await verify_text(db, quality, spec)
                 line, raw, nearby, selected, personal, approved = await self._inputs(db, spec)
                 current_task = (await context.runtime.get_task(context.claim.task_id)).task
                 if await prior_usage_blocks(
@@ -603,6 +618,8 @@ class RealCorrectionHandler:
             if task.content_id != spec.content_id or task.input_manifest != context.manifest:
                 raise ValueError("校对任务输入变化")
             line, raw, _, _, _, _ = await self._inputs(db, spec, lock=True)
+            if quality is not None:
+                await verify_text(db, quality, spec)
             prior = (
                 await db.get(DocumentVersion, spec.base_version_id)
                 if spec.base_version_id
@@ -714,6 +731,8 @@ class RealCorrectionHandler:
             context.lease.check()
             async with self.runtime.database.session() as db:
                 await self._inputs(db, spec)
+                if quality is not None:
+                    await verify_text(db, quality, spec)
 
         async def before_send() -> None:
             await context.runtime.record_side_effect_state(context.claim, "submitted")
