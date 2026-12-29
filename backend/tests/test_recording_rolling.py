@@ -173,6 +173,7 @@ def test_duplicate_source_timestamps_preserve_raw_and_publish_full_recording(
             before_start=prepare,
         )
         assert store.terminal == "STOPPED"
+        assert store.info["derived_timestamps"]["version"] == 5
         assert store.info["derived_timestamps"]["adjusted_tags"] == 4
         assert store.info["input_elapsed_ms"] > 65000
         assert not store.info.get("media_validation_state")

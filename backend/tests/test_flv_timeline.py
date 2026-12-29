@@ -400,3 +400,85 @@ def test_online_feeder_flushes_partial_match_before_closing(tmp_path: Path) -> N
         assert_payloads(b"".join(call.args[0] for call in child.stdin.write.call_args_list), tags)
 
     asyncio.run(check())
+
+
+def eof_group() -> list[bytes]:
+    # 12 月 29 日样本末组。只复用两轨包数与边界，以合成负载验证按字节比较。
+    return sorted(
+        [
+            *(
+                label(
+                    9,
+                    round(2681 * i / 59),
+                    (b"\x17" if not i else b"\x27") + b"\x01\0\0\0" + bytes([i]),
+                )
+                for i in range(60)
+            ),
+            *(label(8, 17 + round(2694 * i / 116), b"\xaf\x01" + bytes([i])) for i in range(117)),
+        ],
+        key=timestamp,
+    )
+
+
+@pytest.mark.parametrize("chunk", [1, 37, 65536])
+@pytest.mark.parametrize("span", [(45, 46), (100, 100), (50, 0)])
+def test_eof_keeps_original_last_inter_frame_and_all_audio(
+    chunk: int, span: tuple[int, int]
+) -> None:
+    repeated = eof_group()
+    tail = [label(9, 2681 + span[0], b"\x27\x01\0\0\0final")]
+    if span[1]:
+        tail += [label(8, 2734, b"\xaf\x01a"), label(8, 2711 + span[1], b"\xaf\x01b")]
+        if span[1] == 100:
+            tail.append(label(8, 2770, b"\xaf\x01c"))
+    original = HEADER + b"".join(
+        repeated + sorted(tail, key=timestamp) + [label(18, 0, b"metadata")]
+    )
+    source = original + b"".join(repeated)
+    timeline = FlvTimeline(repair=True)
+    output = b"".join(timeline.feed(source[i : i + chunk]) for i in range(0, len(source), chunk))
+    assert output == original
+    assert timeline.duplicate_groups == 0
+    assert timeline.finish() == b""
+    assert timeline.finish() == b""
+    assert (timeline.duplicate_groups, timeline.duplicate_tags) == (1, 177)
+    assert timeline.media_tags == len(repeated) + len(tail)
+    assert timeline.rebased_epochs == timeline.adjusted == 0
+    raw = FlvTimeline(repair=False)
+    raw.feed(source)
+    assert raw.media_tags == 2 * len(repeated) + len(tail)
+
+
+@pytest.mark.parametrize(
+    "case", ["key", "two", "video_limit", "audio_limit", "changed", "partial", "continuation"]
+)
+def test_eof_rejects_unproven_inter_frame_tail(case: str) -> None:
+    repeated = eof_group()
+    frame = b"\x17" if case == "key" else b"\x27"
+    tail = [
+        label(9, 2782 if case == "video_limit" else 2726, frame + b"\x01\0\0\0final"),
+        label(8, 2734, b"\xaf\x01a"),
+        label(8, 2757, b"\xaf\x01b"),
+    ]
+    if case == "two":
+        tail.append(label(9, 2771, b"\x27\x01\0\0\0second"))
+    if case == "audio_limit":
+        tail.append(label(8, 2812, b"\xaf\x01c"))
+    original = HEADER + b"".join(
+        repeated + sorted(tail, key=timestamp) + [label(18, 0, b"metadata")]
+    )
+    if case == "changed":
+        repeated[-1] = label(8, 2711, b"\xaf\x01changed")
+    extra = {"partial": tail[0][:9], "continuation": label(8, 2734, b"\xaf\x01later")}.get(
+        case, b""
+    )
+    timeline = FlvTimeline(repair=True)
+    data = original + b"".join(repeated) + extra
+    if case in {"continuation", "changed"}:
+        with pytest.raises(FlvContinuityError, match="修整超限"):
+            timeline.feed(data)
+    else:
+        timeline.feed(data)
+        with pytest.raises(FlvContinuityError, match="修整超限"):
+            timeline.finish()
+    assert timeline.duplicate_groups == 0

@@ -134,18 +134,36 @@ class FlvTimeline:
         del self.buffer[:offset]
         return bytes(output)
 
+    def _confirmed_eof_replay(self) -> bool:
+        """完整 EOF 才核对长重传。未重传的尾包已随原组输出，绝不裁掉原组。"""
+        if not self._candidate or not self._long_replay or self.buffer:
+            return False
+        matched = self._candidate[: self._matched]
+        remaining = self._candidate[self._matched :]
+        videos = [tag for tag in remaining if tag[0] == 9]
+        if not videos:
+            # 保留原有完整匹配至最后一帧画面、原组仅多短尾音的规则。
+            return matched[-1][0] == 9 and timestamp(remaining[-1]) - timestamp(matched[-1]) <= 100
+        if len(videos) != 1 or videos[0][11] != 0x27:
+            return False
+        # _dual_track_suffix 已核对 AVC/AAC 编码和逐轨严格递增。只允许
+        # 原组多一个非关键帧，且每轨都必须有足够的相同包来证明末端位置。
+        ends = {}
+        for track in (8, 9):
+            stamps = [timestamp(tag) for tag in matched if tag[0] == track]
+            if len(stamps) < 2:
+                return False
+            ends[track] = stamps[-1]
+            if any(tag[0] == track and timestamp(tag) - stamps[-1] > 100 for tag in remaining):
+                return False
+        # 匹配段必须已含覆盖最后一帧匹配画面的音频。提前断在视频包上
+        # 不能单凭剩余包较少放行。
+        return 0 <= ends[8] - ends[9] <= 100
+
     def finish(self) -> bytes:
-        """只在完整 EOF 且重播覆盖至最后一帧视频时允许原组多出少量尾音。"""
-        if self._candidate and self._long_replay and not self.buffer:
-            remaining = self._candidate[self._matched :]
-            last = self._candidate[self._matched - 1]
-            if (
-                last[0] == 9
-                and all(t[0] == 8 for t in remaining)
-                and timestamp(remaining[-1]) - timestamp(last) <= 100
-            ):
-                self._consume_duplicate()
-                return b""
+        if self._confirmed_eof_replay():
+            self._consume_duplicate()
+            return b""
         output = bytearray()
         self._flush_candidate(output)
         return bytes(output)
