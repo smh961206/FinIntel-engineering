@@ -16,7 +16,7 @@ export const settingsSections = [
     title: "系统概况",
     icon: CircleGauge,
     keywords: "配置状态 配置检查 缺少密钥 后台加载 待处理",
-    description: "查看需要处理的事项和最近变更。",
+    description: "查看运行状态，直接修改常用设置。",
   },
   {
     group: "接入与配置",

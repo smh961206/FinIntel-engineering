@@ -1,4 +1,4 @@
-"""系统设置只读证据。只投影允许公开的列，不读取凭据、备份清单和审计载荷。"""
+"""系统设置只读证据。只投影允许公开的列，不读取凭据、完整备份清单和审计载荷。"""
 
 from datetime import UTC, datetime
 from typing import Literal, get_args
@@ -57,6 +57,7 @@ class MaintenanceRecord(BaseModel):
     state: RunState
     created_at: AwareDatetime
     finished_at: AwareDatetime | None
+    local_database_verified_at: AwareDatetime | None = None
 
 
 class ConfigurationChange(BaseModel):
@@ -161,7 +162,20 @@ async def latest_run(
 ) -> MaintenanceRecord | None:
     row = (
         await db.execute(
-            select(BackupRun.state, BackupRun.created_at, BackupRun.finished_at)
+            select(
+                BackupRun.state,
+                BackupRun.created_at,
+                BackupRun.finished_at,
+                BackupRun.manifest["restore_checked_at"].astext.label("verification_time"),
+                BackupRun.manifest.contains(
+                    {
+                        "type": "manual_local_database",
+                        "verification": "isolated_pg17_logical",
+                        "off_device": False,
+                        "include_av": False,
+                    }
+                ).label("manual"),
+            )
             .where(BackupRun.kind == kind)
             .order_by(BackupRun.created_at.desc(), BackupRun.id.desc())
             .limit(1)
@@ -170,7 +184,16 @@ async def latest_run(
     if row is None:
         return None
     state = row.state.lower()
+    checked = None
+    if kind == "backup" and state == "succeeded" and row.manual and row.finished_at:
+        try:
+            stamp = datetime.fromisoformat(row.verification_time or "")
+            if stamp.tzinfo and row.finished_at <= stamp <= datetime.now(UTC):
+                checked = stamp
+        except ValueError:
+            pass
     return MaintenanceRecord(
+        local_database_verified_at=checked,
         state=state if state in get_args(RunState) else "unknown",
         created_at=row.created_at,
         finished_at=row.finished_at,

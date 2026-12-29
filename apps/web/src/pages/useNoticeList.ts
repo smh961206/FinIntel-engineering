@@ -4,8 +4,9 @@ import { queryKeys } from "../api/queryKeys";
 
 export const noticePageSize = 10;
 
-export function useNoticeList(filter: NoticeFilter) {
+export function useNoticeList(filter: NoticeFilter, enabled = true) {
   return useInfiniteQuery({
+    enabled,
     queryKey: [...queryKeys.notifications, "list", filter],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>

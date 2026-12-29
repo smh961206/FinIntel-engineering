@@ -18,6 +18,7 @@ from finintel.history import visible
 from finintel.notice_live import PLATFORMS, LiveAssessment
 from finintel.notices import Signal
 from finintel.recording.retirement import recording_files_retired
+from finintel.recording.tail_note import reviewed_tail
 
 
 def archive_alerts(
@@ -30,6 +31,8 @@ def archive_alerts(
     audio_end: int | None,
     review: str | None,
     assessment: LiveAssessment,
+    *,
+    tail_resolution: str | None = None,
 ) -> list[Signal]:
     result = []
     key = f"archive:{run}"
@@ -55,7 +58,9 @@ def archive_alerts(
         assessment.resolutions[key] = "已核对本次录像的恢复凭据和登记终点。原始异常保留。"
 
     tail_key = f"audio-tail:{run}"
-    if (
+    if recovered and video_end and audio_end and video_end - audio_end >= 1000 and tail_resolution:
+        assessment.resolutions[tail_key] = tail_resolution
+    elif (
         video_end
         and (
             review in ("UNVERIFIED", "FROZEN")
@@ -172,6 +177,15 @@ async def archive_signals(
             (bool(proof) and type(extent) is int and extent == video)
             or (tail is True and type(tail_end) is int and tail_end == video)
         )
+        resolution = None
+        if (
+            recovered
+            and video
+            and audio
+            and video - audio >= 1000
+            and status in (None, "FROZEN", "UNVERIFIED")
+        ):
+            resolution = await reviewed_tail(db, sid, rid, audio, video)
         result.extend(
             archive_alerts(
                 sid,
@@ -183,6 +197,7 @@ async def archive_signals(
                 audio,
                 status,
                 assessment,
+                tail_resolution=resolution,
             )
         )
     return result

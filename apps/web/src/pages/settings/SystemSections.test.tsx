@@ -151,29 +151,121 @@ it("运行规则来自当前 API，展开不会发布或获取密钥", async () 
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("已保存的财经凭据缺加载证据时收进配置与加载，无需再次输入密钥", async () => {
+it.each([
+  [true, "本机可读取"],
+  [false, "配置异常"],
+  [null, "状态待确认"],
+] as const)("财经凭据读取结果 %s 与服务已启用分开，概况可直接改密钥", async (readable, result) => {
+  const service = {
+    credential_fields: ["Token"],
+    registration_ids: [],
+    model_ids: [],
+    category: "financial",
+  };
   server.use(
     http.get("*/api/v1/external-services", () =>
       HttpResponse.json({
         ...externalServicesFixture,
         catalog: [
-          { provider: "hithink", key: "hithink.financial" },
-          { provider: "longbridge", key: "longbridge.financial" },
+          { ...service, provider: "hithink", key: "hithink.financial", name: "同花顺" },
+          { ...service, provider: "longbridge", key: "longbridge.financial", name: "长桥" },
         ],
       }),
     ),
     http.get("*/api/v1/external-services/financial-credentials", () =>
-      HttpResponse.json(financialCredentialsFixture.map((item) => ({ ...item, revision: 3 }))),
+      HttpResponse.json(
+        financialCredentialsFixture.map((item) => ({
+          ...item,
+          revision: 3,
+          local_readable: readable,
+        })),
+      ),
     ),
   );
   const user = openSettings("status");
-  expect(await screen.findByText("2 项待核实")).toBeVisible();
+  const controls = within(await screen.findByRole("region", { name: "常用配置" }));
+  const edit = await controls.findByRole("button", { name: "同花顺 管理密钥" });
+  expect(controls.getAllByText(result)).toHaveLength(2);
+  expect(controls.queryByText("已生效")).toBeNull();
+  if (readable) {
+    await user.click(controls.getByText("版本与核对详情"));
+    expect(controls.getAllByText(/已加密保存 V3，未联网验证/)).toHaveLength(2);
+  } else if (readable === false) expect(controls.getAllByText(/本机无法读取/)).toHaveLength(2);
+  else expect(controls.getAllByText(/尚未核实能否读取/)).toHaveLength(2);
+  await user.click(edit);
+  const dialog = within(await screen.findByRole("dialog", { name: "同花顺 凭据" }));
+  expect(dialog.getByLabelText("Token")).toHaveValue("");
+  await user.click(dialog.getByRole("button", { name: "取消" }));
+  expect(window.location.pathname).toBe("/settings/status");
+});
+
+it("概况直接展示巡检内容，同一条本人验证与授权合并，不打开通知详情", async () => {
+  const verify = {
+    id: "v",
+    target: "auth",
+    platform: "douyin",
+    reason: "AUTH_VERIFY",
+    title: "抖音需要本人验证",
+    body: "当前有 2 个账号的检测暂停。",
+    resolved_at: null,
+  };
+  const audio = {
+    ...verify,
+    id: "a",
+    target: "system",
+    platform: null,
+    reason: "RECORDING_AUDIO_TAIL",
+    title: "尾音需要核听",
+    body: "请核对原始录像。",
+  };
+  let reads = 0;
+  server.use(
+    http.get("*/api/v1/notifications/health", () =>
+      HttpResponse.json({
+        status: "attention",
+        active: 2,
+        critical: 1,
+        unread: 2,
+        checked_at: new Date().toISOString(),
+      }),
+    ),
+    http.get("*/api/v1/notifications", () =>
+      HttpResponse.json({ items: [verify, audio], total: 2, next_cursor: null }),
+    ),
+    http.get("*/api/v1/notifications/:id", () => {
+      reads++;
+      return new HttpResponse(null, { status: 404 });
+    }),
+  );
+  openSettings("status");
+  expect(await screen.findByText(audio.body)).toBeVisible();
+  expect(screen.getAllByText(verify.title)).toHaveLength(1);
+  expect(screen.getByText(verify.body)).toBeVisible();
+  expect(screen.getByRole("button", { name: /抖音.*授权/ })).toBeEnabled();
+  expect(reads).toBe(0);
+});
+
+it.each(["succeeded", "failed"])("本机恢复证据只对应本次成功备份（%s）", async (state) => {
+  const date = "2026-12-29T05:15:00Z";
+  server.use(
+    http.get("*/api/v1/system/overview", () =>
+      HttpResponse.json({
+        backup: { created_at: date, finished_at: date, state, local_database_verified_at: date },
+        limits: { recordings: 4 },
+        checked_at: date,
+        changes: [],
+        last_backup_at: date,
+      }),
+    ),
+  );
+  openSettings("status");
   expect(
-    within(screen.getByRole("region", { name: "需关注的配置" })).queryByText("A 股数据源"),
-  ).toBeNull();
-  await user.click(screen.getByText("配置与加载", { exact: false, selector: "summary" }));
-  expect(screen.getAllByText(/凭据已保存 V3，暂无后台加载证据/)).toHaveLength(2);
-  expect(screen.getByRole("link", { name: "A 股数据源 · 管理密钥" })).toBeVisible();
+    await screen.findByText(state === "succeeded" ? "本机备份 · 已验证" : "最近成功备份"),
+  ).toBeVisible();
+  if (state === "failed") {
+    expect(await screen.findByText(/上次备份失败/)).toBeVisible();
+    expect(screen.queryByText("本机备份 · 已验证")).toBeNull();
+  }
 });
 
 it("清理预览只接受所选场次，续页失败保留选择并按原游标重试", async () => {

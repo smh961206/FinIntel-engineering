@@ -30,3 +30,19 @@ def test_archive_status_and_tail_are_independent(platform: str) -> None:
     (old,) = archive_alerts(*args, True, True, 4538454, 4530698, None, state)
     assert "7.756" in old.body
     assert not archive_alerts(*args, False, False, 4538454, 4530698, None, state)
+
+
+def test_note_cannot_hide_archive_failure_or_unverified_source() -> None:
+    session, run = uuid4(), uuid4()
+    state = LiveAssessment()
+    failure, tail = archive_alerts(
+        session, run, "bilibili", True, False, 10000, 6800, "FROZEN", state, tail_resolution="补记"
+    )
+    assert failure.reason == "RECORDING_ARCHIVE"
+    assert tail.reason == "RECORDING_AUDIO_TAIL"
+    assert not state.resolutions
+    assert not archive_alerts(
+        session, run, "bilibili", True, True, 10000, 6800, "FROZEN", state, tail_resolution="补记"
+    )
+    assert state.resolutions[tail.key] == "补记"
+    assert "恢复凭据" in state.resolutions[failure.key]

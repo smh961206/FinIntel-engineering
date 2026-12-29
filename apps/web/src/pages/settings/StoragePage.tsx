@@ -9,7 +9,7 @@ import { Button } from "../../components/ui/button";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { formatBeijingTime, formatBytes } from "../../lib/utils";
 import { SessionLookup } from "./SessionLookup";
-import { useOverview } from "./systemQueries";
+import { useOverview, verifiedBackup } from "./systemQueries";
 
 const runLabels = {
   pending: "等待中",
@@ -52,6 +52,7 @@ function Run({ title, record }: { title: string; record: ApiSchemas["Maintenance
 
 function Backups({ data }: { data: ApiSchemas["SystemOverview"] }) {
   const { limits } = data;
+  const verified = verifiedBackup(data);
   return (
     <section className="surface-panel divide-y divide-border">
       <div className="space-y-2 p-4">
@@ -77,7 +78,14 @@ function Backups({ data }: { data: ApiSchemas["SystemOverview"] }) {
         </div>
       </details>
       <div className="px-4 py-3 text-xs leading-5 text-secondary">
-        恢复验证尚无独立核验记录。仅凭任务完成，无法确认备份可用。
+        {verified ? (
+          <p>
+            本机数据库备份已于 {formatBeijingTime(verified)}{" "}
+            在隔离库恢复验证。副本与原数据在同一磁盘，不含音视频。
+          </p>
+        ) : (
+          "恢复验证尚无独立核验记录。仅凭任务完成，无法确认备份可用。"
+        )}
       </div>
     </section>
   );

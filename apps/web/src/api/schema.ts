@@ -5243,6 +5243,8 @@ export interface components {
             revision: number;
             /** Format: date-time */
             published_at: string | null;
+            /** @description 本机后台能否按当前发布版本读取并验证整组字段。未检查时为空，不表示已调用或已获供应商授权。 */
+            local_readable?: boolean | null;
         };
         FinancialCredentialWrite: {
             provider: components["schemas"]["FinancialProvider"];
@@ -5619,6 +5621,11 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             finished_at: string | null;
+            /**
+             * Format: date-time
+             * @description 本次同盘手动数据库备份在隔离库恢复核对的时间，不包含音视频或正式恢复切换。未取得证明时为空。
+             */
+            local_database_verified_at?: string | null;
         };
         ConfigurationChange: {
             /** @enum {string} */

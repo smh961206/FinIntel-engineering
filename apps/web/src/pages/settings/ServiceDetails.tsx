@@ -84,8 +84,12 @@ export function ServiceDetails({
           </dd>
           <dt>凭据配置</dt>
           <dd>{credential}</dd>
-          <dt>后台加载</dt>
-          <dd>{readiness?.detail ?? "暂无可核验的加载记录"}</dd>
+          {ai && (
+            <>
+              <dt>后台加载</dt>
+              <dd>{readiness?.detail ?? "暂无可核验的加载记录"}</dd>
+            </>
+          )}
           <dt>最近真实成功</dt>
           <dd>{latest ? formatBeijingTime(latest) + " · 历史调用" : "暂无可核验记录"}</dd>
           <dt>正式验收</dt>

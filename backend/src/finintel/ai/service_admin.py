@@ -31,7 +31,6 @@ from finintel.ai.service_policy import (
     registered_provider_join,
 )
 from finintel.ai.service_runtime import (
-    FINANCIAL_PROVIDERS,
     FinancialCredentialState,
     FinancialCredentialWrite,
     RuntimeServiceKey,
@@ -40,7 +39,7 @@ from finintel.ai.service_runtime import (
     RuntimeServiceWrite,
     SharedCredentialState,
     SharedCredentialWrite,
-    financial_credential_state,
+    financial_credential_states,
     loaded_revision,
     publish_financial_credential,
     publish_runtime,
@@ -622,9 +621,8 @@ def build_service_admin_router(
     @router.get("/external-services/financial-credentials", operation_id="getFinancialCredentials")
     async def get_financial_credentials() -> list[FinancialCredentialState]:
         async with database.session() as db:
-            return [
-                await financial_credential_state(db, provider) for provider in FINANCIAL_PROVIDERS
-            ]
+            await page_snapshot(db)
+            return await financial_credential_states(db, provider_cipher)
 
     @router.post(
         "/external-services/financial-credentials",

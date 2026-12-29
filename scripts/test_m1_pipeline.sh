@@ -261,6 +261,7 @@ if [[ "${1:-}" == "--business-notices" ]]; then
   python -m pytest -q --tb=short -m integration \
     tests/integration/test_notices.py \
     tests/integration/test_notice_live_pg.py \
+    tests/integration/test_tail_note.py \
     tests/integration/test_notice_pipeline.py \
     tests/integration/test_notice_editorial.py \
     tests/integration/test_external_service_admin.py

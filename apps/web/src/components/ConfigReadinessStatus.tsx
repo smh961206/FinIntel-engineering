@@ -7,7 +7,7 @@ import { cn } from "../lib/utils";
 
 export function ConfigReadinessStatus({ serviceReady }: { serviceReady: boolean }) {
   const { label, billing } = useReadiness(serviceReady);
-  const ready = label === "配置已生效";
+  const ready = label === "配置已核对";
   return (
     <>
       <BillingAlertLink data={billing} />
@@ -26,7 +26,7 @@ export function ConfigReadinessStatus({ serviceReady }: { serviceReady: boolean 
           <CircleAlert aria-hidden className="size-4 text-warning" />
         )}
         <span className="hidden sm:inline">{label}</span>
-        <span className="sm:hidden">{ready ? "生效" : "配置"}</span>
+        <span className="sm:hidden">{ready ? "已核对" : "配置"}</span>
       </Link>
     </>
   );

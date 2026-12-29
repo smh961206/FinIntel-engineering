@@ -146,6 +146,22 @@ function CredentialEditor({
   );
 }
 
+export function DeepSeekKey({
+  data,
+  state,
+  name,
+}: {
+  data: ExternalServicesState;
+  state: SharedCredentialState;
+  name?: string;
+}) {
+  return (
+    <CredentialDialog target="deepseek" name={name} primary={!state.credential_configured}>
+      {(finish) => <CredentialEditor data={data} state={state} finish={finish} />}
+    </CredentialDialog>
+  );
+}
+
 export function DeepSeekCredentialCard({ data }: { data: ExternalServicesState }) {
   const query = useQuery({ queryKey, queryFn: ({ signal }) => loadDeepSeekCredential(signal) });
   const state = query.isError || query.isPaused ? undefined : query.data;
@@ -180,11 +196,7 @@ export function DeepSeekCredentialCard({ data }: { data: ExternalServicesState }
           />
         )}
       </div>
-      {state && (
-        <CredentialDialog target="deepseek" primary={!state.credential_configured}>
-          {(finish) => <CredentialEditor data={data} state={state} finish={finish} />}
-        </CredentialDialog>
-      )}
+      {state && <DeepSeekKey data={data} state={state} />}
     </section>
   );
 }

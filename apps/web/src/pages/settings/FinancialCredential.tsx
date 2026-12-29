@@ -1,3 +1,5 @@
+import { financialReadiness, readinessTone } from "./configReadiness";
+import { StatusBadge } from "../../components/ui/badge";
 import { CredentialDialog } from "./CredentialDialog";
 import { CredentialImpact } from "./ServiceDetails";
 import { credentialFailure, verifyCredentialSession } from "./credentialSession";
@@ -150,6 +152,22 @@ function Editor({
   );
 }
 
+export function FinancialKey({
+  data,
+  state,
+  service,
+}: {
+  data: ExternalServicesState;
+  state: FinancialCredentialState;
+  service: ServiceCatalogEntry;
+}) {
+  return (
+    <CredentialDialog target={service.provider} name={service.name}>
+      {(finish) => <Editor data={data} state={state} service={service} finish={finish} />}
+    </CredentialDialog>
+  );
+}
+
 export function FinancialCredential({
   data,
   service,
@@ -174,14 +192,12 @@ export function FinancialCredential({
         凭据状态不可用，重试
       </Button>
     );
+  const { status, detail } = financialReadiness(state);
   return (
     <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-      <span role="status" className="text-xs text-secondary">
-        {state.revision ? `已加密保存 V${state.revision} · 生效待确认` : "未配置凭据"}
-      </span>
-      <CredentialDialog target={service.provider} name={service.name}>
-        {(finish) => <Editor data={data} state={state} service={service} finish={finish} />}
-      </CredentialDialog>
+      <StatusBadge tone={readinessTone(status)}>{status}</StatusBadge>
+      {state.revision > 0 && <span className="text-xs text-secondary">{detail}</span>}
+      <FinancialKey data={data} state={state} service={service} />
     </div>
   );
 }
