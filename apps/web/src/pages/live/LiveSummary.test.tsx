@@ -994,3 +994,47 @@ it("只有互动或孤立线索不替换标题，市场情绪判断和风险边�
     "博主不建议使用杠杆。",
   );
 });
+
+it.each([false, true])(
+  "下播分章汇编按有效出处选用完整财经段，不以书页或摘录作导语 %s",
+  (partial) => {
+    const lead = block("市场风险｜提示时点", "他回顾当时提醒市场风险的原因，并强调未必出现回撤。");
+    const source = {
+      ...report,
+      partial,
+      title: "下播分章汇编",
+      brief: block("核心摘要", "原文摘录：各位好。"),
+      citations: [
+        {
+          anchor_id: "a",
+          start_ms: 1,
+          end_ms: 200,
+          raw_version_id: "r",
+          corrected_version_id: null,
+          precision: "segment",
+          text: "原始材料",
+          raw_text: "原始材料",
+        },
+      ],
+      sections: [
+        block("分章补充 · 投资意义", "博主翻到第69页。"),
+        block("投资意义｜回顾", "他问第69页的投资目的。"),
+        block("逐字稿原文", "稳市安排。"),
+        block("分章补充 · 其他", "他回顾市场风险并转入出行。"),
+        { ...block("无效出处", "资金流入。"), anchor_ids: ["b"] },
+        lead,
+        block("资金｜来源", "机构投资者可能通过宽基进场，不代表已经买入。"),
+        block("声明", "不构成投资建议。"),
+      ],
+    };
+    const view = summaryHighlights(source);
+    expect(view.lead).toBe(lead.text);
+    expect(view.title).toBe("市场风险");
+    expect(view.notice).toBe("不构成投资建议。");
+    expect(JSON.stringify(view)).not.toMatch(/69页|稳市安排|资金流入/);
+    expect(JSON.stringify(view)).toContain("不代表已经买入");
+    expect(readingSummary(source).sections).toHaveLength(source.sections.length);
+    expect(summaryHighlights({ ...source, citations: [] }).lead).toBe("");
+    expect(summaryHighlights({ ...source, brief: report.brief }).lead).toBe(report.brief.text);
+  },
+);

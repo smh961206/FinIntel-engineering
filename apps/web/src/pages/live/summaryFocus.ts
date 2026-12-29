@@ -64,3 +64,23 @@ export function selectFinance(title: string, brief: Block, sections: Block[], no
     notice: notice || caution?.text || "",
   };
 }
+
+// 下播分章汇编有时只剩摘录和少数模型分章。优先采用带完整出处的正文，
+// 补充摘要可能混杂多个话题。按原有引用判断，不从原文生成新观点。
+export function assemblyFocus(sections: Block[]) {
+  const candidates = sections.filter(
+    (row) =>
+      row.text.length <= 180 &&
+      row.heading.length <= 60 &&
+      row.anchor_ids.length &&
+      !peripheral.test(row.text) &&
+      (finance.test(row.text) || /机构投资|宽基|海外市场|市场的?风险|贵金属/u.test(row.text)),
+  );
+  const supplement = (row: Block) => /^分章补充\s*·/u.test(row.heading);
+  const main = candidates.filter((row) => !supplement(row));
+  const refs = new Set(main.flatMap((row) => row.anchor_ids));
+  const extra = candidates.filter(
+    (row) => supplement(row) && !row.anchor_ids.some((id) => refs.has(id)),
+  );
+  return [...main.sort((a, b) => priority(b) - priority(a)), ...extra];
+}

@@ -182,7 +182,8 @@ def test_five_thousand_anchors_keep_order_gap_and_full_coverage() -> None:
     assert tuple(line for node in nodes for line in node.lines) == coverage.lines
 
 
-def test_long_summary_merges_only_when_needed_and_preserves_topic_sources() -> None:
+@pytest.mark.parametrize("body", ["finance-focus-v1", "finance-focus-v1 finance-context-v2"])
+def test_long_summary_merges_only_when_needed_and_preserves_topic_sources(body: str) -> None:
     coverage = _coverage(520)
     route = default_route("PT-010").model_copy(update={"profiles": None, "max_tokens": 2500})
     ctx = Mock()
@@ -190,6 +191,7 @@ def test_long_summary_merges_only_when_needed_and_preserves_topic_sources() -> N
     ctx.runtime.config = None
     plan = Mock()
     plan.frozen.coverage = coverage
+    plan.frozen.summary.task.body = body
     stage = SummaryStage(Mock(), ctx, plan)
     requests: list[tuple[str, int]] = []
 
