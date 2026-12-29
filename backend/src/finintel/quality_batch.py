@@ -41,7 +41,8 @@ KINDS = {
     "PT-003": "live.topics",
     "PT-010": "live.summary",
 }
-OUTPUT_CAP = {"PT-025": 1024, "PT-026": 2048, "PT-003": 4096, "PT-010": 16384}
+# 五场旧账本的单次整场输出最高 20,695，含推理。仍逐次按高峰完整预留。
+OUTPUT_CAP = {"PT-025": 1024, "PT-026": 2048, "PT-003": 4096, "PT-010": 24_576}
 
 
 def _id(value: object) -> UUID:

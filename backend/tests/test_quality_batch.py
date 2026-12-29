@@ -98,6 +98,12 @@ def test_scoped_identity_and_limits_preserve_normal_route(code: str) -> None:
     assert limit["published_route"] == normal["chat_policy"]
     frozen = FrozenRoute.model_validate(row["chat_policy"])
     assert frozen.route.max_tokens == min(OUTPUT_CAP[code], route.max_tokens)
+    if code == "PT-010":
+        assert 20_695 <= OUTPUT_CAP[code] == 24_576
+        for profile in ("overview", "detail", "chapter_page", "chapter_merge"):
+            assert frozen.route.resolve(profile).max_tokens == min(
+                24_576, route.resolve(profile).max_tokens
+            )
     assert row["semantic_inputs"] == {"code": code, "quality_batch": b}
 
 
