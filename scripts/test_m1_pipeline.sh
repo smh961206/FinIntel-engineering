@@ -201,6 +201,7 @@ expected = {
         "test_recheck_after_selection_and_atomic_rollback",
         "test_prior_costs_and_active_attempts_do_not_block_next_page",
         "test_lease_recovery_rechecks_generation_and_expiry",
+        "test_busy_expired_lease_does_not_block_next_account",
     },
 }
 if sys.argv[2] == "--worker-stream":

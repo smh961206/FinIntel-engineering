@@ -1,4 +1,4 @@
-"""M1-14 只在临时 PG17 中运行。外层事务回滚所有合成任务、队列记录和费用。"""
+"""M1-14 只在临时 PG17 中运行。单连接用例使用外层回滚，双连接用例仅在临时库提交合成任务。"""
 
 import asyncio
 import os
@@ -339,5 +339,76 @@ def test_lease_recovery_rechecks_generation_and_expiry() -> None:
                 assert held.control_reason == "unknown_external_side_effect"
                 assert held.result_manifest["workflows"] == CHECKPOINT["workflows"]
                 assert held.dispatch_generation == 1
+
+    asyncio.run(check())
+
+
+def test_busy_expired_lease_does_not_block_next_account() -> None:
+    """两条独立连接，分别覆盖选页前及选页后发生的锁竞争。"""
+
+    async def check() -> None:
+        database = Database(
+            DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"], statement_timeout_ms=2500)
+        )
+        config = load_runtime_config(ROOT)
+        runtime = TaskRuntime(database, limits=config.queues.limits, config=config)
+        scanner = RecoveryManager(
+            database, runtime, ProcrastinateGateway("", app=Mock()), dispatch_reconcile_seconds=1
+        )
+        kind = "fixture.locked-lease"
+        try:
+            async with database.session_factory.begin() as db:
+                tasks = [await _seed(db) for _ in range(3)]
+                for index, task in enumerate(tasks):
+                    task.kind = kind
+                    task.state = "RUNNING"
+                    task.result_manifest = {**CHECKPOINT, "side_effect_state": "submitted"}
+                    db.add(
+                        TaskAttempt(
+                            id=uuid4(),
+                            task_id=task.id,
+                            state="RUNNING",
+                            dispatch_generation=1,
+                            attempt_no=1,
+                            fence=1,
+                            heartbeat_at=OLD,
+                            lease_expires_at=OLD + timedelta(seconds=index),
+                        )
+                    )
+            with patch("finintel.runtime.recovery.STAGES", {kind: "summary"}):
+                selected = await scanner._expired_attempt_candidates(3, live_only=True)
+                assert [row[0] for row in selected] == [t.id for t in tasks]
+                async with database.session_factory.begin() as holder:
+                    assert await holder.get(Task, tasks[0].id, with_for_update=True)
+                    assert await holder.get(TaskAttempt, selected[1][1], with_for_update=True)
+                    # 即使前两项占满一页，也能处理后面的独立任务。
+                    assert await scanner.recover_expired_leases(limit=1, live_only=True) == (
+                        1,
+                        0,
+                        1,
+                        0,
+                        0,
+                    )
+                    with patch.object(
+                        scanner, "_expired_attempt_candidates", return_value=selected
+                    ):
+                        assert await scanner.recover_expired_leases(live_only=True) == (
+                            0,
+                            0,
+                            0,
+                            0,
+                            0,
+                        )
+                assert await scanner.recover_expired_leases(live_only=True) == (2, 0, 2, 0, 0)
+                assert await scanner.recover_expired_leases(live_only=True) == (0, 0, 0, 0, 0)
+            async with database.session() as db:
+                for task in tasks:
+                    current = await db.get(Task, task.id)
+                    assert current
+                    assert current.control_reason == "unknown_external_side_effect"
+                    assert current.dispatch_generation == 1
+                    assert current.result_manifest["workflows"] == CHECKPOINT["workflows"]
+        finally:
+            await database.dispose()
 
     asyncio.run(check())

@@ -67,22 +67,25 @@ class RecoveryManager:
     async def recover_expired_leases(
         self, *, limit: int = 100, task_id: uuid.UUID | None = None, live_only: bool = False
     ) -> tuple[int, int, int, int, int]:
+        batch = task_id is None
         candidates = await self._expired_attempt_candidates(limit, task_id, live_only)
         recovered = safe_retries = unknown_holds = cancelled = paused = 0
         for task_id, attempt_id in candidates:
             async with UnitOfWork(self.database.session_factory) as uow:
                 task = await uow.session.scalar(
-                    select(Task).where(Task.id == task_id).with_for_update()
+                    select(Task).where(Task.id == task_id).with_for_update(skip_locked=batch)
                 )
+                if task is None:
+                    continue
                 attempt = await uow.session.scalar(
                     select(TaskAttempt)
                     .where(
                         TaskAttempt.id == attempt_id,
                         TaskAttempt.task_id == task_id,
                     )
-                    .with_for_update()
+                    .with_for_update(skip_locked=batch)
                 )
-                if task is None or attempt is None:
+                if attempt is None:
                     continue
                 if (
                     task.state != TaskState.RUNNING.value
@@ -269,23 +272,26 @@ class RecoveryManager:
         live_only: bool = False,
     ) -> list[tuple[uuid.UUID, uuid.UUID]]:
         async with UnitOfWork(self.database.session_factory) as uow:
-            rows = (
-                await uow.session.execute(
-                    select(Task.id, TaskAttempt.id)
-                    .join(TaskAttempt, TaskAttempt.task_id == Task.id)
-                    .where(
-                        Task.state == TaskState.RUNNING.value,
-                        TaskAttempt.state == AttemptState.RUNNING.value,
-                        TaskAttempt.lease_expires_at.is_not(None),
-                        TaskAttempt.lease_expires_at <= func.clock_timestamp(),
-                        *([Task.id == task_id] if task_id else []),
-                        Task.dispatch_generation == TaskAttempt.dispatch_generation,
-                        *([Task.kind.in_(tuple(STAGES))] if live_only else []),
-                    )
-                    .order_by(TaskAttempt.lease_expires_at, Task.id)
-                    .limit(limit)
+            query = (
+                select(Task.id, TaskAttempt.id)
+                .join(TaskAttempt, TaskAttempt.task_id == Task.id)
+                .where(
+                    Task.state == TaskState.RUNNING.value,
+                    TaskAttempt.state == AttemptState.RUNNING.value,
+                    TaskAttempt.lease_expires_at.is_not(None),
+                    TaskAttempt.lease_expires_at <= func.clock_timestamp(),
+                    *([Task.id == task_id] if task_id else []),
+                    Task.dispatch_generation == TaskAttempt.dispatch_generation,
+                    *([Task.kind.in_(tuple(STAGES))] if live_only else []),
                 )
-            ).all()
+                .order_by(TaskAttempt.lease_expires_at, Task.id)
+                .limit(limit)
+            )
+            if task_id is None:
+                # 批量选页先跳过被占用的行，随后立即提交。逐项执行时再避让，
+                # 复查代次、状态和租约。按指定任务恢复保留原来的等待行为。
+                query = query.with_for_update(skip_locked=True)
+            rows = (await uow.session.execute(query)).all()
             await uow.commit()
             return [(task_id, attempt_id) for task_id, attempt_id in rows]
 
