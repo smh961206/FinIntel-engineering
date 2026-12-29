@@ -29,6 +29,7 @@ export function PlaybackRail({
   seek,
   previewBase,
   captionVisible,
+  idle = false,
 }: {
   bookmarks?: number[];
   loop?: PlaybackLoop | null;
@@ -43,6 +44,7 @@ export function PlaybackRail({
   live: boolean;
   previewBase?: string | undefined;
   captionVisible?: boolean;
+  idle?: boolean;
   seek: (ms: number, play?: boolean) => void;
 }) {
   const [drag, setDrag] = useState<number | null>(null);
@@ -51,7 +53,8 @@ export function PlaybackRail({
   const draggedToEnd = useRef(false);
   const edgeFollowRequested = useRef(false);
   const value = Math.max(origin, Math.min(end, drag ?? position));
-  const point = drag ?? hover;
+  const [focusedGap, setFocusedGap] = useState<number | null>(null);
+  const point = drag ?? (idle ? null : hover) ?? focusedGap;
   const gaps = items.filter((item) => item.kind !== "VIDEO");
   const knownTopics = topics.filter(knownTopic).sort((a, b) => a.start_ms - b.start_ms);
   const topicNodes = knownTopics.filter(
@@ -131,7 +134,7 @@ export function PlaybackRail({
             drag !== null && !hit
               ? "flex w-max items-center gap-2 px-1.5 py-1 text-left"
               : topic && !hit
-                ? "flex w-max max-w-[min(18rem,100%)] flex-col items-center gap-0.5 whitespace-nowrap @min-[18rem]:flex-row @min-[18rem]:gap-2"
+                ? "flex w-max max-w-[min(22rem,100%)] flex-col items-center gap-0.5 whitespace-nowrap @min-[22rem]:flex-row @min-[22rem]:gap-2"
                 : "w-max whitespace-normal text-center",
           )}
           style={{
@@ -155,7 +158,7 @@ export function PlaybackRail({
                 />
               )}
               <span className="flex min-w-0 flex-col px-1">
-                <span>{offset(point - origin)}</span>
+                <span>预览 {offset(point - origin)}</span>
                 {topic && (
                   <span className="truncate font-medium text-white/85">
                     {railTopicLabel(topic.heading)}
@@ -166,11 +169,11 @@ export function PlaybackRail({
           ) : topic ? (
             <>
               <span className="shrink-0 text-[11px] font-medium text-white/80">
-                {offset(Math.max(0, point - origin))}
+                <span className="text-sky-300">预览</span> {offset(Math.max(0, point - origin))}
               </span>{" "}
               <span
                 aria-hidden
-                className="hidden h-3 w-px shrink-0 bg-white/15 @min-[18rem]:block"
+                className="hidden h-3 w-px shrink-0 bg-white/15 @min-[22rem]:block"
               />{" "}
               <span className="min-w-0 font-medium whitespace-nowrap">
                 {railTopicLabel(topic.heading)}
@@ -179,7 +182,7 @@ export function PlaybackRail({
           ) : live && point === end ? (
             "直播"
           ) : (
-            offset(Math.max(0, point - origin))
+            <>预览 {offset(Math.max(0, point - origin))}</>
           )}
         </div>
       )}
@@ -233,10 +236,11 @@ export function PlaybackRail({
               left: g.end_ms === null ? "calc(100% - 3px)" : pct(g.start_ms),
               width: g.end_ms === null ? "3px" : lengthPct(g.end_ms - g.start_ms),
             }}
-            onFocus={() => setHover(g.start_ms)}
-            onBlur={() => setHover(null)}
+            onFocus={() => setFocusedGap(g.start_ms)}
+            onBlur={() => setFocusedGap(null)}
             onClick={() => {
               setHover(null);
+              setFocusedGap(null);
               seek(g.start_ms);
             }}
           />

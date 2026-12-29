@@ -734,6 +734,35 @@ def verify(
                 const v = document.querySelector('video[aria-label="录像播放器"]');
                 return v?.readyState >= 2 && v.videoHeight > v.videoWidth && !v.seeking;
             }""")
+            media.scroll_into_view_if_needed()
+            rail = media.get_by_role("slider", name="会话回放位置")
+            box = rail.bounding_box()
+            assert box
+
+            def point(second: float) -> tuple[float, float]:
+                return (
+                    box["x"] + 7 + (box["width"] - 14) * second / 9,
+                    box["y"] + box["height"] / 2,
+                )
+
+            original = video.element_handle()
+            assert original
+            page.mouse.move(*point(7.6))
+            preview = media.get_by_role("tooltip")
+            expect(preview).to_contain_text("预览 00:00:07")
+            expect(preview).to_contain_text("跨页主题")
+            assert (
+                preview.bounding_box()["y"] + preview.bounding_box()["height"]
+                <= caption.bounding_box()["y"]
+            )
+            expect(preview).to_have_count(0, timeout=4500)
+            expect(caption).to_contain_text("竖屏回放")
+            assert original.evaluate("v => v.paused && v.currentTime === 0")
+            if "--hover-only" in sys.argv:
+                assert not errors, errors
+                context.close()
+                print(width, "预览标识、字幕避让、自动收起和播放位置通过")
+                return
             frame = video.bounding_box()
             assert frame and frame["height"] > max(240, frame["width"] * 9 / 16)
             assert frame["height"] <= height * (0.44 if mobile else 0.68) + 1
@@ -747,18 +776,8 @@ def verify(
                 and panel_box["y"] + panel_box["height"] <= caption.bounding_box()["y"]
             )
             activate(settings)
-            rail = media.get_by_role("slider", name="会话回放位置")
             box = rail.bounding_box()
             assert box
-
-            def point(second: float) -> tuple[float, float]:
-                return (
-                    box["x"] + 7 + (box["width"] - 14) * second / 9,
-                    box["y"] + box["height"] / 2,
-                )
-
-            original = video.element_handle()
-            assert original
             page.mouse.move(*point(0))
             page.mouse.down()
             page.mouse.move(*point(7.6), steps=5)
@@ -1772,8 +1791,9 @@ if __name__ == "__main__":
                 timeout=10,
                 check=True,
             )
-            for width, height in [(320, 640), (1440, 900)]:
-                verify(browser, root, True, width, height, clip, check_modes=True)
+            if "--hover-only" not in sys.argv:
+                for width, height in [(320, 640), (1440, 900)]:
+                    verify(browser, root, True, width, height, clip, check_modes=True)
             portrait = Path(folder) / "portrait.mp4"
             subprocess.run(
                 [
@@ -1798,6 +1818,8 @@ if __name__ == "__main__":
             )
             for w, h in [(320, 640), (390, 844), (1440, 900)]:
                 verify(browser, root, True, w, h, portrait, check_preview=True)
+            if "--hover-only" in sys.argv:
+                sys.exit(0)
             playlist = Path(folder) / "index.m3u8"
             subprocess.run(
                 [

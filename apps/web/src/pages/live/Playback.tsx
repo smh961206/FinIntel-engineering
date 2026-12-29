@@ -1712,6 +1712,7 @@ export function Playback({
                 : base
             }
             captionVisible={captionVisible}
+            idle={idle}
             topics={topics}
             ref={rail}
             items={[...items, ...mediaGaps]}
