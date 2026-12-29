@@ -203,8 +203,30 @@ async def check_settings(root: Path) -> None:
             )
             assert detail["changes"][0]["operation"] == "external_services.runtime_published"
             assert detail["backup"]["state"] == "failed"
+            assert detail["backup"]["local_database_verified_at"] is None
             assert detail["last_backup_at"]
             assert detail["restore"]["state"] == "unknown"
+            verified = datetime.now(UTC)
+            async with database.session_factory.begin() as db:
+                db.add(
+                    BackupRun(
+                        kind="backup",
+                        state="succeeded",
+                        created_at=verified,
+                        finished_at=verified,
+                        manifest={
+                            "type": "manual_local_database",
+                            "off_device": False,
+                            "include_av": False,
+                            "verification": "isolated_pg17_logical",
+                            "restore_checked_at": verified.isoformat(),
+                            "path": "private",
+                        },
+                    )
+                )
+            check = await client.get("overview")
+            assert "private" not in check.text
+            assert check.json()["backup"]["local_database_verified_at"] is not None
             access = await client.get("access")
             assert str(current.id) not in access.text
             assert "private" not in access.text

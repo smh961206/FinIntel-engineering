@@ -1,14 +1,17 @@
 """仅在获准的探针运行环境内读取已发布凭据，不初始化安装标识或回写加载状态。"""
 
-import json
 from typing import Literal
 from uuid import UUID
 
+from pydantic import SecretStr
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from finintel.ai.service_runtime import (
     FINANCIAL_PROVIDERS,
-    FinancialCredentialWrite,
     FinancialProvider,
     SharedCredentialVersion,
+    open_financial_credential,
     open_shared_credential,
 )
 from finintel.app_runtime import database_url
@@ -16,12 +19,9 @@ from finintel.config.loader import load_effective_settings
 from finintel.config.models import Role
 from finintel.db.models import Setting
 from finintel.db.session import Database, DatabaseSettings
-from finintel.secret_store.crypto import AADContext, CredentialCipher, EncryptedSecret
+from finintel.secret_store.crypto import CredentialCipher
 from finintel.secret_store.files import read_private_text
 from finintel.secret_store.keys import KeyRing
-from pydantic import SecretStr
-from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncSession
 
 type Provider = FinancialProvider | Literal["deepseek"]
 
@@ -35,17 +35,7 @@ def open_fields(
     if provider == "deepseek":
         fields = {"API Key": open_shared_credential(version, cipher, installation)}
     else:
-        context = AADContext(
-            installation, str(version.credential_ref), f"external-provider:{provider}"
-        )
-        payload = cipher.open(
-            EncryptedSecret.from_storage(version.envelope.encode()), context
-        )
-        fields = FinancialCredentialWrite(
-            provider=provider,
-            base_revision=version.revision,
-            fields=json.loads(payload),
-        ).fields
+        return open_financial_credential(provider, version, cipher, installation)
     for secret in fields.values():
         value = secret.get_secret_value()
         if not value or not value.isascii() or not value.isprintable() or " " in value:
@@ -62,9 +52,7 @@ async def published_fields(
     rows = dict(
         (
             await db.execute(
-                select(Setting.key, Setting.value).where(
-                    Setting.key.in_(("installation.id", key))
-                )
+                select(Setting.key, Setting.value).where(Setting.key.in_(("installation.id", key)))
             )
         )
         .tuples()

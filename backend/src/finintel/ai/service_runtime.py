@@ -20,7 +20,12 @@ from finintel.auth.platform_sessions import installation_id
 from finintel.config.models import DeploymentSettings
 from finintel.db.models import AuditLog, ProviderConfig, Setting, Task
 from finintel.db.session import Database
-from finintel.secret_store.crypto import AADContext, CredentialCipher, EncryptedSecret
+from finintel.secret_store.crypto import (
+    AADContext,
+    CredentialCipher,
+    CredentialDecryptionError,
+    EncryptedSecret,
+)
 from finintel.secret_store.files import read_private_text
 
 RuntimeServiceKey = Literal["deepseek.asr", "deepseek.flash", "deepseek.pro"]
@@ -606,6 +611,7 @@ class FinancialCredentialState(BaseModel):
     provider: FinancialProvider
     revision: int = Field(ge=0)
     published_at: datetime | None
+    local_readable: bool | None = None
 
 
 class FinancialCredentialWrite(BaseModel):
@@ -631,16 +637,62 @@ class FinancialCredentialWrite(BaseModel):
         ).encode()
 
 
+def open_financial_credential(
+    provider: FinancialProvider,
+    version: SharedCredentialVersion,
+    cipher: CredentialCipher,
+    installation: str,
+) -> dict[str, SecretStr]:
+    """后台和已授权探针共用同一个读取入口，不联网，不写入调用或加载标记。"""
+    payload = cipher.open(
+        EncryptedSecret.from_storage(version.envelope.encode()),
+        AADContext(installation, str(version.credential_ref), f"external-provider:{provider}"),
+    )
+    fields = FinancialCredentialWrite(
+        provider=provider, base_revision=version.revision, fields=json.loads(payload)
+    ).fields
+    if not all(secret.get_secret_value().isascii() for secret in fields.values()):
+        raise ValueError("凭据格式无效")
+    return fields
+
+
 async def financial_credential_state(
-    db: AsyncSession, provider: FinancialProvider
+    db: AsyncSession,
+    provider: FinancialProvider,
+    *,
+    cipher: CredentialCipher | None = None,
+    installation: str | None = None,
 ) -> FinancialCredentialState:
     value = await _setting(db, f"external_services.credentials.{provider}.published")
     version = SharedCredentialVersion.model_validate(value) if value is not None else None
+    readable = None
+    if version is not None and cipher is not None and installation is not None:
+        try:
+            open_financial_credential(provider, version, cipher, installation)
+            readable = True
+        except (CredentialDecryptionError, ValueError):
+            readable = False
     return FinancialCredentialState(
         provider=provider,
+        local_readable=readable,
         revision=version.revision if version else 0,
         published_at=version.published_at if version else None,
     )
+
+
+async def financial_credential_states(
+    db: AsyncSession, cipher: CredentialCipher | None
+) -> list[FinancialCredentialState]:
+    # 读取现有安装标识，查询不得调用会自动初始化安装标识的写入路径。
+    install = await _setting(db, "installation.id")
+    try:
+        installation = str(UUID(str(install["uuid"]))) if install else None
+    except (KeyError, ValueError):
+        installation = None
+    return [
+        await financial_credential_state(db, provider, cipher=cipher, installation=installation)
+        for provider in FINANCIAL_PROVIDERS
+    ]
 
 
 async def publish_financial_credential(

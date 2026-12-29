@@ -242,6 +242,7 @@ async def scenario(tmp_path: Path) -> None:
         ) as client:
             path = "/external-services/financial-credentials"
             states = (await client.get(path)).json()
+            assert all(v["local_readable"] is None for v in states)
             assert {v["provider"]: v["revision"] for v in states} == {
                 "hithink": 0,
                 "tushare": 0,
@@ -312,11 +313,32 @@ async def scenario(tmp_path: Path) -> None:
             results = await client.get(path)
             assert "fixture-fin" not in results.text
             assert "envelope" not in results.text
+            assert all(v["local_readable"] is True for v in results.json())
             assert {v["provider"]: v["revision"] for v in results.json()} == {
                 "hithink": 1,
                 "tushare": 2,
                 "longbridge": 1,
             }
+            async with database.session_factory.begin() as db:
+                setting_key = "external_services.credentials.longbridge.published"
+                row = (await db.scalars(select(Setting).where(Setting.key == setting_key))).one()
+                original = row.value
+                row.value = {**original, "envelope": "fixture-fin-damaged"}
+            try:
+                broken = await client.get(path)
+                assert broken.status_code == 200
+                assert "fixture-fin" not in broken.text
+                assert {v["provider"]: v["local_readable"] for v in broken.json()} == {
+                    "hithink": True,
+                    "tushare": True,
+                    "longbridge": False,
+                }
+            finally:
+                async with database.session_factory.begin() as db:
+                    row = (
+                        await db.scalars(select(Setting).where(Setting.key == setting_key))
+                    ).one()
+                    row.value = original
             response = await client.get("/external-services/runtime-config")
             assert response.status_code == 200
             assert "envelope" not in response.text
