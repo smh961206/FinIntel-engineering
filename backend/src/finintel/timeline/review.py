@@ -123,7 +123,19 @@ async def analysis_request(
         manifest = run.input_manifest
         source = tuple(UUID(key) for key in manifest["input_version_ids"])
         original = await settled_window(db, run.id, manifest["envelope_hash"]) if live else None
-        if original is not None:
+        if live and "quality_refs" in meta:
+            from finintel.quality_batch import CONTENT_BY_SESSION, validate_batch
+
+            scope = task.input_manifest["quality_batch"]
+            if (
+                not original
+                or validate_batch(scope) != sid
+                or meta.get("quality_batch") != scope
+                or CONTENT_BY_SESSION[sid] != content
+            ):
+                raise ValueError("历史短编号窗口缺少对应的完整来源")
+            ids = tuple(UUID(k) for k in task.input_manifest["window_anchor_ids"])
+        elif original is not None:
             ids = tuple(UUID(a.ref) for a in original.anchors)
         else:
             coverage = await ready_coverage(db, sid, wait_layout=True)
@@ -199,7 +211,12 @@ async def analysis_request(
                 update={"payload": single_live_window_payload(envelope.payload, snap.task.body)}
             )
         if original is not None:
-            check_window_sources(original, req.envelope)
+            current_window = req.envelope
+            if "quality_refs" in meta:
+                from .quality_refs import short_envelope
+
+                current_window = short_envelope(current_window, ids, meta["quality_refs"])
+            check_window_sources(original, current_window)
             envelope = original
         versions = req.input_version_ids
         base = req.base_version_ref

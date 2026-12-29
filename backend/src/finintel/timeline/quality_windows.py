@@ -17,7 +17,8 @@ from .delta import Batch
 from .final_store import REBUILD_NOTE, current_timeline
 from .live_window import WindowCandidate, select_live_window, unused_window_candidates
 from .persistence import publish
-from .quality_recheck import SOURCE, recheck_draft, reviewable
+from .quality_recheck import SOURCE, reviewable
+from .quality_refs import EXCERPT, FORMAT, REPLACEMENT, next_window, paired, rejected
 from .recovery import topic_digest, topic_window_hash
 from .revision import read_inputs
 from .transcript_final import ready_coverage
@@ -62,7 +63,11 @@ def checkpoints(rows: list[Task]) -> tuple[list[Task], Task | None]:
         spec = task.input_manifest["semantic_inputs"]
         if spec["page"] != len(completed):
             raise ValueError("重算窗口顺序错误")
-        if not failed and reviewable(task):
+        if REPLACEMENT in spec or EXCERPT in spec:
+            if not failed or not paired(failed, task):
+                raise ValueError("补生成或摘录与原单不一致")
+            failed = None
+        if not failed and (rejected(task) or (FORMAT not in spec and reviewable(task))):
             failed = task
             continue
         result = task.result_manifest
@@ -186,7 +191,7 @@ async def plan_window(
         external_side_effects=True,
     )
     bound = bind_quality_batch(draft, batch)
-    return Plan(recheck_draft(bound, failed) if failed else bound, snap, content, batch=window)
+    return Plan(await next_window(db, bound, ids, failed), snap, content, batch=window)
 
 
 async def save_window(
@@ -205,6 +210,8 @@ async def save_window(
     base = spec["base"]
     entry = closed_entry(window.delta, current.batch.anchor_ids, base)
     result: dict[str, object] = {"run_id": str(run), "entry": entry}
+    if EXCERPT in spec:
+        result.update(timeline_warning="QUALITY_WINDOW_EXCERPT", excerpt_source_task=spec[EXCERPT])
     if spec["page"] + 1 != spec["pages"]:
         return result
     # 仅最后一页锁定完整引用和版本，调用供应商时没有数据库锁。
@@ -228,7 +235,15 @@ async def save_window(
             "operations": [
                 {"op": "APPEND", "local_key": str(i), "entry": e} for i, e in enumerate(entries)
             ],
-            "continuity_notes": [REBUILD_NOTE, "按已发布 PT-003 逐窗重算"],
+            "continuity_notes": [
+                REBUILD_NOTE,
+                "按已发布 PT-003 逐窗重算",
+                *[
+                    f"第{i}窗原文摘录"
+                    for i, r in enumerate([t.result_manifest for t in prior] + [result], 1)
+                    if r.get("timeline_warning") == "QUALITY_WINDOW_EXCERPT"
+                ],
+            ],
         },
     )
     version = await publish(

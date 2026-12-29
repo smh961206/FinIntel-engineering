@@ -199,6 +199,10 @@ class Plan:
                 update={"envelope": req.envelope.model_copy(update={"payload": payload})}
             )
             req = apply_single_live_window(req, self.snapshot.task.body)
+            if "quality_batch" in self.draft.semantic_inputs:
+                from .quality_refs import compact_request
+
+                req = compact_request(req, self.batch.anchor_ids, self.draft)
             return req.model_copy(
                 update={
                     "model_role": "live_analysis",
@@ -1106,7 +1110,18 @@ class AnalysisHandler:
                 return self.assemble_final_timeline(plan, context)
             request = await plan.request(self.stack, context, self.pilot)
             run: UUID | None = None
-            if "recheck_window" in plan.draft.semantic_inputs:
+            if "window_excerpt_of" in plan.draft.semantic_inputs:
+                from .quality_refs import window_excerpt
+
+                if (
+                    not plan.batch
+                    or "quality_batch" not in plan.draft.semantic_inputs
+                    or plan.draft.external_side_effects
+                ):
+                    raise ValueError("限定摘录场次无效")
+                output = window_excerpt(request, plan.batch.anchor_ids)
+                run = UUID(str(plan.draft.semantic_inputs["excerpt_source_run"]))
+            elif "recheck_window" in plan.draft.semantic_inputs:
                 from .quality_recheck import revalidate
                 from .quality_windows import save_window
 
@@ -1133,7 +1148,7 @@ class AnalysisHandler:
                     return {**result, "revalidation": receipt}
 
                 return ExecutionOutcome(TaskState.SUCCESS, {}, publish=recheck)
-            if "excerpt_after" in plan.draft.semantic_inputs:
+            elif "excerpt_after" in plan.draft.semantic_inputs:
                 assert plan.batch
                 fallback = excerpt_batch(plan.batch, request, "SETTLED_ANALYSIS_FAILED")
 
@@ -1155,7 +1170,7 @@ class AnalysisHandler:
                 return ExecutionOutcome(
                     TaskState.SUCCESS, {"side_effect_state": "none"}, publish=recover
                 )
-            if "page_excerpt_after" in plan.draft.semantic_inputs:
+            elif "page_excerpt_after" in plan.draft.semantic_inputs:
                 assert plan.frozen
                 output = excerpt_page(
                     windows(plan.frozen.coverage)[int(str(plan.draft.semantic_inputs["page"]))]
@@ -1241,6 +1256,12 @@ class AnalysisHandler:
                     )
                 # 模型原始结果和调用证据保持不变；宿主写入时间轴前只收敛展示标题。
                 output = concise_timeline_output(request.task_code, result.output)
+                if plan.batch and "quality_refs" in plan.draft.semantic_inputs:
+                    from .quality_refs import restore_refs
+
+                    output = restore_refs(
+                        output, plan.batch.anchor_ids, plan.draft.semantic_inputs["quality_refs"]
+                    )
                 run = result.trace.agent_run_id
             report = None
             if plan.frozen:
