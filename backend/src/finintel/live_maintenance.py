@@ -19,6 +19,7 @@ from finintel.db.notifications import SUMMARY_TRANSITION_CHANNEL
 from finintel.heartbeat import count_activity, measure_activity
 from finintel.live_policy import Stage, authorized_session, eligible_page
 from finintel.pipeline_observation import PipelineObserver, ScanPage
+from finintel.quality_batch import CONTENT_BY_SESSION, batch_open
 from finintel.recording.audio_status import confirmed_audio_clause
 from finintel.recording.reconcile import reconcile_page
 from finintel.recording.recovery import recover_page
@@ -270,6 +271,11 @@ def account_scanner(
         for session in dict.fromkeys(sessions):
             evidence = ScanPage(stage, session)
             try:
+                if stage != "asr" and session in CONTENT_BY_SESSION:
+                    async with runtime.database.session() as db:
+                        if await batch_open(db, CONTENT_BY_SESSION[session]):
+                            cursors.pop(session, None)
+                            continue
                 with evidence.tracking():
                     if session in empty:
                         count_activity(f"history.{stage}.empty")

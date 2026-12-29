@@ -112,3 +112,32 @@ def test_hard_limit_includes_repair_and_fails_closed() -> None:
     for paid, currency in [(Decimal("NaN"), "CNY"), (Decimal(-1), "CNY"), (Decimal(0), "USD")]:
         with pytest.raises(ValueError, match="在途或未核实费用"):
             check_spend([("settled", paid, currency)], Decimal(".01"))
+
+
+def test_only_scoped_content_blocks_ordinary_dispatch() -> None:
+    from dataclasses import replace
+
+    from finintel.quality_batch import CONTENT_BY_SESSION, guard_dispatch
+
+    db = AsyncMock()
+    basic = TaskDraft(
+        kind=KINDS["PT-026"],
+        queue="batch",
+        workflow_key="live",
+        workflow_version="1",
+        scope_key="p",
+        node_id="reading",
+        semantic_inputs={},
+        config_signature="fixture",
+        content_id=next(iter(CONTENT_BY_SESSION.values())),
+    )
+    asyncio.run(guard_dispatch(db, replace(basic, kind="live_segment.asr")))
+    asyncio.run(guard_dispatch(db, replace(basic, content_id=uuid4())))
+    db.scalar.assert_not_called()
+    db.scalar.return_value = True
+    with pytest.raises(ValueError, match="正在定向"):
+        asyncio.run(guard_dispatch(db, basic))
+    db.scalar.return_value = False
+    asyncio.run(guard_dispatch(db, basic))
+    with pytest.raises(ValueError, match="身份不符"):
+        asyncio.run(guard_dispatch(db, replace(basic, input_manifest={"quality_batch": batch()})))

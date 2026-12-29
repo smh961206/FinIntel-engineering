@@ -556,7 +556,9 @@ class TaskRuntime:
             if guard:
                 await guard(uow.session)
             from finintel.ai.service_policy import freeze_task_route
+            from finintel.quality_batch import guard_dispatch
 
+            await guard_dispatch(uow.session, draft)
             manifest = draft.manifest()
             await freeze_task_route(uow.session, manifest)
             task = Task(

@@ -27,23 +27,21 @@ if TYPE_CHECKING:
 
 BATCH_ID = "88ffb254-8fa5-43fa-a7f9-93ad92787362"
 LIMIT = Decimal("5.00")
-SESSION_IDS = frozenset(
-    UUID(s)
-    for s in (
-        "832deed5-5633-4e7c-8d42-5ab04e4ee6d4",
-        "697109fc-55e0-4ec5-b614-9951675a2ceb",
-        "747c087f-2fcd-453d-a248-8a53de5fe85c",
-        "43c0548f-8b9e-49ce-baac-6be31e3c2aa6",
-        "9b49fdcc-5796-4bb4-858b-62bb9747cd83",
-    )
-)
+CONTENT_BY_SESSION = {
+    UUID("832deed5-5633-4e7c-8d42-5ab04e4ee6d4"): UUID("908ada3a-84e0-4af9-af02-01dcab17fcd5"),
+    UUID("697109fc-55e0-4ec5-b614-9951675a2ceb"): UUID("d511a5f3-e0db-4336-aaa2-c2daea31b8d0"),
+    UUID("747c087f-2fcd-453d-a248-8a53de5fe85c"): UUID("b52068dd-7648-4f2e-a3c1-611268a02ffe"),
+    UUID("43c0548f-8b9e-49ce-baac-6be31e3c2aa6"): UUID("53273e1c-e5d6-4118-80b7-622d678c4453"),
+    UUID("9b49fdcc-5796-4bb4-858b-62bb9747cd83"): UUID("2fce184e-3cd2-41bf-9663-061301bc556d"),
+}
+SESSION_IDS = frozenset(CONTENT_BY_SESSION)
 KINDS = {
     "PT-025": "live_segment.correct",
     "PT-026": "transcript.reading_layout",
     "PT-003": "live.topics",
     "PT-010": "live.summary",
 }
-OUTPUT_CAP = {"PT-025": 1024, "PT-026": 2048, "PT-003": 4096, "PT-010": 8192}
+OUTPUT_CAP = {"PT-025": 1024, "PT-026": 2048, "PT-003": 4096, "PT-010": 16384}
 
 
 def _id(value: object) -> UUID:
@@ -89,7 +87,11 @@ async def check_quality_batch(
     db: AsyncSession, batch: dict[str, object], code: str, content_id: UUID
 ) -> None:
     sid = validate_batch(batch)
-    if code not in KINDS or await authorized_session(db, content_id, STAGES[KINDS[code]]) != sid:
+    if (
+        CONTENT_BY_SESSION[sid] != content_id
+        or code not in KINDS
+        or await authorized_session(db, content_id, STAGES[KINDS[code]]) != sid
+    ):
         raise ValueError("历史重算阶段未授权")
     if not await db.scalar(
         select(LiveSession.id).where(
@@ -145,6 +147,7 @@ async def batch_spend(db: AsyncSession, amount: Decimal = Decimal(0)) -> Decimal
             .join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
             .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
             .where(
+                Task.content_id.in_(CONTENT_BY_SESSION.values()),
                 Task.input_manifest["quality_batch"]["batch_id"].astext == BATCH_ID,
                 UsageReservation.state != "released",
             )
@@ -185,3 +188,50 @@ async def admit_quality_call(
     await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(BATCH_ID, 0))))
     await check_quality_batch(db, batch, code, task.content_id)
     await batch_spend(db, amount)
+
+
+async def batch_open(db: AsyncSession, content_id: UUID) -> bool:
+    """有本批任务且未交付最终报告时，普通扫描不能接手或另行付费。"""
+    if content_id not in CONTENT_BY_SESSION.values():
+        return False
+    jobs = select(Task.id).where(
+        Task.content_id == content_id,
+        Task.input_manifest["quality_batch"]["batch_id"].astext == BATCH_ID,
+    )
+    final = jobs.where(
+        Task.kind == KINDS["PT-010"],
+        Task.state == "SUCCESS",
+        Task.result_manifest["result_version_ids"][0].astext.is_not(None),
+    )
+    return bool(await db.scalar(select(jobs.exists() & ~final.exists())))
+
+
+async def guard_dispatch(db: AsyncSession, draft: "TaskDraft") -> None:
+    """已持有场次行锁。排除扫描与建单的竞态，以及已在途的普通任务。"""
+    from finintel.runtime.states import TASK_TERMINAL_STATES
+
+    content = draft.content_id
+    scope = draft.input_manifest.get("quality_batch")
+    if scope is None:
+        if draft.kind in KINDS.values() and content and await batch_open(db, content):
+            raise ValueError("本场正在定向重算")
+        return
+    code = next((k for k, v in KINDS.items() if v == draft.kind), None)
+    if (
+        not code
+        or not content
+        or not isinstance(scope, dict)
+        or scope != draft.semantic_inputs.get("quality_batch")
+    ):
+        raise ValueError("定向重算身份不符")
+    await check_quality_batch(db, scope, code, content)
+    if await db.scalar(
+        select(Task.id)
+        .where(
+            Task.content_id == content,
+            Task.kind.in_(KINDS.values()),
+            Task.state.not_in(TASK_TERMINAL_STATES),
+        )
+        .limit(1)
+    ):
+        raise ValueError("本场存在未结束的任务")
