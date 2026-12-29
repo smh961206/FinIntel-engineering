@@ -1170,6 +1170,7 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
+    long_input_20261229: 48ef5576 已合入。容量分卷的 3 小时合成 FLV 通过封存和重建，封装中他场开播会让行。仅发布 Scheduler，录制器未动。双平台真实连续场次待验。见 docs/development/M1-02/closeout-audit-20261229.md。
     closeout_protection_20261229: baac4c18 已发布 API 封存、缺口核验让行和 Scheduler 副本保护巡检。今日抖音 1362 轮、128 片录像，尾段及完整清单仍待核，不占新版连续场次。见 docs/development/M1-02/closeout-audit-20261229.md。
     late_tail_20261229: 本机已上线。新核验的可恢复 FLV 关场最多等待 30 分钟。跨两片原件验得唯一接头和 440 个新增包，历史不写回。待自然首封和迟到登记。 见 docs/development/M1-unattended-20261229.md。
     coverage_archive_20261229: c13d7d68 已发布。证据变化与超时允许空闲退避重查，空白末片可在严格核验后只登记前缀。隔离库 11 项通过，双平台各 0/2，自动重查和部分回放待自然异常。见 docs/development/M1-unattended-20261229.md。
@@ -1393,6 +1394,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-05:
+    long_input_20261229: 48ef5576 已合入。17:37:08 本机 Scheduler 已启用新关场长场封装，不回填历史。连续 FLV 解除单运行 1 GiB 限制，离线逐包证据改为流式核验。合成 3 小时 5 卷输入及 1800 片 TS 分阶段自动核销并逐件还原，保留 180 片 MKV。首轮临时库 OOM，拆分冻结清单后在相同 512 MiB 限额通过。真实回收关闭。见 docs/development/M1-05.md。
     staged_reclaim_20261229: baac4c18 已合入。两次合成运行的 5 片 TS 与 11 个 FLV 分卷自动分阶段核销、逐件恢复，跨容器读锁及 FFmpeg 9.1 到 6.1.1 单向合成验证通过。仅发布只读核验和保护修复，真实回收关闭。见 docs/development/M1-05.md。
     unified_20261229: 0fa8acbf 封装启用时间为 00:29:00，保留全部原件。见 docs/development/release-20261229.md。
     envelope_20261229: 三项 P0 和 TS、FLV 分阶段 P1 已实现并在合成样本和临时 PG17 演练。0fa8acbf 已启用新关场封装，真实文件及凭据待验，真实回收关闭。见 docs/development/M1-05.md。
@@ -1402,12 +1404,12 @@ tasks:
     interruption_20261228: 合成 FLV 样本两次进程中断后按原计划恢复，播放与导出保护均阻止副本操作。见 docs/development/M1-05.md。
     replay_recovery_20261228: 真实恢复样本 PARTIAL，预览可释放 0 字节，保留所有原件。生产清理关闭。见 docs/development/M1-02/ldx-replay-20261228.md。
     status: in_progress
-    evidence: [docs/development/M1-05.md, backend/tests/integration/test_recording_reclaim.py, backend/tests/integration/test_envelope_store.py, backend/tests/test_media_access.py, scripts/check_recording_mounts.py]
+    evidence: [docs/development/M1-05.md, backend/tests/integration/recording_long.py, scripts/check_recording_long.py, backend/tests/integration/test_recording_reclaim.py, backend/tests/integration/test_envelope_store.py, backend/tests/test_media_access.py, scripts/check_recording_mounts.py]
     requirement_documents: [docs/adr/ADR-134.md, docs/adr/ADR-322.md, docs/architecture/capture-media.md, docs/product/PRD.md]
     entry_gate: P0 离线验证提前，真实回收仍等 M1-02 passed、授权及逐文件证明。
     scope: 本机 API 和 Web 已发布只读清理预览。临时库 FLV、MP4、MPEG-TS 通过逐轨等价和逐字节复现双重校验，两类单项通过反例均保留。真实自动回收关闭。
     preview_20261228: bdc8c58c 合入，首场自然实播只读跟踪待样本，详见 docs/development/M1-05.md。
-    remaining: 待 M1-02 正式通过、符合条件的双平台真实长场封装与独立重建、业务卷故障和长场资源验证、逐文件依赖与回放、CAP-10、DB-08、AT-014。当前每运行 1 GiB 上限，超限或存疑保留。真实回收仍须单独授权。
+    remaining: 待 M1-02 正式通过、符合条件的双平台真实长场封装与独立重建、业务卷故障和长场资源验证、逐文件依赖与回放、CAP-10、DB-08、AT-014。封装超限、空间不足或证据存疑时保留。真实回收仍须单独授权。
   M1-06:
     web_ui_332: 调用记录为状态和用量预留列宽，费用与来源分行。仅离线，未部署。见 docs/development/web-ui-332.md。
     credential_migration_20261229: 本机新增三家财经凭据 V1，DeepSeek 沿用 V1。四家六项回读一致，清理四个源文件。财经适配器实际加载与调用待验。见 docs/development/M1-06/provider-migration-20261229.md。
