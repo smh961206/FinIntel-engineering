@@ -49,3 +49,13 @@ M1-11、UI-042、P1-12、P1-15，提交 `2055b35e`。按后续标注更新前述
 - 原实现缺少副标题，录制诊断两例需手动展开。修订后在 `apps/web` 执行 `pnpm exec vitest run --maxWorkers=2 src/pages/OverviewPage.test.tsx src/App.test.tsx src/test/webCurrent.test.ts src/test/experience.test.ts RecordingNotice recordingProcess ProgressPanel`，6 文件 147 项通过。修正监控提示数字拼接的 ESLint 报错后，变更范围 ESLint、Prettier、Ruff、独立目录 `pnpm build` 和 `backend/.venv/bin/python -B -m pytest -q scripts/test_task_context.py scripts/test_ui_docs.py scripts/test_adr_relations.py` 23 项通过。保留模拟 DOM 媒体方法和 HLS 分块提示。
 - 最终构建使用 `FININTEL_UI_BUNDLE` 运行 `apps/web/scripts/test_live_ai_browser.py`，1440、768、390、320、1190 深色通过。以同一构建目录为参数运行 `apps/web/scripts/test_summary_brief_browser.py`，390 和 1440 通过。以上最终命令退出码均为 0。隔离 Chrome 使用合成数据。下一项为 UI-042 真机及实播交互复验，本轮未登录真实账号。
 - 北京时间 12:22:48，持发布锁按 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service web` 准备并在切换前后复查。李大霄抖音直播会话、监控、录制运行、租约受保护。仅以 `--no-deps --no-build --pull never` 切换 Web，`673f1f23f7b8` → `41419876d413`。录制器 `b1ca993261f4` 启动时间、挂载及重启次数 0 不变，八个非 Web 实例均未变化。1148 个容器文件、49 份 HTTP 资源、8 个页面路径、服务及数据库健康检查通过。见本机 `data/releases/overview-2055b35e-eDVHZG/web.verified.json`。无迁移。回退需重新持锁复核门禁及实例，仅恢复上版 Web 只读挂载。
+
+## 2026-12-29 核验详情与 AI 历史展示
+
+M1-11，UI-042、ADR-320。按用户补充要求仅修改两个弹窗的展示和回归，不扩展 AI 处理能力。代码 `e694d796`。
+
+- 核验原先将录像、音频分成两张通栏卡，时长说明没有下内边距。统一内边距和时长排列，宽屏并排、窄屏顺排。核验结论独立于临时分片复核，未登记音频不推断为漏录。保留长区间、缺口定位、诊断复制和零值与未知的区别。
+- 本场历史按钮固定输出摘要，展开时明细再次输出同一统计。现在摘要只在收起时显示，展开后分组查看执行次数与任务项数，主动展开才滚到明细。逐阶段统计与本场统计范围不同，保留各自的筛选。未更改计算、后端、费用、接口或数据库。
+- 修改前 3 个回归断言失败。改后在 `apps/web` 运行 `pnpm exec vitest run --maxWorkers=2 src/pages/live/RecordingNotice.test.tsx src/pages/live/ProgressPanel.test.tsx src/pages/LivePage.test.tsx src/pages/live/LiveProcessing.partial.test.tsx src/test/experience.test.ts src/test/webCurrent.test.ts`，6 文件 209 项通过。覆盖 374 项当前任务、376 次累计执行、2 项已替代、重试与恢复、刷新及复制。调整滚动后移除 ESLint 报出的多余可选链。变更范围 ESLint、Prettier、Ruff、独立目录 `pnpm build` 及 `backend/.venv/bin/python -B -m pytest -q scripts/test_task_context.py scripts/test_ui_docs.py scripts/test_adr_relations.py` 23 项通过。保留 jsdom 媒体方法和 HLS 分块提示。
+- 隔离 Chrome 以最终构建为参数运行 `apps/web/scripts/test_summary_brief_browser.py`，390、1440 核对双栏、单栏、长区间和键盘切换。以 `FININTEL_UI_BUNDLE` 指向同一构建运行 `apps/web/scripts/test_processing_browser.py`，1440、768、390、320 及 1190 深色核对历史展开、收起、可见范围和任务往返。最终命令退出码均为 0。均为合成数据，下一项是真机与实播交互复验。
+- 北京时间 12:33:19 本机 finintel-demo 独立切换 Web，`41419876d413` → `328ca248b2b6`。持锁准备及切换前后用 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service web` 复查。李大霄抖音直播会话、监控、录制运行和租约受保护。仅更新 Web，使用 `--no-deps --no-build --pull never`。其余八个实例未变，录制器 `b1ca993261f4` 启动时间、挂载及重启次数 0 不变。1191 个文件、49 份 HTTP 资源、8 个页面路径、服务和数据库健康核对通过。见本机 `data/releases/verification-e694d796-MdNzTpGO/web.verified.json`。无迁移，回退需重新持锁复查保护与实例后按同目录 `web.rollback.json` 恢复旧 Web 只读挂载。
