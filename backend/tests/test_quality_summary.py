@@ -21,6 +21,8 @@ from test_summary_stage_recovery import _chapter, _execution, _fixture, _task
 def _sample() -> tuple[FrozenInput, dict[str, Any], UUID]:
     frozen = _fixture(3)
     scope = batch()
+    # 已按原分章链交付的 B 站场次仍走原协议，其他四场由 test_quality_outline 覆盖。
+    scope["session_id"] = "832deed5-5633-4e7c-8d42-5ab04e4ee6d4"
     scope["prompt_ids"] = [str(v.id) for v in frozen.summary.versions]
     coverage = frozen.coverage.model_copy(update={"session_id": validate_batch(scope)})
     return replace(frozen, coverage=coverage), scope, UUID(scope["base_version_id"])

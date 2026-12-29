@@ -140,13 +140,19 @@ def next_stage(
     records: list[Task],
     *,
     settled: set[str],
+    verified_chapters: tuple[Output, ...] = (),
 ) -> Plan | None:
     tasks = {task.idempotency_key: task for task in records}
-    chapters: tuple[Output, ...] = ()
-    leaves: tuple[Output, ...] = ()
+    chapters = leaves = verified_chapters
+    if verified_chapters and not (
+        draft.semantic_inputs.get("quality_timeline") and draft.semantic_inputs.get("quality_batch")
+    ):
+        raise ValueError("时间轴分章仅用于批准的历史重算")
     overview = None
     runs: list[str] = []
     for stage in ("chapters", "overview", "detail"):
+        if stage == "chapters" and verified_chapters:
+            continue
         job = replace(
             draft,
             semantic_inputs={
@@ -533,7 +539,16 @@ class SummaryStage:
             batch = self.plan.draft.semantic_inputs["quality_batch"]
             if not isinstance(batch, dict) or batch != self.context.manifest.get("quality_batch"):
                 raise ValueError("整场重算身份不符")
-            if await check_summary_base(db, batch, self.plan.content, lock=lock) != self.plan.base:
+            if (
+                await check_summary_base(
+                    db,
+                    batch,
+                    self.plan.content,
+                    lock=lock,
+                    timeline=self.plan.draft.semantic_inputs.get("quality_timeline"),
+                )
+                != self.plan.base
+            ):
                 raise ValueError("整场重算基线已变化")
             return
         _, head = await current(db, self.coverage.session_id, self.plan.content, lock=lock)
