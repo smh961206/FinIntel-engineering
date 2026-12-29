@@ -1120,6 +1120,13 @@ def verify(
                 check_frame()
                 assert 7000 <= int(rail.input_value()) < 9000
                 check_width()
+                assert review.evaluate("""button => {
+                    const rect = button.getBoundingClientRect();
+                    const rail = button.closest('.player-frame').querySelector('.player-controls');
+                    const target = document.elementFromPoint(
+                        rect.left + rect.width / 2, rect.top + rect.height / 2);
+                    return button.contains(target) && rect.bottom <= rail.getBoundingClientRect().top;
+                }"""), "回看缺口的触控区域必须位于进度条上方且能直接点击"
                 activate(review)
                 expect(rail).to_have_value("4000")
                 expect(media.get_by_text("此处断流，已停止回放")).to_be_visible()
@@ -1270,6 +1277,16 @@ def verify(
             assert original_video.evaluate("n=>n.isConnected && n.paused")
             smaller = media.bounding_box()
             assert smaller and smaller["height"] < player["height"] - 32
+            if width == 320:
+                cc = media.get_by_role("button", name="字幕", exact=True)
+                play = media.get_by_role("button", name="播放", exact=True)
+                cc_box, play_box = cc.bounding_box(), play.bounding_box()
+                assert cc_box and play_box
+                assert abs(cc_box["y"] - play_box["y"]) < 1
+                assert (
+                    cc_box["height"] >= 44
+                    and cc_box["x"] >= play_box["x"] + play_box["width"]
+                )
             assert smaller["y"] + smaller["height"] <= tabs.bounding_box()["y"]
             check_width()
             activate(expand)
@@ -1386,6 +1403,13 @@ def verify(
                 < 2
             )
             assert skip_box["y"] + skip_box["height"] <= box["y"]
+            actions = media.locator(".player-actions").bounding_box()
+            message = media.get_by_text(
+                "此处断流，已停止回放", exact=True
+            ).bounding_box()
+            assert (
+                actions and message and actions["y"] + actions["height"] <= message["y"]
+            )
             if mobile:
                 assert skip_box["height"] >= 44
             check_width()

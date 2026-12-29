@@ -1320,6 +1320,14 @@ export function Playback({
     (mediaGaps.some(isDiscontinuity) || playback.items.some(isDiscontinuity));
   const gapNotice = showGapMode && stillConfirmed ? transition : null;
   const skipped = gapNotice?.phase === "played" ? gapNotice : null;
+  const skippedDuration =
+    skipped &&
+    gapDuration({
+      kind: "GAP",
+      segment_id: null,
+      start_ms: skipped.start,
+      end_ms: skipped.end,
+    });
   const loadingLabel = checking
     ? "正在核对后续录像…"
     : reloading
@@ -1353,12 +1361,14 @@ export function Playback({
             : theater
               ? "relative h-[min(76dvh,var(--reading-space,76dvh))] min-h-60 w-full rounded-[11px]"
               : compact
-                ? "relative w-full flex-col rounded-[11px] " + (skipped ? "pt-24" : "pt-14")
-                : portrait
-                  ? narrow
-                    ? "relative aspect-[3/4] max-h-[min(44dvh,var(--player-limit,44dvh))] min-h-[min(15rem,var(--player-limit,15rem))] w-full rounded-[11px]"
-                    : "relative aspect-[3/4] max-h-[68dvh] min-h-60 w-full rounded-[11px]"
-                  : "relative aspect-video max-h-[min(68vh,var(--player-limit,68vh))] min-h-[min(15rem,var(--player-limit,15rem))] w-full rounded-[11px]")
+                ? "relative w-full flex-col rounded-[11px] pt-14"
+                : gap
+                  ? "relative w-full rounded-[11px]"
+                  : portrait
+                    ? narrow
+                      ? "relative aspect-[3/4] max-h-[min(44dvh,var(--player-limit,44dvh))] min-h-[min(15rem,var(--player-limit,15rem))] w-full rounded-[11px]"
+                      : "relative aspect-[3/4] max-h-[68dvh] min-h-60 w-full rounded-[11px]"
+                    : "relative aspect-video max-h-[min(68vh,var(--player-limit,68vh))] min-h-[min(15rem,var(--player-limit,15rem))] w-full rounded-[11px]")
         }
       >
         {playable &&
@@ -1506,7 +1516,11 @@ export function Playback({
           <div
             role="status"
             style={statusPadding}
-            className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-b from-zinc-900 to-black px-3 pb-24 text-center text-xs tabular-nums @min-[32rem]:pb-16 @md:gap-2"
+            className={cn(
+              "flex w-full flex-col items-center justify-center gap-1 bg-gradient-to-b from-zinc-900 to-black px-3 pt-14 pb-24 text-center text-xs tabular-nums @min-[32rem]:pb-16 @md:gap-2",
+              // 普通缺口页至少保留原画幅，内容较高时撑开，给顶部操作和底部进度条留位。
+              theater || fullscreen ? "min-h-full" : "min-h-[clamp(15rem,56.25cqw,68vh)]",
+            )}
           >
             <p className="flex items-center gap-2 text-sm font-medium @md:text-base">
               <CircleAlert aria-hidden className="size-4 text-amber-400 @md:size-5" />
@@ -1626,7 +1640,7 @@ export function Playback({
         )}
         <div
           className={cn(
-            "player-actions pointer-events-none absolute inset-x-2 @max-[20rem]:inset-x-1 @max-[20rem]:gap-0.5 top-2 flex items-center gap-1 text-xs transition-opacity [&>*]:pointer-events-auto",
+            "player-actions pointer-events-none absolute inset-x-2 @max-[20rem]:inset-x-1 @max-[20rem]:gap-0.5 @max-[32rem]:top-1 top-2 flex items-center gap-1 text-xs transition-opacity [&>*]:pointer-events-auto",
             controlsHidden &&
               "opacity-0 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100 [&:not(:has([data-state=open],:focus-visible))>*]:pointer-events-none",
           )}
@@ -1650,29 +1664,34 @@ export function Playback({
               <span className="@max-[36rem]:sr-only">{compact ? "展开画面" : "收起画面"}</span>
             </button>
           )}
-          {skipped && (
+          {skipped && skippedDuration && (
             <button
               type="button"
               aria-label="回看缺口"
-              title={"回到 " + shown(skipped.start, true) + " 查看原始缺口"}
-              className={cn(
-                "inline-flex min-h-8 min-w-0 flex-wrap items-center justify-center gap-x-2 rounded-control bg-black/75 px-2 text-white hover:bg-black/90 pointer-coarse:min-h-11",
-                compact
-                  ? "absolute top-full left-0 z-10"
-                  : "@max-[36rem]:absolute @max-[36rem]:top-12 @max-[36rem]:left-0",
-              )}
+              title={
+                "已略过 " +
+                skippedDuration +
+                "，回到 " +
+                shown(skipped.start, true) +
+                " 查看原始缺口"
+              }
+              className="inline-flex min-h-8 min-w-0 flex-wrap items-center justify-center gap-x-2 rounded-control bg-black/75 px-2 text-white hover:bg-black/90 @max-[24rem]:px-0.5 @max-[24rem]:text-[11px] pointer-coarse:min-h-11"
               onClick={() => jump(skipped.start, false)}
             >
-              <span role="status">
+              <span role="status" className="@max-[24rem]:leading-3.5">
                 已略过{" "}
-                {gapDuration({
-                  kind: "GAP",
-                  segment_id: null,
-                  start_ms: skipped.start,
-                  end_ms: skipped.end,
-                })}
+                {skipped.end - skipped.start >= 60000 ? (
+                  <>
+                    <span className="@max-[24rem]:hidden">{skippedDuration}</span>
+                    <span className="hidden @max-[24rem]:block">
+                      {clock(skipped.end - skipped.start)}
+                    </span>
+                  </>
+                ) : (
+                  skippedDuration
+                )}
               </span>
-              <span className="text-sky-300">回看缺口</span>
+              <span className="shrink-0 text-sky-300">回看缺口</span>
             </button>
           )}
           <div className="ml-auto flex shrink-0 items-center rounded-full bg-black/65 p-0.5 text-white shadow-sm ring-1 ring-inset ring-white/15">
@@ -1855,25 +1874,25 @@ export function Playback({
                   返回直播
                 </button>
               )}
-              {!audio && (
-                <button
-                  type="button"
-                  aria-label="字幕"
-                  aria-pressed={subtitlesEnabled}
-                  title={subtitlesEnabled ? "关闭字幕" : "开启字幕"}
-                  className={cn(
-                    iconButton,
-                    "ml-auto transition-colors aria-pressed:text-sky-300 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
-                  )}
-                  onClick={() => {
-                    setSubtitlesEnabled(!subtitlesEnabled);
-                    rememberSubtitles(!subtitlesEnabled);
-                  }}
-                >
-                  {subtitlesEnabled ? <Captions aria-hidden /> : <CaptionsOff aria-hidden />}
-                </button>
-              )}
             </div>
+            {!audio && (
+              <button
+                type="button"
+                aria-label="字幕"
+                aria-pressed={subtitlesEnabled}
+                title={subtitlesEnabled ? "关闭字幕" : "开启字幕"}
+                className={cn(
+                  iconButton,
+                  "transition-colors aria-pressed:text-sky-300 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+                )}
+                onClick={() => {
+                  setSubtitlesEnabled(!subtitlesEnabled);
+                  rememberSubtitles(!subtitlesEnabled);
+                }}
+              >
+                {subtitlesEnabled ? <Captions aria-hidden /> : <CaptionsOff aria-hidden />}
+              </button>
+            )}
             <div className="ml-auto flex shrink-0 items-center gap-0.5 @md:gap-2">
               <div className="flex shrink-0 items-center">
                 <button
