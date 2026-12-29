@@ -339,7 +339,17 @@ def test_split_excerpt_keeps_page_navigation_and_detail_sources_distinct(
 
 @pytest.mark.parametrize(
     ("value", "offset"),
-    [("123.45亿元", 2), ("15％", 2), ("12月27日", 4), ("沪深300", 3)],
+    [
+        ("123.45亿元", 2),
+        ("15％", 2),
+        ("12月27日", 4),
+        ("沪深300", 3),
+        ("3500 点", 5),
+        ("−5.2 ％", 5),
+        ("12 月 28 日", 5),
+        ("5万亿元", 2),
+        ("5个百分点", 2),
+    ],
 )
 @pytest.mark.parametrize("limit", [75, 20_000])
 def test_local_excerpt_does_not_split_numeric_sources_at_reading_boundaries(
@@ -443,4 +453,40 @@ def test_local_navigation_budget_preserves_pages_and_refuses_impossible_merge(
     assert sum(key.startswith("chapter_merge:") for key in stage.saved) == (
         2 if case == "merge" else 0
     )
+    run.assert_not_called()
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_numeric_boundary_resume_keeps_exact_supplement_and_rejects_edits(
+    legacy: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frozen = _fixture(2)
+    a, b = frozen.coverage.lines
+    prefix = "文" * 19_998
+    b = b.model_copy(update={"text": prefix + "5万亿元。"})
+    coverage = frozen.coverage.model_copy(update={"lines": (a, b)})
+    frozen = replace(frozen, coverage=coverage)
+    page = chapter_page(coverage, coverage.lines)
+    plan = Plan(draft("PT-010"), frozen.summary, coverage.content_id, frozen=frozen, node=page)
+    stage, run, _ = _execution(plan, _task(plan, "RUNNING"), None, monkeypatch)
+    output = _chapter([str(a.anchor_id)])
+    output["limitations"] = [LOCAL_CHAPTER_NOTE]
+    # 旧版在“5万”处截断，新版完整保留“5万亿元”。两者都须逐段精确匹配原文。
+    parts = (prefix + "5万", "亿元。") if legacy else (prefix, "5万亿元。")
+    for text in parts:
+        part = _chapter([str(b.anchor_id)])["sections"][0]
+        output["sections"].append({**part, "heading": "逐字稿原文", "text": text})
+    key = "chapter_page:0"
+    stage.saved[key] = {
+        "digest": frozen.digest,
+        "run_id": str(uuid4()),
+        "output": output,
+        "model_failure": "uncited_chapter_anchors",
+        "local": True,
+        "local_anchor_refs": [str(b.anchor_id)],
+    }
+    assert asyncio.run(stage.call(key, page)) == output
+    output["sections"][-1]["text"] = "美元。"
+    with pytest.raises(ValueError, match="摘录与冻结原文不一致"):
+        asyncio.run(stage.call(key, page))
     run.assert_not_called()

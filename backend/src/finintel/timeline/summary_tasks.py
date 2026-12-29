@@ -1,6 +1,7 @@
 """PT-010 三个业务阶段。自动分页、归并和详述分组按请求接续。"""
 
 import asyncio
+import re
 from dataclasses import replace
 from typing import Any
 from uuid import UUID
@@ -22,7 +23,7 @@ from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import TaskDraft
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
-from finintel.summary_numbers import INDEX_NAME, NUMBER, numbers, unsupported_fields
+from finintel.summary_numbers import TOKEN, numbers, unsupported_fields
 
 from . import edition
 from .analysis import AnalysisHandler, Plan
@@ -300,12 +301,19 @@ def chapter_page(coverage: Coverage, lines: tuple[Line, ...]) -> SummaryNode:
     return SummaryNode(lines, payload, False)
 
 
-def _excerpt_end(text: str, start: int, limit: int) -> int:
+# 仅回验旧补引检查点时使用当时的分片边界，不能用旧规则放行模型输出。
+_LEGACY_BOUNDARIES = (
+    re.compile(r"[+-]?\d+(?:[.,]\d+)*(?:月\d+日?|%|％|亿元|万元|元|亿|万|年|日|点)?"),
+    re.compile(r"(?:沪深|中证|上证|深证|科创|创业板|北证)\s*\d{2,4}"),
+)
+
+
+def _excerpt_end(text: str, start: int, limit: int, *, legacy: bool) -> int:
     """沿用阅读端的数字和指数识别，避免截出原文中不存在的半个数值。"""
     end = min(start + limit, len(text))
     if end == len(text):
         return end
-    for pattern in (NUMBER, INDEX_NAME):
+    for pattern in _LEGACY_BOUNDARIES if legacy else (TOKEN,):
         for token in pattern.finditer(text, start):
             if token.start() >= end:
                 break
@@ -317,7 +325,7 @@ def _excerpt_end(text: str, start: int, limit: int) -> int:
     return end
 
 
-def chapter_excerpt(lines: tuple[Line, ...]) -> Output:
+def chapter_excerpt(lines: tuple[Line, ...], *, legacy: bool = False) -> Output:
     """按 report v1 的引用数和正文长度分组，摘要只引用首条原文。"""
     if not lines or any(not line.text.strip() for line in lines):
         raise ValueError("分章摘录缺少采用稿正文")
@@ -336,7 +344,7 @@ def chapter_excerpt(lines: tuple[Line, ...]) -> Output:
         # 单条采用稿也可能超出小节长度。只切摘录正文，每段仍回查同一原始锚点。
         start = 0
         while start < len(line.text):
-            end = _excerpt_end(line.text, start, text_limit)
+            end = _excerpt_end(line.text, start, text_limit, legacy=legacy)
             sections.append(
                 {
                     "heading": "逐字稿原文",
@@ -348,7 +356,7 @@ def chapter_excerpt(lines: tuple[Line, ...]) -> Output:
             )
             start = end
     first = lines[0].text
-    brief = first[: _excerpt_end(first, 0, 75)]
+    brief = first[: _excerpt_end(first, 0, 75, legacy=legacy)]
     return {
         "title": "逐字稿摘录",
         "brief": "原文摘录：" + brief,
@@ -398,8 +406,12 @@ def _check_supplement(step: Output, lines: tuple[Line, ...]) -> None:
     ):
         raise ValueError("分章检查点缺少补引来源")
     output = step["output"]
-    local = chapter_excerpt(tuple(x for x in lines if str(x.anchor_id) in refs))
+    missing = tuple(x for x in lines if str(x.anchor_id) in refs)
+    local = chapter_excerpt(missing)
     tail = len(local["sections"])
+    if output["sections"][-tail:] != local["sections"]:
+        local = chapter_excerpt(missing, legacy=True)
+        tail = len(local["sections"])
     model_refs = {r for s in output["sections"][:-tail] for r in s["anchor_refs"]}
     if (
         refs != [str(x.anchor_id) for x in lines if str(x.anchor_id) not in model_refs]

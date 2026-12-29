@@ -4,15 +4,34 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-# 比较原文中的完整数值和单位，避免把 15% 的尾数当成 5%。
-NUMBER = re.compile(r"[+-]?\d+(?:[.,]\d+)*(?:月\d+日?|%|％|亿元|万元|元|亿|万|年|日|点)?")
-INDEX_NAME = re.compile(r"(?:沪深|中证|上证|深证|科创|创业板|北证)\s*\d{2,4}")
+# 仅折叠数值内部的排版差异。换行可能是本地摘录中两条不同的原文。
+_SPACE = r"[ \t\u00a0\u3000]*"
+_UNIT = (
+    r"[%％]|个百分点|个?基点|年|日|号|点|倍|月"
+    rf"|(?:万{_SPACE}亿|亿|万)(?:{_SPACE}(?:美元|港元|元|股))?|美元|港元|元|股"
+)
+# 带日期的月份优先匹配。避免将“12月15%”里的涨幅吞成日期。
+_DAY = rf"\d{{1,2}}(?:{_SPACE}[日号]|(?!\d|[.．,]\d|{_SPACE}(?:{_UNIT})))"
+# 只豁免完整的常见指数名。不能删除“上证3500点”的点位或截掉长数字的前缀。
+_INDEX = (
+    rf"(?:沪深{_SPACE}300|中证{_SPACE}(?:1000|2000|500|800|100)"
+    rf"|上证{_SPACE}(?:50|180|380)|深证{_SPACE}100|(?:科创|创业板|北证){_SPACE}50)"
+    rf"(?!\d|[.．,]\d|{_SPACE}(?:{_UNIT}))"
+)
+_VALUE = (
+    rf"(?:[+\-＋－−]{_SPACE})?\d+(?:[.．,]\d+)*"
+    rf"(?:{_SPACE}(?:月{_SPACE}{_DAY}|{_UNIT}))?"
+)
+TOKEN = re.compile(rf"(?P<index>{_INDEX})|(?P<value>{_VALUE})")
+_FORMAT = str.maketrans("．％＋－−０１２３４５６７８９", ".%+--0123456789", " \t\u00a0\u3000")
 
 
 def numbers(text: str) -> set[str]:
-    # 沪深300、中证1000等是指数名称的一部分，不是金额、日期或涨跌数值。
-    normalized = INDEX_NAME.sub("", text.replace("％", "%"))
-    return set(NUMBER.findall(normalized))
+    return {
+        token["value"].translate(_FORMAT)
+        for token in TOKEN.finditer(text)
+        if token.lastgroup == "value"
+    }
 
 
 def unsupported_fields(report: Mapping[str, Any], sources: Mapping[str, set[str]]) -> list[str]:

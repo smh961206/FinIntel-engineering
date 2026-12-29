@@ -133,7 +133,7 @@ def published_summary(payload: dict[str, object]) -> LiveTranscriptSummary:
 
 
 ASSEMBLY_NOTE = "整场综合输出截断，按已校验分章汇编，未再次调用模型。"
-PROJECTION = "topic-brief-v3"
+PROJECTION = "topic-brief-v4"
 
 
 def partial_summary(result: ReplayReport) -> bool:

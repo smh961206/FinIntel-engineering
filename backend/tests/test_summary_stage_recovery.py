@@ -551,7 +551,7 @@ def test_rejected_host_output_clears_only_its_inflight_step(
 
 
 @pytest.mark.parametrize("repaired", [True, False])
-@pytest.mark.parametrize("fault", ["omission", "number", "overflow"])
+@pytest.mark.parametrize("fault", ["omission", "number", "points", "overflow"])
 def test_page_citation_repair_runs_once_in_real_agent_loop(repaired: bool, fault: str) -> None:
     frozen = _fixture(2)
     coverage = frozen.coverage
@@ -572,8 +572,10 @@ def test_page_citation_repair_runs_once_in_real_agent_loop(repaired: bool, fault
         if not correct:
             if fault == "omission":
                 result = _chapter(["s1"])
-            elif fault == "number":
-                result["sections"][0]["text"] = "未证实的涨幅15%"
+            elif fault in ("number", "points"):
+                result["sections"][0]["text"] = (
+                    "未证实的涨幅15%" if fault == "number" else "上证3500点"
+                )
             else:
                 result["sections"][0]["anchor_refs"] = ["s1"] * 50 + ["s2"]
         return SimpleNamespace(
@@ -601,9 +603,10 @@ def test_page_citation_repair_runs_once_in_real_agent_loop(repaired: bool, fault
     if fault == "omission":
         assert "uncited_chapter_anchors" in feedback
         assert "s2" in feedback
-    elif fault == "number":
+    elif fault in ("number", "points"):
         assert "summary_number@sections.0.text" in feedback
         assert "15%" not in feedback
+        assert "3500" not in feedback
     else:
         assert "sections.0.anchor_refs" in feedback
         assert "每节最多 50 条" in feedback

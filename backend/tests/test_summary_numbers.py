@@ -129,3 +129,134 @@ def test_short_ref_source_map_must_match_frozen_anchors(defect: str) -> None:
             SemanticContext(env, None, NO_TOOLS),
             schema_path="report",
         )
+
+
+# 同组正反例复用于模型检查和正式阅读。第二条故意包含目标值，不能替第一条作证。
+@pytest.mark.parametrize(
+    ("source", "statement", "supported"),
+    [
+        ("上证收盘", "上证3500点", False),
+        ("上证3500点", "上证3600点", False),
+        ("上证收盘", "上证3500", False),
+        ("上证收盘", "上证50点", False),
+        ("中证收盘", "中证500.25点", False),
+        ("沪深成交", "沪深300亿元", False),
+        ("中证收盘为5", "中证10005", False),
+        ("降幅5%", "降幅−5％", False),
+        ("收益5", "收益5 %", False),
+        ("增幅5", "增幅5个百分点", False),
+        ("调整5个基点", "调整5个百分点", False),
+        ("金额5万", "金额5万亿元", False),
+        ("数量5亿股", "金额5亿美元", False),
+        ("金额5美元", "金额5港元", False),
+        ("计划在12日", "计划在12月", False),
+        ("计划在12", "计划在12月", False),
+        ("年份2026", "年份2026 年", False),
+        ("涨幅15%", "涨幅5%", False),
+        ("预计2026年", "预计2027年", False),
+        ("沪深市场", "沪深300ETF", True),
+        ("市场表现", "上证50与中证1000", True),
+        ("收盘3500点", "上证3500点", True),
+        ("预计2026 年", "预计2026年", True),
+        ("成交5 亿元", "成交5亿元", True),
+        ("下调−5.2 ％", "下调-5.2%", True),
+        ("预计12 月 28 日", "预计12月28日", True),
+        ("变化5 个百分点", "变化5个百分点", True),
+        ("沪深300涨15％", "涨15%", True),
+    ],
+)
+def test_cited_number_replay(source: str, statement: str, supported: bool) -> None:
+    from finintel.ai.errors import SemanticValidationError
+    from finintel.ai.validation import SemanticContext
+    from finintel.timeline.edition import compact_envelope, restore
+    from finintel.timeline.summary_tasks import chapter_page, supplement_chapter
+    from finintel.timeline.summary_view import summary_view
+    from finintel.timeline.transcript_final import NO_TOOLS, ReplayReport, analysis_envelope
+    from test_ai_strict_validation import validator
+    from test_summary_stage_recovery import _chapter, _fixture
+
+    frozen = _fixture(2)
+    lines = tuple(
+        line.model_copy(update={"text": text, "raw_text": statement})
+        for line, text in zip(frozen.coverage.lines, [source, statement], strict=True)
+    )
+    coverage = frozen.coverage.model_copy(update={"lines": lines})
+    page = chapter_page(coverage, lines)
+    env = compact_envelope(analysis_envelope(frozen.summary, coverage, lines, page.payload))
+    output = _chapter(["s1"])
+    output["sections"][0]["text"] = statement
+    model = restore(output, env)
+    output["sections"] += _chapter(["s2"])["sections"]
+
+    def validate() -> None:
+        validator().semantic(
+            "PT-010", output, SemanticContext(env, None, NO_TOOLS), schema_path="report"
+        )
+
+    if supported:
+        validate()
+        supplemented, refs = supplement_chapter(lines, model)
+        assert refs == [str(lines[1].anchor_id)]
+        assert supplemented["sections"][0] == model["sections"][0]
+    else:
+        with pytest.raises(SemanticValidationError, match=r"summary_number@sections\.0\.text"):
+            validate()
+        with pytest.raises(ValueError, match="分章数字"):
+            supplement_chapter(lines, model)
+
+    # 完整检查点不触发重新调用。阅读时按句过滤，原引用及仍有依据的句子保留。
+    model["sections"][0]["text"] = "关注收盘。" + statement + "。"
+    replay = ReplayReport(
+        input_hash=frozen.digest,
+        prompt_versions={},
+        coverage=coverage,
+        timeline=(),
+        chapters=(),
+        coverage_notes=(),
+        report=model,
+        limitations=(),
+    )
+    view = summary_view(replay, session_id=coverage.session_id, content_id=coverage.content_id)
+    assert view.sections[0].text == ("关注收盘。" + statement + "。" if supported else "关注收盘。")
+    assert view.sections[0].anchor_ids == (lines[0].anchor_id,)
+    assert bool(view.limitations) is not supported
+
+
+def test_numbers_never_join_neighbors_or_swallow_a_following_amount() -> None:
+    assert numbers("12月15%，12月3500点") == {"12月", "15%", "3500点"}
+    assert numbers("5\n亿元") == {"5"}
+    assert numbers("1沪深300ETF涨2%") == {"1", "2%"}
+    assert numbers("１．５％") == {"1.5%"}
+    assert numbers("5 亿 美元") == {"5亿美元"}
+
+
+def test_older_frozen_view_is_read_without_reprojecting_or_changing_its_version() -> None:
+    from finintel.ai.resources import canonical_sha256
+    from finintel.timeline.summary_view import published_summary, summary_view
+    from finintel.timeline.transcript_final import ReplayReport
+    from test_summary_stage_recovery import _chapter, _fixture
+
+    frozen = _fixture(1)
+    coverage = frozen.coverage
+    output = _chapter([str(coverage.lines[0].anchor_id)])
+    output["sections"][0]["text"] = "关注收盘。上证3500点。"
+    replay = ReplayReport(
+        input_hash=frozen.digest,
+        prompt_versions={},
+        coverage=coverage,
+        timeline=(),
+        chapters=(),
+        coverage_notes=(),
+        report=output,
+        limitations=(),
+    )
+    current = summary_view(replay, session_id=coverage.session_id, content_id=coverage.content_id)
+    assert current.sections[0].text == "关注收盘。"
+    payload = replay.model_dump(mode="json")
+    old_version = canonical_sha256({"projection": "topic-brief-v3", "result": payload})
+    assert current.version != old_version
+    old = current.model_dump(mode="json")
+    old.update(simulated=False, version=old_version, limitations=[])
+    old["sections"][0]["text"] = output["sections"][0]["text"]
+    payload.update(projection="topic-brief-v3", simulated=False, view=old)
+    assert published_summary(payload).model_dump(mode="json") == old
