@@ -112,6 +112,8 @@ PYTHONPATH=backend/src:backend/tests:scripts backend/.venv/bin/python -B -m pyte
 
 ## 直播校对和语义分段
 
+在主线运行录制保护检查，空闲时执行 `bash scripts/test_m1_pipeline.sh --audio-batches`。使用合成 PCM、临时 PG17、FFmpeg 和 HTTP Mock，按[同源分批对照](M1-03/audio-batches-20261230.md)逐一核验三种分组的整批与逐批到件。只检查请求、邻文、样本、回执和费用边界，无需平台授权或模型访问。
+
 录制保护通过后执行 `bash scripts/test_m1_pipeline.sh --correction-isolation`。使用临时 PG17、HTTP 替身及两个独立进程验证[跨场校对、重做和实体交接](M1-03/correction-isolation-20261228.md)。
 
 按 [ADR-304](../adr/ADR-304.md) 核对 M1-03、M1-04、M1-08 和 M3-01。未来 M2-03 复用这些约束。只在现行任务字段登记保留、暂缓和取消的状态，历史验收记录不作新待办。
