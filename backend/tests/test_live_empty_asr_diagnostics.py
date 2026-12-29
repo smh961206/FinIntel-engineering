@@ -48,7 +48,9 @@ def _empty(level: int, *, gain: bool = False) -> ASRResponse:
         usage=ProviderUsage(audio_seconds=Decimal(1), requests=1),
         actual_cost=Decimal("0.01"),
         cost_currency="CNY",
-        audio_quality=asdict(quality),
+        audio_quality=asdict(quality)
+        if gain
+        else {**asdict(quality), "gain_changes_pcm": enhance_pcm16(wav)[0] != wav},
     )
 
 
@@ -67,12 +69,11 @@ def test_pcm_around_minus_60_dbfs_is_only_a_recovery_signal(level: int, recover:
     assert not verified_empty_asr(response.audio_quality, "VALIDATED")
 
 
-def test_zero_gain_can_repeat_identical_pcm_under_adr_246() -> None:
-    # 留存现行规则的风险样本。只在内存中对比输入，不发起第二次识别。
+def test_zero_gain_cannot_repeat_identical_pcm_under_adr_246() -> None:
     initial = _empty(4096)
     original = _wav(4096)
     enhanced, quality = enhance_pcm16(original)
-    assert persistence._needs_empty_recovery(initial)
+    assert not persistence._needs_empty_recovery(initial)
     assert quality.gain_db == 0
     assert enhanced == original
 

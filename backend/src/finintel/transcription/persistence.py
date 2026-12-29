@@ -148,7 +148,7 @@ def _empty_recovery_request(
 
 
 def _needs_empty_recovery(response: ASRResponse) -> bool:
-    """非数字静音的实际空响应才允许自动补调，避免为真实静音重复付费。"""
+    """只有原声空响应且实际增益会改变采样时，才允许自动补调。"""
     if response.text.strip() or not response.audio_quality:
         return False
     rms = response.audio_quality.get("rms_dbfs")
@@ -156,6 +156,7 @@ def _needs_empty_recovery(response: ASRResponse) -> bool:
         isinstance(rms, (int, float))
         and not isinstance(rms, bool)
         and rms >= EMPTY_RECOVERY_MIN_RMS_DBFS
+        and response.audio_quality.get("gain_changes_pcm") is True
     )
 
 
