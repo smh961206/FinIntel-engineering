@@ -215,7 +215,7 @@ def task_risks(tasks: list[dict[str, Any]], at: int, issues: Issues) -> None:
     seen = set()
     for row in tasks:
         require(
-            set(row)
+            set(row) - {"available_us"}
             == {
                 "id",
                 "stage",
@@ -278,6 +278,8 @@ def task_risks(tasks: list[dict[str, Any]], at: int, issues: Issues) -> None:
         ):
             require(type(row[field]) is int and row[field] >= 0)
         require(0 < row["created_us"] <= row["updated_us"] <= at)
+        if "available_us" in row:
+            require(type(row["available_us"]) is int and 0 < row["available_us"] < 2**53)
         require(type(row["hold"]) is bool and type(row["lease_error"]) is bool)
         if row["unknown"] or row["submitted"] or row["hold"]:
             issues["unknown_fees"] = "存在已提交、未知或待对账调用，包括已结束任务的历史尝试"

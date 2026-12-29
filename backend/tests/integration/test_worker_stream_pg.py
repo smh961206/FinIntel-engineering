@@ -150,8 +150,10 @@ async def _waves(batch: backlog.Batch, *, arrivals: int, long_window: bool = Fal
             assert observed["elapsed_s"] >= 600
             assert observed["exit_code"] == 3
             assert observed["alerts"] == ["stalled_tasks", "sustained_backlog_growth"]
-            assert observed["old"]["unfinished"] == 2
-            assert observed["new"]["unfinished"] == 80
+            assert observed["old"]["unfinished"] == observed["old"]["due_waiting"] == 2
+            assert observed["old"]["oldest_due"]["due_wait_s"] >= 600
+            assert observed["new"]["unfinished"] == observed["new"]["due_waiting"] == 80
+            assert observed["new"]["future_waiting"] == 0
             assert observed["stages"]["other"]["backlog_delta"] == 40
 
         # 停止注入后仍按原限额收尾。核验范围完成不能代替队列清空。

@@ -411,3 +411,15 @@ def test_later_registration_is_not_a_new_attempt(
     issues = blocked(capsys, arguments(tmp_path, jobs=jobs))
     assert "queue_owner_missing" in issues
     assert "late_attempt" not in issues
+
+
+@pytest.mark.parametrize("value", [NOW, NOW + 3600_000_000, -1, 0, True, "later"])
+def test_optional_availability_is_checked_without_ignoring_fee_risk(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], value: object
+) -> None:
+    result = blocked(capsys, arguments(tmp_path, baseline=snapshot(available_us=value, unknown=1)))
+    if type(value) is int and value > 0:
+        assert "baseline_invalid" not in result
+        assert "unknown_fees" in result
+    else:
+        assert "baseline_invalid" in result

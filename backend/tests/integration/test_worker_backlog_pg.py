@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import json
 import os
@@ -22,6 +23,7 @@ import pytest
 from psycopg.pq import TransactionStatus
 from psycopg.types.json import Jsonb
 from test_runtime_integration import connect, draft
+from test_worker_catchup_pg import _isolated_database, _runtime
 
 pytestmark = [
     pytest.mark.integration,
@@ -180,7 +182,8 @@ class Batch:
             )
             self.writer.execute(
                 """UPDATE finintel.tasks SET state='CANCELLED',updated_at=now()
-                   WHERE id=ANY(%s::uuid[]) AND state IN ('QUEUED','RUNNING')""",
+                   WHERE id=ANY(%s::uuid[])
+                     AND state IN ('QUEUED','RUNNING','PENDING','RETRY_WAITING')""",
                 (self.ids,),
             )
 
@@ -313,3 +316,34 @@ def test_read_only_snapshot_rejects_unseen_completion_from_earlier_transaction(
     result = batch.script.report(later, baseline)
     assert result["exit_code"] == 3
     assert "cohort_mismatch" in result["alerts"]
+
+
+def test_retry_time_agrees_with_scheduler_after_restart(batch: Batch) -> None:
+    asyncio.run(_scheduled_retry(batch))
+
+
+async def _scheduled_retry(batch: Batch) -> None:
+    async with _isolated_database() as database:
+        future = batch.add(ASR, "RETRY_WAITING", sequence_no=1)
+        ready = batch.add(ASR, "PENDING", sequence_no=2)
+        batch.writer.execute(
+            """UPDATE finintel.tasks SET priority=95, available_at=now()+interval '1 hour'
+               WHERE id=%s""",
+            (future,),
+        )
+        base = batch.observe()
+        assert await _runtime(database)._waiting_task_ids(limit=4) == [ready]
+        assert await _runtime(database)._waiting_task_ids(limit=4) == [ready]
+        current = batch.observe(base)
+        report = batch.script.report(current, base)
+        assert report["exit_code"] == 2
+        assert report["old"]["unfinished"] == 2
+        assert report["old"]["future_waiting"] == report["old"]["due_waiting"] == 1
+        assert report["old"]["oldest_due"]["sequence_no"] == 2
+        # 仅移动临时库中合成任务的到期时间，发布脚本仍使用 PG 语句时钟。
+        batch.writer.execute("UPDATE finintel.tasks SET available_at=now() WHERE id=%s", (future,))
+        assert set(await _runtime(database)._waiting_task_ids(limit=4)) == {ready, future}
+        after = batch.script.report(batch.observe(base), base)
+        assert after["old"]["future_waiting"] == 0
+        assert after["stages"][ASR]["old"]["due_waiting"] == 2
+        assert after["exit_code"] == 2
