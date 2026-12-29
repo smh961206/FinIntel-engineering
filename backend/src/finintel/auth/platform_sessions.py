@@ -616,7 +616,9 @@ class PlatformSessions:
         token = douyin_guard.set(recheck) if platform == "douyin" else None
         try:
             if guard:
-                await guard()
+                # 目标复核本身可能等待数据库。在此期间租约可能失效或凭证已轮换。
+                # 首次读取和浏览器内排队后的读取执行相同的复核。
+                await recheck()
             return await operation(state)
         except Unauthorized:
             # 身份复核使用独立上下文，不能继承即将失效的业务租约和目标守卫。

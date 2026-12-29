@@ -1178,6 +1178,7 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
+    recheck_guard_20261230: AT-018、AT-059 授权前置在首次只读请求等待目标检查后再次核对租约。双平台各两种通道覆盖撤销、轮换、到期和作废。未触发实际平台验证，见 M1-02/guard-20261230.md。
     archive_idle_20261230: AT-003、AT-005 关场夹具按整库保护隔离。双平台封存、B 站重连和分卷损坏 6 项定向回归通过，合成数据不计入自然实播验收。见 M1-02/archive-idle-20261230.md。
     cooldown_unlink_20261230: ffe8dd15 已合并推送，本机 API 与 Collector 逐台部署，6 个账号已刷新。归档和迟到限频保留平台等待。AT-058 双平台临时库 16 项、权限及账号 38 项、离线 336 项通过。待真实作品分页与联合调度，见 M1-02/cooldown-20261230.md。
     diagnostic_release_20261229: 22:51 仅切换 Collector，取流和封存诊断 717b2aea 已上线。候选包回归 74 项通过。双平台 6 个账号均刷新，25 次离线观测无重叠或报错。待新版自然开播、重连封存及独立应录对照。见 docs/development/M1-02/closeout-audit-20261229.md。
@@ -1226,6 +1227,7 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
     douyin_monitor_acceptance: 2026-12-18 为未开播观测，后续实播见 M1-02/completion-audit.md 与 M1-live-audit-20261226.md。自然触发本人验证后的原任务恢复仍待 AT-018 验收。
     evidence:
+      - docs/development/M1-02/guard-20261230.md
       - docs/development/M1-02/archive-idle-20261230.md
       - docs/development/M1-02/cooldown-20261230.md
       - docs/development/M1-06/settings-repair-20261229.md
