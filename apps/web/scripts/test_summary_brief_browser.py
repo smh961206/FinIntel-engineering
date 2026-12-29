@@ -43,6 +43,8 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "started_at": "2026-12-24T00:00:00Z",
         "ended_at": "2026-12-24T01:04:02Z",
         "recorded_ms": 3_842_000,
+        "recording_elapsed_ms": 3_842_680,
+        "recording_validation_state": "PARTIAL",
         "lag_ms": None,
         "revision": 1,
         "detected_at": "2026-12-24T00:00:00Z",
@@ -71,6 +73,10 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "recording_quality": {
             "runs": 1,
             "verified_gap_count": 1,
+            "last_protocol": "FLV",
+            "first_media_ms": 702,
+            "last_recovery_ms": None,
+            "longest_receipt_interval_ms": None,
             "verified_gap_ms": 523,
             "incomplete": False,
             "dns_failed_candidates": 0,
@@ -386,6 +392,22 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     )
     expect(dialog).to_contain_text("00:17:49.973–00:18:01.655")
     expect(dialog).to_contain_text("已登记但转写待核验")
+    expect(dialog.get_by_text("部分分片待复核")).to_be_visible()
+    expect(dialog.get_by_text("时间轴跨度", exact=True)).to_be_visible()
+    verify_panel = dialog.get_by_role("tabpanel", name="核验详情")
+    assert verify_panel.evaluate("""panel =>
+        [panel, ...panel.querySelectorAll('section,dl,dd')].every(
+            el => el.scrollWidth <= el.clientWidth + 1 && !el.innerText.includes('NaN')
+        ) && panel.parentElement.scrollTop === 0""")
+    recording = verify_panel.get_by_role(
+        "heading", name="录制结果与核验"
+    ).bounding_box()
+    audio = verify_panel.get_by_role("heading", name="音频登记与转写").bounding_box()
+    assert recording and audio
+    if width >= 768:
+        assert abs(recording["y"] - audio["y"]) < 1 and recording["x"] < audio["x"]
+    else:
+        assert recording["y"] < audio["y"] and abs(recording["x"] - audio["x"]) < 1
     expect(dialog).not_to_contain_text("转写失败待处理")
     assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
     page.keyboard.press("Escape")

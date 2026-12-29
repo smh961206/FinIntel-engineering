@@ -76,7 +76,7 @@ function Metrics({
         const n = values[k];
         if (!n)
           return nonzero ? null : (
-            <span className="text-muted" key={k}>
+            <span className="inline-flex min-h-6 items-center text-muted" key={k}>
               {labels[k]} 0 {k === "extra" || k === "executions" ? "次" : "项"}
             </span>
           );
@@ -248,6 +248,7 @@ export function ProgressPanel({
             ? "本场处理概况"
             : "直播中";
   const expanded = (key: string, initial = false) => view.expanded[key] ?? initial;
+  const historyOpen = expanded("history");
   const toggle = (key: string, initial = false) =>
     update({ ...view, expanded: { ...view.expanded, [key]: !expanded(key, initial) } });
   return (
@@ -468,28 +469,55 @@ export function ProgressPanel({
           );
         })}
       </ul>
-      <button
-        type="button"
-        aria-expanded={expanded("history")}
-        onClick={() => toggle("history")}
-        className="flex w-full flex-wrap items-center justify-between gap-1 text-xs text-secondary"
-      >
-        <span className="inline-flex items-center gap-1">
-          历史记录{" "}
-          <ChevronDown aria-hidden className={cn("size-4", expanded("history") && "rotate-180")} />
-        </span>
-        <span>
-          追加重试 {all.extra} 次 · 已恢复 {all.restored} 项
-        </span>
-      </button>
-      {expanded("history") && (
-        <div className="space-y-2">
-          <Metrics id={id} values={all} keys={history} />
-          <p className="text-xs text-muted">
-            执行次数包含重试。历史失败包含已恢复任务。点击次数按任务去重查看，已恢复和已替代不重复计入当前任务。
-          </p>
-        </div>
-      )}
+      <div className="rounded-lg border border-border text-xs">
+        <button
+          type="button"
+          aria-expanded={historyOpen}
+          onClick={(event) => {
+            const historyPanel = event.currentTarget.parentElement;
+            toggle("history");
+            if (!historyOpen) {
+              requestAnimationFrame(() => historyPanel?.scrollIntoView({ block: "nearest" }));
+            }
+          }}
+          className="flex min-h-10 w-full flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:bg-surface-muted"
+        >
+          <span className="inline-flex items-center gap-1 font-medium">
+            历史记录
+            <ChevronDown
+              aria-hidden
+              className={cn("size-4 text-secondary", historyOpen && "rotate-180")}
+            />
+          </span>
+          {!historyOpen && (
+            <span className="flex flex-wrap gap-x-3 gap-y-1 tabular-nums text-secondary">
+              <span>累计执行 {all.executions} 次</span>
+              {all.extra > 0 && <span>追加重试 {all.extra} 次</span>}
+              {all.restored > 0 && <span>已恢复 {all.restored} 项</span>}
+              {all.replaced > 0 && <span>已替代 {all.replaced} 项</span>}
+            </span>
+          )}
+        </button>
+        {historyOpen && (
+          <section
+            aria-label="本场执行历史"
+            className="mx-3 grid gap-3 border-t border-border py-3 @min-[36rem]:grid-cols-[2fr_3fr]"
+          >
+            <div className="space-y-1">
+              <Metrics id={id} values={all} keys={["executions", "extra"]} />
+              <p className="leading-5 text-secondary">
+                累计执行包含重试。点击次数可查看对应任务，每项只列一次。
+              </p>
+            </div>
+            <div className="space-y-1">
+              <Metrics id={id} values={all} keys={["failures", "restored", "replaced"]} />
+              <p className="leading-5 text-secondary">
+                历史失败包含已恢复任务。已恢复和已替代的旧任务不计入当前任务。
+              </p>
+            </div>
+          </section>
+        )}
+      </div>
     </div>
   );
 }

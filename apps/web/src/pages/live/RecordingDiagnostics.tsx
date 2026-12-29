@@ -13,6 +13,7 @@ import { PanelHeading } from "../../components/PanelHeader";
 import { useEffect, useState, type ReactNode } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
+import { StatusBadge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/skeleton";
 import {
@@ -40,8 +41,8 @@ import { liveTitle } from "./sessionTitle";
 
 type Session = ApiSchemas["LiveSession"];
 
-function seconds(ms: number | null) {
-  return ms === null ? "暂无记录" : `${(ms / 1000).toFixed(3)} 秒`;
+function seconds(ms: number | null | undefined) {
+  return ms == null ? "暂无记录" : `${(ms / 1000).toFixed(3)} 秒`;
 }
 
 const activeRecordingStates = ["STARTING", "RECORDING", "STOPPING", "RETRY_WAIT", "RECONNECT_WAIT"];
@@ -107,22 +108,24 @@ function rememberRecordingError(sessionId: string, key: string) {
   }
 }
 
-function DiagnosticRows({ rows }: { rows: string[][] }) {
+type DiagnosticRow = [label: string, value: string, tone?: "success" | "warning"];
+
+function DiagnosticRows({ rows }: { rows: DiagnosticRow[] }) {
   return (
     <dl className="divide-y divide-border">
-      {rows.map(([label, value]) => (
+      {rows.map(([label, value, tone]) => (
         <div
           key={label}
-          className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2.5"
+          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 last:pb-0"
         >
-          <dt className="shrink-0 text-secondary">{label}</dt>
+          <dt className="text-secondary">{label}</dt>
           <dd
             className={cn(
-              "min-w-0 break-words text-right",
+              "min-w-0 wrap-anywhere",
               value === "暂无记录" ? "text-muted" : "font-medium",
             )}
           >
-            {value}
+            {tone ? <StatusBadge tone={tone}>{value}</StatusBadge> : value}
           </dd>
         </div>
       ))}
@@ -133,15 +136,22 @@ function DiagnosticRows({ rows }: { rows: string[][] }) {
 function DiagnosticCard({
   title,
   icon,
+  wide,
   children,
 }: {
   title: string;
   icon: LucideIcon;
+  wide?: boolean;
   children: ReactNode;
 }) {
   return (
-    <section className="surface-panel min-w-0 px-3 sm:px-4">
-      <PanelHeading as="h3" icon={icon} className="pt-3 sm:pt-4">
+    <section
+      className={cn(
+        "surface-panel min-w-0 p-3 sm:px-4 md:only:col-span-2",
+        wide && "md:col-span-2",
+      )}
+    >
+      <PanelHeading as="h3" icon={icon} className="mb-1">
         {title}
       </PanelHeading>
       {children}
@@ -175,29 +185,27 @@ export function RecordingDiagnostics({
   const stopped = !["RECORDING", "STARTING", "STOPPING"].includes(s.recording_state);
   const stopError = q?.stop_error ? stopErrorLabel(q.stop_error) : "";
   const attempts = s.reconnect_attempt ?? 0;
-  const rows = [
-    ...(s.recording_validation_state === "PARTIAL"
-      ? [
-          ["正式录像文件", "已独立核验"],
-          ["临时直播分片", "部分分片待复核"],
-        ]
-      : []),
-    ...(s.recording_validation_state === "PENDING"
-      ? [["录像归档与核验", "尚未完成"]]
-      : gapPending && s.recording_validation_state !== "PARTIAL"
-        ? [["回放索引", "存在待核验的媒体或归档记录"]]
-        : []),
-    ...(reason && stopped
-      ? [[s.recording_state === "RETRY_WAIT" ? "上次尝试" : "停录原因", reasons[reason]]]
-      : []),
-    ...(reason && stopped && (stopError || reason === "FAILURE")
-      ? [["具体错误", stopError || "历史运行未保存终止异常详情"]]
-      : []),
-    ...(q?.last_candidate_failure
-      ? [["最后一次取流失败", candidateFailureLabel(q.last_candidate_failure)]]
-      : []),
-    ...(attempts > 0 ? [["累计自动重试", String(attempts) + " 次"]] : []),
-  ];
+  const rows: DiagnosticRow[] = [];
+  if (s.recording_validation_state === "PARTIAL") {
+    rows.push(
+      ["正式录像文件", "已独立核验", "success"],
+      ["临时直播分片", "部分分片待复核", "warning"],
+    );
+  } else if (s.recording_validation_state === "PENDING") {
+    rows.push(["录像归档与核验", "尚未完成", "warning"]);
+  } else if (gapPending) {
+    rows.push(["回放索引", "存在待核验的媒体或归档记录"]);
+  }
+  if (reason && stopped) {
+    rows.push([s.recording_state === "RETRY_WAIT" ? "上次尝试" : "停录原因", reasons[reason]]);
+    if (stopError || reason === "FAILURE") {
+      rows.push(["具体错误", stopError || "历史运行未保存终止异常详情"]);
+    }
+  }
+  if (q?.last_candidate_failure) {
+    rows.push(["最后一次取流失败", candidateFailureLabel(q.last_candidate_failure)]);
+  }
+  if (attempts > 0) rows.push(["累计自动重试", `${attempts} 次`]);
 
   const span = s.recording_elapsed_ms;
   const input = s.recording_elapsed_estimate_ms;
@@ -297,9 +305,9 @@ function audioDiagnostics(session: Session) {
   const gaps = progress?.audio_gaps ?? [];
   const missing = progress?.audio_gap_count ?? gaps.length;
   const unverified = progress?.transcript_gap_count ?? progress?.transcript_gaps?.length;
-  const rows: string[][] = [];
+  const rows: DiagnosticRow[] = [];
   if (missing) {
-    rows.push(["未登记音频", `${missing} 处`]);
+    rows.push(["未登记音频", `${missing} 处`, "warning"]);
     const longest = gaps.reduce<(typeof gaps)[number] | undefined>(
       (best, gap) =>
         !best || gap.end_ms - gap.start_ms > best.end_ms - best.start_ms ? gap : best,
@@ -312,15 +320,16 @@ function audioDiagnostics(session: Session) {
       ]);
     }
   }
-  if (unverified) rows.push(["已登记但转写待核验", `${unverified} 处`]);
+  if (unverified) rows.push(["已登记但转写待核验", `${unverified} 处`, "warning"]);
   if (asr && stageFailed(asr)) {
     rows.push([
       "转写失败待处理",
       asr.unrecovered_failures ? `${asr.unrecovered_failures} 项` : "请查看 AI 处理进度",
+      "warning",
     ]);
   }
   const note = missing
-    ? "音频按转写分片登记。未登记区间可能和录像缺口重叠，也可能仍有原声。可在 AI 处理进度查看区间。"
+    ? "未登记区间可能与录像缺口重叠，也可能仍有原声。可在 AI 处理进度查看。"
     : "请在 AI 处理进度核对转写任务。";
   return { rows, note };
 }
@@ -336,7 +345,7 @@ function DiagnosticReport({
   onBlocked,
 }: {
   session: Session;
-  rows: string[][];
+  rows: DiagnosticRow[];
   pending: boolean;
   playback: PlaybackEvidence;
   onSeek: GapPlayer;
@@ -380,7 +389,7 @@ function DiagnosticReport({
   const durationValue = s.recorded_ms > 0 ? offset(s.recorded_ms, true) : "";
   const durationNote =
     !raw && span !== null && s.recorded_ms > 0 && (gap || span > s.recorded_ms)
-      ? "已录时长按登记录像片段累计，可能包含片内缺口。播放器时间轴还包含片段之间的空档。两者之差不能用来推算整场漏录时长。"
+      ? "已录时长可能包含片内缺口，时间轴还包含片段之间的空档。两者之差不能用来推算漏录时长。"
       : "";
   const durationRows = [
     ...(durationValue ? [["已录时长", durationValue]] : []),
@@ -389,7 +398,7 @@ function DiagnosticReport({
       : []),
     ...(spanValue ? [[spanLabel, spanValue]] : []),
   ];
-  const groups = q
+  const groups: { title: string; icon: LucideIcon; rows: DiagnosticRow[] }[] = q
     ? [
         {
           title: "连接与取流",
@@ -411,6 +420,10 @@ function DiagnosticReport({
       ]
     : [];
 
+  function rowText([label, value]: DiagnosticRow) {
+    return label + " " + value;
+  }
+
   function report() {
     return [
       `录制诊断 · ${liveTitle(s)} #${s.id}`,
@@ -420,10 +433,10 @@ function DiagnosticReport({
       note,
       ...durationRows.map((row) => row.join(" ")),
       durationNote,
-      ...rows.map((row) => row.join(" ")),
-      ...audio.rows.map((row) => row.join(" ")),
+      ...rows.map(rowText),
+      ...audio.rows.map(rowText),
       audio.rows.length ? audio.note : "",
-      ...groups.flatMap((group) => group.rows.map((row) => row.join(" "))),
+      ...groups.flatMap((group) => group.rows.map(rowText)),
     ]
       .filter(Boolean)
       .join("\n");
@@ -475,8 +488,8 @@ function DiagnosticReport({
             <RecordingFiles data={process} sessionId={s.id} />
           </TabsContent>
           <TabsContent value="verify" className="space-y-4">
-            <section className="surface-panel space-y-2 p-3 sm:p-4">
-              <div className="flex items-start gap-2">
+            <section className="surface-panel flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-3 py-3 sm:px-4">
+              <div className="flex min-w-0 items-start gap-2">
                 <Icon
                   aria-hidden
                   className={cn(
@@ -489,38 +502,44 @@ function DiagnosticReport({
                   {note && <p className="mt-1 text-xs leading-5 text-secondary">{note}</p>}
                 </div>
               </div>
-              {run && <p className="pl-6 text-xs text-secondary">{run}</p>}
+              {run && <p className="pl-6 text-xs leading-5 text-secondary">{run}</p>}
             </section>
-            {durationRows.length > 0 && (
-              <DiagnosticCard title="时长" icon={Timer}>
-                {durationRows.length === 2 ? (
-                  <dl className="grid grid-cols-1 gap-3 py-3 min-[360px]:grid-cols-2">
-                    {durationRows.map(([label, value]) => (
-                      <div key={label} className="min-w-0">
-                        <dt className="text-xs text-secondary">{label}</dt>
-                        <dd className="mt-1 text-base font-semibold">{value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                ) : (
-                  <DiagnosticRows rows={durationRows} />
+            {(durationRows.length > 0 || rows.length > 0 || audio.rows.length > 0) && (
+              <div className="grid gap-4 md:grid-cols-2">
+                {durationRows.length > 0 && (
+                  <DiagnosticCard
+                    title="时长"
+                    icon={Timer}
+                    wide={rows.length > 0 && audio.rows.length > 0}
+                  >
+                    <dl className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-3">
+                      {durationRows.map(([label, value]) => (
+                        <div key={label}>
+                          <dt className="text-xs text-secondary">{label}</dt>
+                          <dd className="mt-0.5 text-base font-semibold">{value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    {durationNote && (
+                      <p className="mt-2 text-xs leading-5 text-secondary">{durationNote}</p>
+                    )}
+                  </DiagnosticCard>
                 )}
-                {durationNote && <p className="text-xs leading-5 text-secondary">{durationNote}</p>}
-              </DiagnosticCard>
-            )}
-            {rows.length > 0 && (
-              <DiagnosticCard title="录制结果与核验" icon={ClipboardList}>
-                <DiagnosticRows rows={rows} />
-              </DiagnosticCard>
-            )}
-            {audio.rows.length > 0 && (
-              <DiagnosticCard title="音频登记与转写" icon={Activity}>
-                <DiagnosticRows rows={audio.rows} />
-                <p className="pb-3 text-xs leading-5 text-secondary">{audio.note}</p>
-              </DiagnosticCard>
+                {rows.length > 0 && (
+                  <DiagnosticCard title="录制结果与核验" icon={ClipboardList}>
+                    <DiagnosticRows rows={rows} />
+                  </DiagnosticCard>
+                )}
+                {audio.rows.length > 0 && (
+                  <DiagnosticCard title="音频登记与转写" icon={Activity}>
+                    <DiagnosticRows rows={audio.rows} />
+                    <p className="mt-2 text-xs leading-5 text-secondary">{audio.note}</p>
+                  </DiagnosticCard>
+                )}
+              </div>
             )}
             {groups.length > 0 && (
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 md:grid-cols-2">
                 {groups.map(({ title, icon, rows }) => (
                   <DiagnosticCard key={title} title={title} icon={icon}>
                     <DiagnosticRows rows={rows} />

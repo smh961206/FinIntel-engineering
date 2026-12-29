@@ -129,11 +129,44 @@ it("处理与对账并存，只计一个运行阶段，追加执行不增加任�
   expect(dialog.getByText("建议修改").nextElementSibling).toHaveTextContent("暂无数据");
   expect(dialog.queryByText(/PRIVATE_ERROR/)).toBeNull();
   await userEvent.click(dialog.getByRole("button", { name: /历史记录/ }));
+  expect(dialog.getByRole("button", { name: /历史记录/ })).not.toHaveTextContent("追加重试");
   expect(dialog.getAllByRole("link", { name: /累计执行 3 次/ })[0]?.getAttribute("href")).toContain(
     "metric=executions",
   );
   await userEvent.click(dialog.getByRole("button", { name: "定位录像" }));
   expect(inspection.seek.current).toHaveBeenCalledWith(1000);
+});
+
+it("历史收起仅预览有变化的计数，展开后各项只出现一次，保留本场筛选", async () => {
+  const user = userEvent.setup();
+  const done = {
+    ...stage,
+    running: 0,
+    reconciling: 0,
+    retries: 0,
+    issues: [],
+    counts: { ...counts, completed: 374, executions: 376, replaced: 2 },
+  };
+  render(panel({ ...session, stage_health: [done] }));
+  const dialog = within(screen.getByRole("dialog"));
+  const toggle = dialog.getByRole("button", { name: /历史记录/ });
+  expect(toggle).toHaveTextContent("累计执行 376 次");
+  expect(toggle).toHaveTextContent("已替代 2 项");
+  expect(toggle).not.toHaveTextContent("追加重试");
+  expect(dialog.getByRole("link", { name: "当前任务 374 项" })).toBeVisible();
+  await user.click(toggle);
+  expect(toggle).toHaveTextContent(/^历史记录$/);
+  const details = within(dialog.getByRole("region", { name: "本场执行历史" }));
+  expect(details.getByRole("link", { name: "已替代 2 项" })).toHaveAttribute(
+    "href",
+    "/tasks?live_session_id=" + session.id + "&metric=replaced",
+  );
+  expect(details.getByRole("link", { name: "累计执行 376 次" })).toBeVisible();
+  expect(details.getByText("追加重试 0 次")).toBeVisible();
+  expect(details.getByText("已恢复 0 项")).toBeVisible();
+  await user.keyboard("{Enter}");
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(dialog.queryByRole("region", { name: "本场执行历史" })).toBeNull();
 });
 
 it("排队不转圈，刷新带来异常不抢展开，失效录像或未知范围只保留查看任务", async () => {

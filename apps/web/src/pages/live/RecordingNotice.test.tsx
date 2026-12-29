@@ -940,6 +940,10 @@ it("正式录像缺口扫描已完成时，临时分片待复核不覆盖已核�
   expect(screen.getByText("已独立核验")).toBeVisible();
   expect(screen.getByText("部分分片待复核")).toBeVisible();
   expect(screen.getByText("已保存的录像已完成缺口检查。未录到的直播内容无法核对。")).toBeVisible();
+  expect(screen.getByText("已独立核验")).toHaveClass("text-success");
+  expect(screen.getByText("部分分片待复核")).toHaveClass("text-warning");
+  expect(screen.getAllByText("暂无记录")).toHaveLength(2);
+  expect(screen.getByText("0 次")).toBeVisible();
   expect(screen.queryByText("暂无已确认缺口")).toBeNull();
   await user.click(screen.getByRole("button", { name: "复制诊断信息" }));
   const copied = await navigator.clipboard.readText();

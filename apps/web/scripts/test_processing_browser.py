@@ -294,6 +294,19 @@ def verify(browser: Browser, width: int, height: int, dark: bool = False) -> Non
           el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1)""")
 
     fit()
+    history = dialog.get_by_role("button", name="历史记录")
+    expect(history).to_contain_text("累计执行")
+    history.press("Enter")
+    expect(history).to_have_text("历史记录")
+    details = dialog.get_by_role("region", name="本场执行历史")
+    expect(details).to_be_in_viewport(ratio=0.99)
+    expect(details.get_by_text("追加重试 0 次")).to_be_visible()
+    expect(details.get_by_role("link", name="累计执行")).to_have_attribute(
+        "href", "/tasks?live_session_id=" + key(1) + "&metric=executions"
+    )
+    fit()
+    history.press("Space")
+    expect(details).to_be_hidden()
     layout = dialog.locator('button[data-id="transcript.reading_layout"]')
     layout.focus()
     page.keyboard.press("Enter")
