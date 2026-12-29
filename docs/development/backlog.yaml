@@ -312,6 +312,7 @@ tasks:
   approval: offline
   status: passed
 - id: M1-02
+  diagnostic_release_20261229: 本机取流与封存诊断已发布，6 个账号均在切换后刷新。自然开播、续录和独立对照仍待验。见 docs/development/M1-02/closeout-audit-20261229.md。
   closeout_audit_20261229: 下播逐场只读核对音视频登记差、补片、转写、校对、本轮可读总结与本地费用。已验五场历史样本，Scheduler 已独立上线，新增补片自然实播待验。见 docs/development/M1-02/closeout-audit-20261229.md。
   offline_20261228: 双平台限频和验证暂停交错、新进程冷却及关场边界已在临时库验证，待自然样本。见 docs/development/M1-02/offline-monitor-20261228.md。
   poll_history: ADR-322，逐次记录同场轮询、限频和最终关场观测。按场次与账号隔离，空闲不写场次历史，迟到结果不覆盖。
@@ -508,6 +509,7 @@ tasks:
   offline_depends_on: [M0-05]
   status: in_progress
 - id: M1-05
+  protected_closeout_20261229: 真实异常场次持续受保护，92 片已登记副本摘要一致。合格长场独立重建待验，真实回收关闭。见 docs/development/M1-05-release-20261229.md。
   interruption_20261228: 合成 TS 隔离及移除后子进程退出、读写保护和诊断计量已验。真实文件仍受 ADR-134 约束。见 docs/development/M1-05.md。
   priority: P0
   title: 直播录制存储优化
