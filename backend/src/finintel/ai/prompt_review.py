@@ -31,6 +31,7 @@ from finintel.ai.models import (
 from finintel.ai.prompts import PromptSnapshot, _version_hash
 from finintel.ai.resources import AIResources, canonical_sha256
 from finintel.ai.runtime import AgentRuntime
+from finintel.ai.scene_routing import MAX_ROUTE_OUTPUT_TOKENS
 from finintel.ai.validation import SemanticContext
 from finintel.config.models import AnalysisPilot, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.models import (
@@ -93,6 +94,9 @@ class ReviewWrite(BaseModel):
     candidate_output: dict[str, Any] | None = None
     model_label: str | None = Field(default=None, max_length=128)
     max_cost_cny: Decimal | None = Field(default=None, gt=0, max_digits=24, decimal_places=8)
+    max_output_tokens: int | None = Field(
+        default=None, strict=True, ge=1, le=MAX_ROUTE_OUTPUT_TOKENS, exclude_if=lambda v: v is None
+    )
 
     @model_validator(mode="after")
     def validate_mode(self) -> "ReviewWrite":
@@ -107,6 +111,7 @@ class ReviewWrite(BaseModel):
                 or self.review_model is not None
                 or self.source_run_id is not None
                 or self.max_cost_cny is not None
+                or self.max_output_tokens is not None
             ):
                 raise ValueError("离线回放须提供样本 envelope、两组输出与模型说明")
         elif (

@@ -12040,6 +12040,11 @@ components:
         candidate_output: {type: object, additionalProperties: true}
         model_label: {type: string, maxLength: 128}
         max_cost_cny: {type: string}
+        max_output_tokens:
+          type: integer
+          minimum: 1
+          maximum: 393216
+          description: 仅真实评测可指定。两侧单次输出上限均取该值与已发布场景上限的较小值，仍须审核本单费用。
       required: [candidate_version_id, baseline_version_id, task_code, mode]
     PromptDiscardWrite:
       type: object

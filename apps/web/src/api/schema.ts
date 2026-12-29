@@ -4471,6 +4471,8 @@ export interface components {
             };
             model_label?: string;
             max_cost_cny?: string;
+            /** @description 仅真实评测可指定。两侧单次输出上限均取该值与已发布场景上限的较小值，仍须审核本单费用。 */
+            max_output_tokens?: number;
         };
         PromptDiscardWrite: {
             /** Format: uuid */
