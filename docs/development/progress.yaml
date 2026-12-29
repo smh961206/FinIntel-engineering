@@ -1169,7 +1169,8 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
-    unattended_20261229: 原锁占用时保留独立恢复机会，核对终点类型和双轨缺口。待双平台连续场次、回放及断流实证。本批候选未部署，见 docs/development/M1-unattended-20261229.md。
+    ldx_p0_20261229: 50b337b7 已上线。李大霄 9b49fdcc 独立恢复 128 片，实机网页首中尾及跨片通过，11 卷原件从拒绝变为通过。版本 5 直接封存、无重启遇锁恢复及双平台各两场待验。见 docs/development/M1-unattended-20261229.md。
+    unattended_20261229: 原锁占用时保留独立恢复机会，核对终点类型和双轨缺口。待双平台连续场次、回放及断流实证。本机 p0-live-e4e79d5c 已分服务上线，见 docs/development/M1-unattended-20261229.md。
     unified_20261229: 0fa8acbf 新录制器与下播核验已部署，六个监控游标离线，自然实播待验。见 docs/development/release-20261229.md。
     closeout_audit_20261229: 下播逐场只读核对音视频登记差、补片、转写、校对、本轮可读总结与本地费用。已验五场历史样本，Scheduler 已独立上线，新增补片自然实播待验。见 docs/development/M1-02/closeout-audit-20261229.md。
     handoff_20261229: 两平台自 12 月 28 日 22:36:15 至 00:09 未查到可见新场次，等待自然样本。见 docs/development/M1-14.md。
@@ -1202,6 +1203,7 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
     douyin_monitor_acceptance: 2026-12-18 为未开播观测，后续实播见 M1-02/completion-audit.md 与 M1-live-audit-20261226.md。自然触发本人验证后的原任务恢复仍待 AT-018 验收。
     evidence:
+      - docs/development/M1-unattended-20261229.md
       - docs/development/M1-02/offline-monitor-20261228.md
       - docs/development/M1-02/session-baseline-20261228.md
       - scripts/test_live_samples.py
@@ -1258,7 +1260,8 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-03:
-    unattended_20261229: 同源尾音核验超时仅额外复查一次，持续超时保留未核实范围。待真实补片到转写、校对及账本。本批候选未部署，见 docs/development/M1-unattended-20261229.md。
+    ldx_p0_20261229: 9b49fdcc 转写 1444、校对 970、排版 208 成功，41 主题覆盖 970 个有效锚点。音频中间缺 401 毫秒，录像尾部 10258 毫秒未登记为转写音频，冻结后未付费重跑。见 docs/development/M1-unattended-20261229.md。
+    unattended_20261229: 同源尾音核验超时仅额外复查一次，持续超时保留未核实范围。待真实补片到转写、校对及账本。本机 p0-live-e4e79d5c 已分服务上线，见 docs/development/M1-unattended-20261229.md。
     d09_release_20261229: D09-12 已发布。D09-03/04 离线复核续批计时器 24 与 25 秒边界，未改变在用五片规则。见 docs/development/M1-transition-20261229.md。
     closeout_20261229: D09-03/04 已做快首批、短尾、超时及断点隔离离线对照。D09-12 正式总结已移除纯排版等待，仍须核对真实有效语音与付费时延。见 docs/development/M1-transition-20261229.md。
     integrity_20261228: 录制完整性 P0 已完成离线回归和李大霄晚场原件验证，本机六服务已发布，同类自然实播与费用待验，见 docs/development/M1-03/integrity-20261228.md。
@@ -1272,6 +1275,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-318.md]
     remaining: 11:08 场三批 HE-AAC 逐帧核验通过，待验证 Worker 上线后的新派发与历史缺口版本保护。原批次 16 与后片相差 1 ms，未补投。已有实播转写、校对与空识别恢复记录。空识别结算证据核验和检查点回放修复已通过离线回归，待核对落库及账本一致性。隔离 PG 已核明确限流自动续接、未知费用阻断、人工批准及媒体保护。待真实核查缺少可信检查点时的费用对账、实播跨场自动校对、正式实体任务编排、长时多进程压力和 AT-004 故障恢复验收。
     evidence:
+      - docs/development/M1-unattended-20261229.md
       - docs/development/M1-03/correction-isolation-20261228.md
       - docs/development/M1-03/retry-evidence-20261228.md
       - docs/development/M1-03/audio-20261228.md
@@ -1396,8 +1400,9 @@ tasks:
     remaining: ADR-326 P0-04 登录实测 4 项生效、2 项未配置，真实轮换和调用待验。后续核对账单含义、来源及管理入口。已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
     evidence: [docs/development/M1-03/retry-evidence-20261228.md, docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
-    cited_numbers_20261229: 44ae590b 本地修复点位、符号及单位核验，28 组离线对照通过，保留旧报告与补引断点。未部署，实际修复率、费用及双平台质量待验。见 docs/development/M1-unattended-20261229.md。
-    unattended_20261229: 自动核对首版和当前版落库耗时、本地摘录和汇编。待实播确认关场、正式可读、索引和引用。本批候选未部署，见 docs/development/M1-unattended-20261229.md。
+    ldx_p0_20261229: 9b49fdcc 分章异常经本地摘录恢复，关场后 440561 毫秒发布。原报告 970 引用和 19 索引及页面通过，含 3 处材料缺口。新版本自然发布待验。见 docs/development/M1-unattended-20261229.md。
+    cited_numbers_20261229: 44ae590b 本地修复点位、符号及单位核验，28 组离线对照通过，保留旧报告与补引断点。已上线，实际修复率、费用及双平台质量待验。见 docs/development/M1-unattended-20261229.md。
+    unattended_20261229: 自动核对首版和当前版落库耗时、本地摘录和汇编。待实播确认关场、正式可读、索引和引用。本机 p0-live-e4e79d5c 已分服务上线，见 docs/development/M1-unattended-20261229.md。
     closeout_20261229: D09-12 首次总结已排除纯排版，输入、缺口和发布版本复核保留。临时 PG 与模拟计费验证通过，7dba8f8b 已独立发布到本机五个实例，真实费用与自然关场待验。见 docs/development/M1-transition-20261229.md。
     branch_audit_20261229: PT-010 缺项明细与对外原因码分别验证。见 docs/development/branch-audit-20261229.md。
     integrity_20261228: 录制完整性 P0 已完成离线回归和李大霄晚场原件验证，本机六服务已发布，同类自然实播与费用待验，见 docs/development/M1-03/integrity-20261228.md。
@@ -1463,6 +1468,7 @@ tasks:
       - backend/tests/integration/test_task_delivery_pg.py
       - backend/src/finintel/runtime/task_timeline.py
   M1-09:
+    unattended_20261229: e4e79d5c 补授权失效、在播无场次和媒体盘分级预警，109 项离线及 19 项隔离库通过。调度器已上线，真实异常送达及恢复待验。见 docs/development/M1-unattended-20261229.md。
     tail_p0_20261228: 5c92bb12 已发布同场探测时序及收尾过滤，停滞与应录未录均有双平台回归。真实新场次误告警待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     replay_recovery_20261228: 下播前停滞首次提醒增加同场探测复核，本机调度器已发布。修复后自然下播告警待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     release_f0c9fa27: 94c892bc 先冻结再确认已上线。e9664980 合成 1440、390、320 像素通过，双标签保留两条新提醒，取消、过期与防重通过。通知页 CsBcgRZD 更新为 Cb0_XBVn，与验收文件逐字节一致。未改真实通知。
@@ -1473,7 +1479,7 @@ tasks:
     history: docs/history/progress/M1-09.yaml
     remaining: ADR-326 增量待验，复核紧急未解除与未读组合、处理入口及触屏说明。已有站内通知、巡检与恢复证据。待授权真实通知复验、登录态多标签、自然故障及恢复留史验收，405 响应缺 Allow 头待修复，站外推送不计入本项。
     requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md, docs/adr/ADR-326.md, docs/product/simplification.md]
-    evidence: [docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md, docs/development/M1-09-bulk-read.md]
+    evidence: [docs/development/M1-unattended-20261229.md, docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md, docs/development/M1-09-bulk-read.md]
   M2-01:
     closeout_20261229: AT-046、047 离线复查已接入分 P 快照意图和逐笔回执。正式授权采集、数据库适配器、Task/Outbox 派发与并发幂等待验。见 docs/development/M1-transition-20261229.md。
     branch_audit_20261229: 新增分 P 媒体处理意图离线测试，未接入运行任务。见 docs/development/branch-audit-20261229.md。
@@ -1665,6 +1671,7 @@ tasks:
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
     remaining: ADR-326 P0-05 登录后隔离模拟快照 503、403 及真实恢复通过。后续核对导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。已验临时 PG17 合成分页与费用排序，仍待核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
+    ldx_p0_20261229: 457feccd Web 已上线。实场核对进度弹窗不再闪简版，已发布报告读取失败可重读。231 项回归、5 组 Chrome 合成及本机真实回放通过，移动真机待验。见 docs/development/M1-unattended-20261229.md。
     verification_history_20261229: e694d796 本机 Web 已发布。录制核验分栏，AI 历史展开去重并分列执行次数与任务数。合成回归通过，真机与实播交互待验。见 docs/development/ADR-326-P1-reading.md。
     overview_diagnostics_20261229: 2055b35e 本机 Web 已发布。恢复总览副标题，从在播行进入详情，录制过程直接显示运行与重连。合成回归通过，真机与实播交互待验。见 docs/development/ADR-326-P1-reading.md。
     live_ui_20261229: 4eaf3180 本机 Web 已发布。总览和场次状态精简，移除监控直达，阅读区统一复制图标。合成验证通过，真机与实播交互待验。见 docs/development/ADR-326-P1-reading.md。
@@ -1713,7 +1720,7 @@ tasks:
     status: in_progress
     task_center_321: UI-042 直播进度进入任务后返回原展开项、逐字稿位置及显式定位分片已离线验证。原句和主题直达仍待补齐，真实长场往返待验。计划见 docs/development/M1-08/task-center.md。
     resume_candidate: 候选 f1a5dee1 含 87caea29 的可见合句分片定位和手动移开后首行续读，未据此认定发布或真机通过。见 docs/development/consistency-20261228/README.md。
-    evidence: [docs/development/R1.md, docs/development/R2.md]
+    evidence: [docs/development/M1-unattended-20261229.md, docs/development/R1.md, docs/development/R2.md]
     completed_scope: UI-042 离线开发。总览任务范围隔离、监控直达及在播账号核对。近期直播带入平台与北京发现日，原查询隔离，复核最近三场本机续读。分来源恢复筛选及页码。桌面分栏、窄屏收起画面、手动阅读、按原分片跨页续读、回看倍速、快捷键、按证据连续观看和核对原始时间，以及独立字幕、原稿校时读取见 R2.md。旧版换稿和主题跳稿记录仅适用于原版本。已修正失效引用、旧选区、续播首帧与同起点字幕。合入 cf79b71c，发布子集通过离线跨包回归，尚未切换。
     remaining: ADR-326 增量待验，复核总览、监控、录制诊断、阅读范围及总结版本，单场 AI 进度继续暂停扩展。ADR-320 弹窗已上线并核对桌面及窄屏，真机待验五阶段样式、异常展开、窄屏和返回。按 R2.md 复查发布条件。待核对长场字幕、双稿查询的 PG17 实测、移动真机短总结、校对正文与选区、按主题归集、实体双机收藏同步和跨端恢复、导出发布及其余确认项。正式依赖 M1-02、M1-04、M1-07、M1-10 未通过。真机、实播和外部发布未验收。
   M1-12:
@@ -1733,7 +1740,8 @@ tasks:
     evidence: [docs/development/M1-transition-20261229.md]
     remaining: ADR-326 增量待验，核验服务、提示词与词库的主操作、评测样本及版本反馈。UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
   M1-14:
-    unattended_20261229: 批量过期租约遇锁让行，保留按代次复核及费用阻断。待真实在途、积压和费用核对。本批候选未部署，见 docs/development/M1-unattended-20261229.md。
+    ldx_p0_20261229: 本机三台 Worker 按批 1、批 2、主逐台排空交接。快照各 21586 项，总量稳定，无在途、积压和未结，空闲交接不计真实续接。见 docs/development/M1-unattended-20261229.md。
+    unattended_20261229: 批量过期租约遇锁让行，保留按代次复核及费用阻断。待真实在途、积压和费用核对。本机 p0-live-e4e79d5c 已分服务上线，见 docs/development/M1-unattended-20261229.md。
     d09_release_20261229: 三台 Worker 逐台切换 verified，18914 项基线无在途与未结，真实续接待验。见 docs/development/M1-transition-20261229.md。
     closeout_20261229: 47.998、476.999 和 619.230 秒复查均无积压、新单和未结费用。12 月 28 日以来本地 3678 条正扣费未见同供应商请求跨预留，真实在途接续与供应商账单待验。见 docs/development/M1-transition-20261229.md。
     unified_20261229: 0fa8acbf 三台 Worker 逐台空闲交接通过，无在途任务，真实续接和费用待验。见 docs/development/release-20261229.md。
@@ -1758,6 +1766,7 @@ tasks:
     - docs/architecture/deployment.md
     - docs/architecture/runtime-validation.md
     evidence:
+    - docs/development/M1-unattended-20261229.md
     - docs/development/M1-14.md
     - docs/development/M1-03/retry-evidence-20261228.md
     - docs/development/M1-14-bootstrap.md
