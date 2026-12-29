@@ -239,6 +239,7 @@ async def plan_upstream(
             Task.result_manifest["result_version_ids"][0].astext,
             Task.input_manifest["quality_batch"]["prompt_ids"],
             Task.id,
+            Task.input_manifest[once.KEY],
         ).where(
             Task.content_id == live.content_id,
             Task.kind == kind,
@@ -248,18 +249,30 @@ async def plan_upstream(
     prompts = await analysis.stack.prompts.published_snapshot(code)
     ids = [str(v.id) for v in prompts.versions]
     done: dict[str, str] = {}
-    retry = False
-    for state, key, result, bound_ids, task_id in rows:
-        if code == corr.PROMPT and session_id == once.SESSION and key == once.SEGMENT:
-            if task_id == once.SOURCE and state == "FAILED" and not result and ids == bound_ids:
-                retry = True
+    failed: dict[str, UUID] = {}
+    replaced: dict[str, UUID] = {}
+    for state, key, result, bound_ids, task_id, proof in rows:
+        if code == corr.PROMPT and session_id == once.SESSION:
+            if (
+                state == "FAILED"
+                and proof is None
+                and not result
+                and ids == bound_ids
+                and key not in failed
+            ):
+                failed[key] = task_id
                 continue
-            if task_id != once.TARGET:
-                raise ValueError("补校对任务身份不符")
+            if proof is not None:
+                replaced[key] = once.source_of(proof)
         if state != "SUCCESS" or not result or key in done or ids != bound_ids:
             raise ValueError("阶段有未完成、重复或已变更版本的任务")
         done[key] = result
-    pending_retry = retry and once.SEGMENT not in done
+    if (
+        replaced != {k: v for k, v in failed.items() if k in done}
+        or len(failed) > len(replaced) + 1
+    ):
+        raise ValueError("补校对与原任务不匹配")
+    pending_retry = next((v for k, v in failed.items() if k not in done), None)
     if code == corr.PROMPT:
         draft = await _next_correction(db, live, correction, seed, done)
     else:
@@ -285,5 +298,6 @@ async def plan_upstream(
     await verify_text(db, batch, spec)
     bound_draft = bind_quality_batch(draft, batch)
     if pending_retry:
-        return once.replacement(await once.checked_source(db), bound_draft)
+        source, permit = await once.checked_source(db, pending_retry)
+        return once.replacement(source, permit, bound_draft)
     return bound_draft

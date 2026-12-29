@@ -568,7 +568,9 @@ class RealCorrectionHandler:
                 if quality is not None:
                     from finintel import quality_correction_retry as once
 
-                    if once.KEY in context.manifest or str(spec.segment_id) == once.SEGMENT:
+                    if once.KEY in context.manifest or any(
+                        str(spec.segment_id) == ids[0] for ids in once.FROZEN.values()
+                    ):
                         await once.check_replacement(db, current_task, context.claim.attempt_no)
                         rounds = 1
                 if await prior_usage_blocks(
