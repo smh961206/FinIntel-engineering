@@ -32,6 +32,7 @@ from .transcript_final import (
     summary_payload,
     windows,
 )
+from .window_review import check_window_sources, settled_window
 
 
 def verify_input(
@@ -121,12 +122,16 @@ async def analysis_request(
             raise ValueError("超出单场分析授权")
         manifest = run.input_manifest
         source = tuple(UUID(key) for key in manifest["input_version_ids"])
-        coverage = await ready_coverage(db, sid, wait_layout=True)
-        lines = tuple(line for line in coverage.lines if line.raw_version_id in source)
-        if not lines:
-            raise ValueError("未找到历史逐字稿")
-        if live:
+        original = await settled_window(db, run.id, manifest["envelope_hash"]) if live else None
+        if original is not None:
+            ids = tuple(UUID(a.ref) for a in original.anchors)
+        else:
+            coverage = await ready_coverage(db, sid, wait_layout=True)
+            lines = tuple(line for line in coverage.lines if line.raw_version_id in source)
+            if not lines:
+                raise ValueError("未找到历史逐字稿")
             ids = tuple(line.anchor_id for line in lines)
+        if live:
             inputs = await read_inputs(db, content, set(ids))
             batch = Batch(
                 session_id=sid,
@@ -193,6 +198,9 @@ async def analysis_request(
             envelope = envelope.model_copy(
                 update={"payload": single_live_window_payload(envelope.payload, snap.task.body)}
             )
+        if original is not None:
+            check_window_sources(original, req.envelope)
+            envelope = original
         versions = req.input_version_ids
         base = req.base_version_ref
     else:

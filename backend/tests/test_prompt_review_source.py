@@ -25,7 +25,22 @@ from test_prompt_review_delivery import GOOD, provider_result, receipts, setup_r
 
 
 @pytest.mark.parametrize("code", ["PT-025", "PT-026"])
-@pytest.mark.parametrize("change", ["none", "empty", "missing", "replace", "reorder", "hash"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        "none",
+        "empty",
+        "missing",
+        "replace",
+        "reorder",
+        "hash",
+        "account",
+        "revoked",
+        "unbound",
+        "another",
+        "next",
+    ],
+)
 def test_reconstruct_exact_source(monkeypatch: pytest.MonkeyPatch, code: str, change: str) -> None:
     handler, context, service, db = setup_review(monkeypatch, provider=True)
     inputs = context.manifest["semantic_inputs"]
@@ -65,7 +80,25 @@ def test_reconstruct_exact_source(monkeypatch: pytest.MonkeyPatch, code: str, ch
 
     provider = MagicMock(spec=DeepSeekCorrectionProvider)
     pilot = CorrectionPilot if code == "PT-025" else ReadingLayoutPilot
-    provider.pilot = pilot(session_id=live.id, limit_cny=Decimal("1"), max_calls=2)
+    account = change in {"account", "revoked", "unbound", "another"}
+    provider.pilot = pilot(
+        session_id="account" if account else "next_live" if change == "next" else live.id,
+        limit_cny=Decimal("1"),
+        max_calls=2,
+    )
+    if account:
+        if change != "unbound":
+            spec = spec.model_copy(update={"text_session_id": live.id})
+        monkeypatch.setattr(
+            "finintel.ai.prompt_review.authorized_session",
+            AsyncMock(
+                return_value=None
+                if change == "revoked"
+                else uuid4()
+                if change == "another"
+                else live.id
+            ),
+        )
     service.providers.registration_for_role.return_value.provider = provider
     if code == "PT-025":
         source = RealCorrection(
@@ -108,12 +141,26 @@ def test_reconstruct_exact_source(monkeypatch: pytest.MonkeyPatch, code: str, ch
             digest="sample",
             prompt_version_ids=spec.baseline_ids,
         ).model_dump(mode="json")
-    run = SimpleNamespace(input_manifest=manifest)
-    task = SimpleNamespace(content_id=content, input_manifest={"semantic_inputs": semantic})
+    run = SimpleNamespace(input_manifest=manifest, model_snapshot={"provider": "deepseek"})
+    kind, handler_name = (
+        ("live_segment.correct", "live_correct_real")
+        if code == "PT-025"
+        else ("transcript.reading_layout", "transcript.reading_layout")
+    )
+    task = SimpleNamespace(
+        content_id=content,
+        kind=kind,
+        input_manifest={"semantic_inputs": semantic, "runtime_handler": handler_name},
+    )
     monkeypatch.setattr(review, "source_task", AsyncMock(return_value=(run, task)))
     request = review.PromptReviewHandler.provider_request(handler, spec)
-    if change == "none":
+    if change in ("none", "account"):
         assert asyncio.run(request).input_version_ids == (first, second)
+        if account:
+            assert provider.pilot.session_id == "account"
+    elif account or change == "next":
+        with pytest.raises(ValueError, match=r"授权|单场"):
+            asyncio.run(request)
     else:
         with pytest.raises(ValueError, match="精确重建"):
             asyncio.run(request)
