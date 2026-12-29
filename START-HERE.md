@@ -8,7 +8,7 @@
 backend/.venv/bin/python scripts/task_context.py M1-02
 ```
 
-重构和新开发必读 [GitHub 同类开源方案的调研与接入规则](docs/development/open-source.md)。调研与选型证据随任务记录。
+**每次新功能开发或模块重构，必须先到 GitHub 搜索优秀同类开源项目，阅读关键源码和测试，对比方案并记录证据，再确定技术方案、开始编码。** 按[调研与接入规则](docs/development/open-source.md)执行，评审时按[开发规范](docs/development/coding-standards.md#强制前置调研)核对。
 
 重构从[确认清单](docs/product/confirmed/README.md)、[全端规范](docs/design/experience.md)和[新批次](docs/development/roadmap.md)定位。按单项查询用 `backend/.venv/bin/python scripts/task_context.py --decision D17-02`，默认不展开历史材料。
 

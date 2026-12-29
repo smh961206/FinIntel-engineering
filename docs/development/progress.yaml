@@ -1686,6 +1686,10 @@ tasks:
     evidence: []
   M0-07:
     status: passed
+    github_research_20261229:
+      status: documented
+      scope: 每次新功能开发或模块重构须先完成 GitHub 搜索、源码阅读和方案对比，留存证据后再定案和编码。各任务在本次选型时分别核验。
+      evidence: [AGENTS.md, START-HERE.md, docs/development/coding-standards.md, docs/development/open-source.md, docs/development/delivery-plan.md]
     evidence: [docs/development/alignment-334.md]
   M0-08:
     tab_layout_20261229: UI-040 取代上版徽标及阴影，桌面标签整格对齐、悬停显示关闭、切换菜单标明标签。test_read_feedback.py 合成 Chrome 390、990、1440 宽，test_tab_navigation.py 四档宽度，导航搜索与文档 23 项、Ruff、ESLint、tsc、Vite 通过。16:05 本机 Web 7a0a29f3 → 1272689b，四次保护检查无保护对象，其他八实例未变。1547 个文件、49 个 HTTP 资源及 10 条路由通过。见 data/releases/tabs-web-1272689b/web.verified.json 和 web.rollback.json。真实触控板手感待验。
