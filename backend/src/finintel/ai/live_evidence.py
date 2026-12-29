@@ -5,6 +5,7 @@ from collections.abc import Iterator, Mapping
 from typing import Any
 
 from finintel.ai.models import PromptEnvelope
+from finintel.ai.upstream_evidence import window_issues
 from finintel.summary_numbers import TOKEN, numbers
 
 EVIDENCE_POLICY = "live-evidence-v1"
@@ -30,7 +31,9 @@ _AMBIGUOUS_AMOUNT = re.compile(
 _UNIT = re.compile(r"(?:个?百分点|个?基点|万亿元|亿元|万元|美元|港元|[%％])(?:[，。！？；、\s]|$)")
 
 
-def broken_sentences(payload: Mapping[str, Any], chosen: list[str]) -> list[str]:
+def broken_sentences(
+    payload: Mapping[str, Any], chosen: list[str], *, spoken: bool = False
+) -> list[str]:
     """读取同一冻结窗口的局部上下文。必断点、空片和不连续的邻居不拼接。"""
     segments = {
         row["sequence_no"]: row["text"]
@@ -59,6 +62,19 @@ def broken_sentences(payload: Mapping[str, Any], chosen: list[str]) -> list[str]
             continue
         if (
             (re.search(r"[\d零一二三四五六七八九十百千万亿]$", left) and _UNIT.match(right))
+            or (
+                spoken
+                and re.search(r"[\d零一二两三四五六七八九十百千]+$", left)
+                and re.match(
+                    r"(?:万|亿)(?:[零〇一二两三四五六七八九十百千\d]+(?:亿|万|元)|[.．点]\d+元)",
+                    right,
+                )
+            )
+            or (
+                spoken
+                and left.endswith(("你又会", "你会说", "他会问", "有人问", "有人留言"))
+                and right.startswith(("我刚", "我已", "老师", "为什么", "请问"))
+            )
             or (
                 re.search(r"(?:如果|假如|只要|除非)[^。！？；，]+$", left)
                 and re.match(r"(?:那就|那么|就|才|否则)", right)
@@ -158,7 +174,7 @@ def _reversed_direction(text: str, source: str) -> bool:
 
 
 def evidence_issues(
-    code: str, output: dict[str, Any], envelope: PromptEnvelope
+    code: str, output: dict[str, Any], envelope: PromptEnvelope, *, strict_window: bool = False
 ) -> Iterator[tuple[str, str, str]]:
     """正式模型轮次和提示词回放共用，不对历史成稿和本地摘录重跑。"""
     payload = envelope.payload
@@ -211,10 +227,19 @@ def evidence_issues(
             yield "live_source", path, "缺少本段对应的采用稿。"
             continue
         source = "\n".join(sources[ref] for ref in refs)
+        if strict_window and code == "PT-003":
+            for issue, hint in window_issues(text, source):
+                yield issue, path, hint
         if _AMBIGUOUS_AMOUNT.search(text) or (
             code == "PT-003" and _timeline_numbers(text) - _timeline_numbers(source)
         ):
-            yield "live_number", path, "核对本段采用稿中的数字、单位和量级，不能确认时省略数值。"
+            hint = "核对本段采用稿中的数字、单位和量级，不能确认时省略数值。"
+            if strict_window and code == "PT-003":
+                hint += (
+                    "本次修复直接去掉不明总额、占比和利率，不自行换算、取整或补百分号。"
+                    "保留方向、主体、条件和明确分项。"
+                )
+            yield "live_number", path, hint
         if _reversed_direction(text, source):
             yield (
                 "live_direction",
