@@ -69,3 +69,93 @@ def test_invalid_recovered_extent_stops_before_reading_media(tmp_path: Path, end
     run = RecordingRun(id=uuid4(), process_info={"recovered_video_end_ms": end})
     with pytest.raises(ValueError, match="录像恢复终点无效"):
         verify_tail(tmp_path, run)
+
+
+def test_empty_last_video_can_only_be_excluded_from_exact_verified_prefix(tmp_path: Path) -> None:
+    import hashlib
+
+    from finintel.recording.rolling import sealed_digest
+    from finintel.recording.supervisor import DamagedFinalVideo
+
+    one = tmp_path / "video-000000.mkv"
+    two = tmp_path / "video-000001.mkv"
+    one.write_bytes(b"first")
+    two.touch()
+    (tmp_path / "video.csv").write_text(one.name + ",0,5\n" + two.name + ",5,9\n")
+    first = Video(one.name, sealed_digest(one), 5, 0, 5000)
+    with patch("finintel.recording.supervisor._decode_closed_segment") as verify:
+        with pytest.raises(ValueError, match="封存片清单不一致"):
+            verify_closed_videos(tmp_path, 0)
+        with pytest.raises(DamagedFinalVideo) as exc:
+            verify_closed_videos(tmp_path, 0, published_prefix=(first,))
+        assert exc.value.tail_digest == hashlib.sha256(b"").hexdigest()
+        verify.assert_called_once()
+        with pytest.raises(ValueError, match="录像片为空"):
+            verify_closed_videos(
+                tmp_path, 0, published_prefix=(Video(one.name, "changed", 5, 0, 5000),)
+            )
+        two.unlink()
+        two.symlink_to(one)
+        with pytest.raises(ValueError, match="普通文件"):
+            verify_closed_videos(tmp_path, 0, published_prefix=(first,))
+        one.write_bytes(b"")
+        with pytest.raises(ValueError, match="封存片清单不一致"):
+            verify_closed_videos(tmp_path, 0, published_prefix=(first,))
+
+
+def test_retry_snapshot_changes_bounded_and_yields_to_other_accounts(tmp_path: Path) -> None:
+    import asyncio
+    import subprocess
+    from unittest.mock import AsyncMock, MagicMock
+    from uuid import UUID
+
+    from finintel.recording.flv_retry import RecoveryEvidenceChanged, retry_closed_flv
+
+    database = MagicMock()
+    db = database.session.return_value.__aenter__.return_value
+    runs = [RecordingRun(id=uuid4()), RecordingRun(id=uuid4())]
+    rows = MagicMock()
+    rows.all.return_value = [(Mock(), r) for r in runs]
+    db.execute = AsyncMock(return_value=rows)
+    tried: set[UUID] = set()
+    retries: dict[UUID, tuple[int, float]] = {}
+
+    async def exercise() -> None:
+        with (
+            patch("finintel.recording.flv_retry.eligible", return_value=True),
+            patch("finintel.recording.flv_retry.time") as clock,
+            patch(
+                "finintel.recording.reconcile.recover_real_prefix",
+                side_effect=[
+                    RecoveryEvidenceChanged(),
+                    ValueError(),
+                    RecordingBusy(),
+                    subprocess.TimeoutExpired("probe", 1),
+                    TimeoutError(),
+                ],
+            ) as recover,
+        ):
+
+            async def scan(t: int) -> None:
+                clock.monotonic.return_value = t
+                await retry_closed_flv(database, tmp_path, tried, retries)
+
+            await scan(0)
+            assert retries[runs[0].id] == (1, 60)
+            await scan(15)
+            assert tried == {runs[1].id}
+            await scan(59)
+            assert recover.await_count == 2
+            await scan(60)
+            assert retries[runs[0].id] == (1, 60)
+            await scan(75)
+            assert retries[runs[0].id] == (2, 375)
+            await scan(374)
+            assert recover.await_count == 4
+            await scan(375)
+            await scan(900)
+            assert tried == {r.id for r in runs}
+            assert not retries
+            assert recover.await_count == 5
+
+    asyncio.run(exercise())

@@ -16,6 +16,7 @@ from finintel.auth.handoff import VerificationStep
 from finintel.db.models import Creator, NoticeObservation, PlatformAccount
 from finintel.db.session import Database
 from finintel.heartbeat import measure_activity
+from finintel.notice_archive import archive_signals
 from finintel.notice_editorial import editorial_signals
 from finintel.notice_live import (
     COLLECTOR,
@@ -67,6 +68,7 @@ async def inspect_once(database: Database, space: Space | None) -> None:
         assessment = LiveAssessment()
         signals = await live_signals(db, now, assessment=assessment)
         signals.extend(storage_signals(space, assessment))
+        signals.extend(await archive_signals(db, now, assessment))
         signals.extend(await pipeline_signals(db, now))
         signals.extend(await editorial_signals(db, now))
         await sync_notices(

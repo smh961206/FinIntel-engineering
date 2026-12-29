@@ -2,7 +2,7 @@ import { useTabState } from "../../stores/tabState";
 import { ProgressPanel, type ProgressView, type Inspection } from "./ProgressPanel";
 import { summaryBadge, summaryBusy, summaryTiming } from "./summaryState";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Clock3, CircleAlert, CircleCheck, ListChecks, RotateCw } from "lucide-react";
+import { Clock3, ListChecks, RotateCw } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
 import {
@@ -32,7 +32,7 @@ import { cn, formatBeijingTime } from "../../lib/utils";
 import { liveTaskHref } from "../taskPresentation";
 import { ReprocessForm } from "./LiveReprocess";
 import type { ReprocessDraft } from "./useReprocessSegments";
-import { MediaCoverage } from "./MediaCoverage";
+
 import { liveDelay } from "./sessionPresentation";
 import { sessionTasksHref } from "./sessionTasks";
 
@@ -277,7 +277,7 @@ function SummaryOnlyCard({ progress, sessionId }: { progress: Progress; sessionI
   );
 }
 
-function ProcessingOverview({
+function AvailableStages({
   rows,
   progress,
 }: {
@@ -305,15 +305,6 @@ function ProcessingOverview({
   const done =
     stages.filter((row) => stageCurrentStatus(row).tone === "success").length +
     (badge?.tone === "success" && !summaryAttention ? 1 : 0);
-  const tone: StatusTone = failed
-    ? "danger"
-    : attention
-      ? "warning"
-      : active
-        ? "accent"
-        : done === total
-          ? "success"
-          : "neutral";
   const headline = attention
     ? failed && active
       ? "本场处理中，存在需要关注的异常"
@@ -331,39 +322,14 @@ function ProcessingOverview({
   ]
     .filter(Boolean)
     .join(" · ");
-  const overviewTones: Record<StatusTone, string> = {
-    danger: "border-danger/30 bg-danger/5",
-    warning: "border-warning/30 bg-warning/5",
-    accent: "border-accent/25 bg-accent-soft/45",
-    success: "border-success/25 bg-success/5",
-    neutral: "border-border bg-surface-muted/50",
-  };
   return (
-    <div
-      role="status"
-      aria-label="本场处理概况"
-      className={cn(
-        "flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3.5 py-3",
-        overviewTones[tone],
-      )}
-    >
-      <span className={cn("grid size-8 shrink-0 place-items-center rounded-full", stepTones[tone])}>
-        {tone === "accent" &&
-        (rows.some((row) => row.running > 0) || progress?.summary_state === "PROCESSING") ? (
-          <Spinner className="size-4 text-accent" />
-        ) : tone === "success" ? (
-          <CircleCheck aria-hidden className="size-4" />
-        ) : (
-          <CircleAlert aria-hidden className="size-4" />
-        )}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold text-ink">{headline}</p>
-        <p className="mt-0.5 text-xs text-secondary">
-          {counts}
-          {active > 0 ? " · 状态自动更新" : ""}
-        </p>
-      </div>
+    <div role="status" aria-label="本场处理概况" className="space-y-1">
+      <p className={cn("text-sm font-semibold", attention > 0 && "text-warning")}>{headline}</p>
+      <p className="text-xs text-secondary">
+        {counts}
+        {active > 0 ? " · 状态自动更新" : ""}
+      </p>
+      <p className="text-xs text-muted">本次未取得完整任务统计，仅显示已返回的阶段。</p>
     </div>
   );
 }
@@ -434,7 +400,7 @@ export function LiveProcessing({
       const target = Array.from(dialog.querySelectorAll<HTMLElement>("[data-id]")).find(
         (el) => el.dataset.id === view.focus && !el.closest("[hidden]"),
       );
-      // 简版和完整进度均有任务入口。只有简版时，等待尚未出现的明细链接。
+      // 明细未齐时等待目标链接，不能恢复到其他任务。
       if (!target && !detailed) return;
       body.scrollTop = view.scroll ?? 0;
       (target ?? dialog).focus({ preventScroll: true });
@@ -578,12 +544,18 @@ export function LiveProcessing({
               )}
               {loading ? (
                 <InlineLoading label="正在读取处理进度" className="h-full w-full justify-center" />
-              ) : detailed && session.processing ? (
+              ) : (
                 <ProgressPanel
                   session={session}
-                  data={session.processing}
+                  data={detailed ? session.processing : undefined}
                   inspection={inspection}
                   reportIssue={reportIssue}
+                  available={
+                    !detailed && (rows.length || progress) ? (
+                      <AvailableStages rows={rows} progress={progress} />
+                    ) : null
+                  }
+                  delay={delay}
                   view={view}
                   update={setView}
                   seek={(ms) => {
@@ -591,46 +563,19 @@ export function LiveProcessing({
                     inspection.seek.current(ms);
                     leave();
                   }}
-                />
-              ) : (
-                <>
-                  <ProcessingOverview rows={rows} progress={progress} />
-                  {delay && (
-                    <p
-                      role="status"
-                      className="rounded-lg border border-warning/25 bg-warning/10 px-3 py-2 text-xs text-warning"
-                    >
-                      本场 {delay}
-                    </p>
+                >
+                  {rows.map((row) => (
+                    <StageCard
+                      key={row.kind}
+                      sessionId={session.id}
+                      row={row}
+                      summary={row.kind === "live.summary" ? progress : undefined}
+                    />
+                  ))}
+                  {progress && !hasSummaryRow && (
+                    <SummaryOnlyCard progress={progress} sessionId={session.id} />
                   )}
-                  {progress && <MediaCoverage progress={progress} />}
-                  {rows.length || progress ? (
-                    <section className="space-y-2">
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        <h3 className="text-sm font-semibold">处理阶段与分支</h3>
-                        <span className="text-xs text-muted">点击次数或项数查看对应任务</span>
-                      </div>
-                      <ul aria-label="本场任务状态" className="space-y-2">
-                        {rows.map((row) => (
-                          <StageCard
-                            key={row.kind}
-                            sessionId={session.id}
-                            row={row}
-                            summary={row.kind === "live.summary" ? progress : undefined}
-                          />
-                        ))}
-                        {progress && !hasSummaryRow && (
-                          <SummaryOnlyCard progress={progress} sessionId={session.id} />
-                        )}
-                      </ul>
-                      <p className="text-[11px] leading-5 text-muted">
-                        已恢复表示后续任务已补齐原失败内容。待处理只统计尚未恢复的失败。待对账表示外部调用结果尚未确认，系统不会自动重发。重试只统计同一任务追加的执行次数。
-                      </p>
-                    </section>
-                  ) : (
-                    <p className="text-sm text-secondary">本场暂无处理任务。</p>
-                  )}
-                </>
+                </ProgressPanel>
               )}
             </DialogBody>
             <DialogFooter className="justify-between">

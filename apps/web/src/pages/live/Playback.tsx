@@ -1296,6 +1296,13 @@ export function Playback({
     <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-lg">
       {workspace.background}
       {notice}
+      {archiveFailed &&
+        !indexFailure &&
+        playback.items.some((item) => item.kind === "VIDEO" && item.segment_id) && (
+          <p role="status" className="px-3 py-2 text-xs text-warning">
+            录像封存未完成，当前仅可回放已核验片段。请在录制诊断中查看详情。
+          </p>
+        )}
       <div
         ref={attachFrame}
         onPointerMove={wake}

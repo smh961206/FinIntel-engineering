@@ -453,5 +453,6 @@ it.each(["douyin", "bilibili"] as const)(
     );
     expect(video()).toBeVisible();
     expect(screen.queryByText("录像封存失败，回放暂不可用")).toBeNull();
+    expect(screen.getByText(/当前仅可回放已核验片段/)).toBeVisible();
   },
 );
