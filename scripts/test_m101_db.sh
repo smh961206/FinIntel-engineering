@@ -2,6 +2,7 @@
 # 仅使用独立临时容器、随机端口和合成口令。
 set -euo pipefail
 cd "$(dirname "$0")/../backend"
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS
 export PATH="$PWD/.venv/bin:$PATH"
 export PYTHONPATH="$PWD/src"
 image=$(awk '/image:/{print $2}' ../deploy/db/m002-test-compose.yaml)
@@ -43,11 +44,19 @@ psql -XAtc "SELECT version_num='m101_0001' AND (SELECT room_id='123'
 # 仅修正本脚本在临时容器中创建的测试样本。
 psql -X -v ON_ERROR_STOP=1 -c "UPDATE finintel.platform_accounts SET room_id=NULL
   WHERE external_uid='sec-fixture'"
-alembic upgrade head
-alembic check
-python -m finintel.db.maintenance apply-queue-schema
-python -m finintel.db.maintenance grant-runtime
-python -m finintel.db.maintenance verify
+# 只在可逆区间验证绑定和角色回退。m103_0001 起词库禁止降级。
+alembic upgrade m102_0002
+psql -X -v ON_ERROR_STOP=1 -c "UPDATE finintel.platform_accounts SET web_rid='222'
+  WHERE external_uid='sec-fixture'"
+if alembic downgrade m101_0001 2>/dev/null; then
+  echo "已有绑定信息时降级未停止" >&2
+  exit 1
+fi
+psql -XAtc "SELECT version_num='m102_0002' AND EXISTS (
+  SELECT FROM finintel.platform_accounts WHERE external_uid='sec-fixture' AND web_rid='222')
+  FROM finintel.alembic_version" | grep -x t
+psql -X -v ON_ERROR_STOP=1 -c "UPDATE finintel.platform_accounts SET web_rid=NULL
+  WHERE external_uid='sec-fixture'"
 psql -X -v ON_ERROR_STOP=1 -c "INSERT INTO finintel.platform_credentials
   (platform, ciphertext, key_id, state) VALUES ('bilibili','fixture','v1','VALID')"
 alembic downgrade m003_0001
@@ -65,6 +74,10 @@ fi
 docker exec -e POSTGRES_USER=postgres "$container" bash \
   /docker-entrypoint-initdb.d/10-bootstrap.sh --collector-only
 alembic upgrade head
+alembic check
+python -m finintel.db.maintenance apply-queue-schema
+python -m finintel.db.maintenance grant-runtime
+python -m finintel.db.maintenance verify
 psql -XAtc "SELECT ciphertext='fixture'::bytea FROM finintel.platform_credentials
   WHERE platform='bilibili'" | grep -x t
 python -m finintel.db.maintenance grant-runtime

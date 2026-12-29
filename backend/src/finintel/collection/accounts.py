@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.auth.platform_credentials import Platform
@@ -26,6 +26,7 @@ from finintel.collection.creator_events import bump_creator as bump_creator
 from finintel.collection.creator_events import notify_creator as notify_creator
 from finintel.collection.creator_models import CreatorProfilePreview, ReplacementPreview
 from finintel.collection.live_control import release_monitor
+from finintel.collection.monitor_limits import cooldown_until, keep_archived_limit
 from finintel.collection.rooms import (
     Observation,
     bilibili_room,
@@ -78,9 +79,16 @@ async def archive_account(db: AsyncSession, row: PlatformAccount) -> None:
     row.live_enabled = False
     row.publication_enabled = False
     row.room_binding_revision += 1
-    # 当前监控状态不保留为归档账号的历史。否则界面已隐藏、轮询已停止，
-    # 数据库却会永久留下最后一次 LIVE/UNKNOWN，误导运行状态检查。
-    await db.execute(delete(MonitorCursor).where(MonitorCursor.account_id == row.id))
+    # 解绑清除当前观测，但同平台其他账号仍受未到期的限频约束（ADR-059）。
+    cursors = await db.scalars(
+        select(MonitorCursor).where(MonitorCursor.account_id == row.id).with_for_update()
+    )
+    for cursor in cursors:
+        deadline = cooldown_until(cursor)
+        if deadline and deadline > row.archived_at:
+            keep_archived_limit(cursor, deadline)
+        else:
+            await db.delete(cursor)
     db.add(
         AuditLog(
             actor="local",

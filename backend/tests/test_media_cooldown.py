@@ -116,9 +116,9 @@ def test_new_media_request_obeys_cooldown(
             events.append("wait")
             paused = False
 
-    async def connect(*args: Any) -> tuple[asyncio.StreamReader, Mock]:
+    async def connect(*args: Any, limit: int) -> tuple[asyncio.StreamReader, Mock]:
         events.append("blocked" if paused else "connected")
-        reader = asyncio.StreamReader()
+        reader = asyncio.StreamReader(limit=limit)
         limited = stage == "reconnect_429" and len(events) > 1
         reader.feed_data(MEDIA_LIMITED if limited else MEDIA_OK + media.HEADER)
         reader.feed_eof()

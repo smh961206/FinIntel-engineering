@@ -18,6 +18,14 @@ def cooldown_until(cursor: MonitorCursor) -> datetime | None:
     return datetime.fromisoformat(deadline) if isinstance(deadline, str) else None
 
 
+def keep_archived_limit(cursor: MonitorCursor, deadline: datetime) -> None:
+    """只保留平台冷却，不保留已解绑账号的监控状态、请求计划或作品检查点。"""
+    cursor.state = "ARCHIVED"
+    cursor.cursor_data = {"limited_until": deadline.isoformat()}
+    cursor.last_success_at = None
+    cursor.next_poll_at = None
+
+
 def platform_cooldown(platform: Platform, now: datetime) -> Select[UUID]:
     # 不按开关或绑定版本过滤，也不与外层当前账号关联。来源停用后同平台仍须等待。
     return (

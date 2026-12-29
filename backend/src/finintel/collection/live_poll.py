@@ -30,7 +30,11 @@ from finintel.auth.read_timeouts import (
 from finintel.collection.accounts import bump_creator
 from finintel.collection.bili_next import NextBili
 from finintel.collection.live_sessions import observe_session, reject_old_session
-from finintel.collection.monitor_limits import cooldown_until, platform_cooldown
+from finintel.collection.monitor_limits import (
+    cooldown_until,
+    keep_archived_limit,
+    platform_cooldown,
+)
 from finintel.collection.poll_history import poll_entry
 from finintel.collection.rooms import (
     Observation,
@@ -1067,7 +1071,10 @@ class LivePoll:
             ):
                 # 取流和状态请求可能交错返回。只延长平台限制，不覆盖新观测或解除验证。
                 deadline = poll_deadline(now, wait)
-                if previous_limit is None or deadline > previous_limit:
+                if row.archived_at:
+                    # 在途请求晚于解绑返回。仍尊重 429，不复活旧账号的 UNKNOWN 观测。
+                    keep_archived_limit(cursor, max(deadline, previous_limit or deadline))
+                elif previous_limit is None or deadline > previous_limit:
                     if prior.get("reason") == "LIMITED":
                         cursor.next_poll_at = deadline
                     else:

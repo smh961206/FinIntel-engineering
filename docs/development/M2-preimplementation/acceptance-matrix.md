@@ -152,4 +152,4 @@ AT-058 接入作品分页后，在已连接 FLV、即将重连和已下载 HLS �
 
 ### 2026-12-27 已有证据
 
-录制保护检查通过后，在仓库根目录执行 `bash scripts/test_m1_pipeline.sh --monitor-check` 可复核[临时库用例](../../../backend/tests/integration/test_collector_credentials.py)。[本轮直播复核](../M1-02/acceptance-20261227.md)覆盖两平台的直播限频写入、合成作品游标、直播守卫和作品候选查询，含停用重开、重建轮询实例及 89/90 秒边界。重建实例尚未覆盖进程重启，候选查询也未发起作品分页。AT-057 和 AT-059 仍待联调，AT-058 仅有部分离线证据。真实本人验证沿用 AT-018，须在获授权的监听中自然触发。
+录制保护检查通过后，在仓库根目录执行 `bash scripts/test_m1_pipeline.sh --monitor-check` 可复核[临时库用例](../../../backend/tests/integration/test_collector_credentials.py)。[本轮直播复核](../M1-02/acceptance-20261227.md)覆盖两平台的直播限频写入、合成作品游标、直播守卫和作品候选查询，含停用重开、重建轮询实例及 89/90 秒边界。[后续临时库回归](../M1-02/cooldown-20261230.md)已覆盖独立进程重建、账号归档和迟到限频，候选查询未发起作品分页。AT-057 和 AT-059 仍待联调，AT-058 仅有部分离线证据。真实本人验证沿用 AT-018，须在获授权的监听中自然触发。
