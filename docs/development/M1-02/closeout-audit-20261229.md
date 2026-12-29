@@ -74,3 +74,19 @@ M1-02 / AT-003，2026-12-29 北京时间，代码 c7030e4b，开发用量不可�
 - 后端在 backend 下执行 `PYTHONPATH=src:tests:../scripts nice -n 15 .venv/bin/python -B -m pytest -q --tb=short tests/test_{media_discontinuity,playback_evidence,playback_timestamp_fallback,closeout_audit}.py`，31 通过，退出 0。前端 `pnpm --dir apps/web exec vitest run src/pages/live/Playback.archiveHls.test.tsx src/pages/live/confirmedGap.test.ts --maxWorkers=1`，37 通过，退出 0。模拟环境提示 load、pause 未实现，实际媒体解码证据仅来自上述独立抽检。
 
 AT-003 保持待验。未验证整场封存完整性、产品登录页内拖动和跨片、真实 HLS 以及修复版自然重连。没有上线、重启、外呼、付费或回收操作。等自然样本期间优先复查 M1-14 已有任务续接与账本。
+
+## 16:11 录制保护与副本核验
+
+关联 M1-02、M1-05，AT-003、AT-012、AT-054、CAP-10。原单场入口仅查有效租约，封存及缺口入口仅查本场租约。复现两种误判，模拟他场监控受保护时仍得到 ARCHIVE_DECODED，模拟深层核验返回暂缓时被标为 INCONSISTENT。修复后统一检查全账号未关直播、监控、未结束录制、有效租约。媒体线程用新事务按片复查，TS 每五片一批。模拟保护出现时在读包前退出。BUSY 延后，暂停不算损坏或验收通过。直接缺口核验使用共享目录锁并在写入前复查，本轮未执行实际补登。
+
+[主线合并、回归和发布](../M1-05.md#本机发布与实测)只切换 Scheduler 和 API。命令在主线录制检查清零后执行，均退出 0。自动巡检按同一数据库快照提供「副本保护」，不读取媒体或更改回收状态。
+
+```sh
+backend/.venv/bin/python -B scripts/check_live_samples.py --since 2026-12-29T00:00:00+08:00 --by-session
+docker exec finintel-demo-scheduler-1 python -B -m finintel.recording.closeout_patrol --session 9b49fdcc
+docker exec -i finintel-demo-api-1 python -B - --since 2026-12-29T00:00:00+08:00 --platform douyin --closed-preview < scripts/check_recording_evidence.py
+```
+
+- 截至 15:50 当日发现一场抖音，11:07:04.600 发现、13:16:42.762 确认关场。发现到首份媒体 653 毫秒，未取得真实开播时刻。只读取既有登记及巡检证据。旧版录制，中断后已独立恢复录像，不占新版双平台连续场次名额。
+- 发布后预览核对 1362 次轮询，1343 次 LIVE、19 次 OFFLINE。索引 128 片 VIDEO、27 处 GAP。已闭合间隔并集 54 毫秒，已确认的双轨断点为 0 毫秒，仍有尾段未核。录像有音频未登记共 10659 毫秒，含尾部 10258 毫秒，不能与片界累加或当作整场漏录。既有网页复验见 [当日四项 P0](../M1-unattended-20261229.md)。
+- 未取得完整封存及末尾确认，播放分片部分核验，输入超过单次封装上限，封装未就绪，音频尾段冻结。API 跳过文件读取，候选字节未知，可释放 0。没有独立应录分母，漏录率、实际开播延迟及完整率仍待验。保留双平台各连续两场、修复后自然断流、真实守卫与接管、五路、72 小时和业务卷硬配额等正式门槛。
