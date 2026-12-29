@@ -32,7 +32,7 @@ B 站首稿估算超过 30 秒。媒体偏移可能受断流、收件和时钟�
 
 D09-12，沿用 [ADR-313](../adr/ADR-313.md)。旧版首次分章在冻结后再次检查时把 PT-026 纳入正文等待，过期租约及等待计时还会误指向排版。正式 PT-010、进度、关场文字核验和总结缺失巡检现在只等待转写与校对。保留首次派发二次检查、请求前复核、发布前锁内复核、封存与音频保护、人工基线和费用对账。排版本身继续独立追踪。离线部分报告首次建单、人工预览和历史复核显式保留等待排版，未改实时主题及历史任务重发策略。
 
-在[原离线评测](M1-13/layout-freeze-offline.md)基础上，覆盖排版前后同摘要、同幂等键、已发布不再建单，以及原稿、锚点、校对、正文、范围或缺口变化使旧请求与发布失效。临时 PG17 的单页三阶段场景在首次分章与详述分别插入排队中的排版任务。最终重扫无新任务，HTTP 替身共 3 次调用，3 条账本，各 0.00058，断言总额及引用。多页、丢响应和恢复沿用现有回归。未上线，待用户审核、逐服务门禁、实际自然场次与供应商对账。回退按同一版本整体还原总结等待条件，不删除已冻结报告或重发旧任务。
+在[原离线评测](M1-13/layout-freeze-offline.md)基础上，覆盖排版前后同摘要、同幂等键、已发布不再建单，以及原稿、锚点、校对、正文、范围或缺口变化使旧请求与发布失效。临时 PG17 的单页三阶段场景在首次分章与详述分别插入排队中的排版任务。最终重扫无新任务，HTTP 替身共 3 次调用，3 条账本，各 0.00058，断言总额及引用。多页、丢响应和恢复沿用现有回归。离线验证时未上线，后续见[首次总结本机发布](#首次总结本机发布)。回退按同一版本整体还原总结等待条件，不删除已冻结报告或重发旧任务。
 
 ## M2-01 分 P 交接
 
@@ -56,3 +56,30 @@ backend/.venv/bin/python -B scripts/check_live_recovery.py --service collector &
 ```
 
 20 个改动 Python 文件执行 Ruff 格式检查、Ruff 检查与 mypy --follow-imports=silent。历史与当前台账分别用 check_task_consistency.py 默认模式和 --current 核对。
+
+## 首次总结本机发布
+
+北京时间 10:37～10:39，finintel-demo。M1-03、07 的 D09-12 修复取自 `7dba8f8b`。在 `0fa8acbf` 的运行基线上只替换 12 个源码文件。旧包摘要前缀 `3e78fd84dbe4`，五个新包均为 `52b63d842b27`。保持现有镜像、网络、凭据引用及其余挂载。M2-01 的 `1fff97a1`、离线评测脚本和工作区并行修改不进入运行包。
+
+| 目标 | 本机验收时间 | 结果 |
+|---|---|---|
+| API | 10:37:20 | 无待扫码授权，独立切换后 HTTP 与数据库正常 |
+| Worker | 10:37:55 | verified，已恢复接单 |
+| 批处理 1 | 10:38:19 | verified，已恢复接单 |
+| 批处理 2 | 10:38:43 | verified，已恢复接单 |
+| Scheduler | 10:38:54 | 切换前全量保护为空，切换后健康 |
+
+每次持发布锁核对配置链、运行源码、回退包与候选，断网只读导入目标入口。各服务切换前后运行主线 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service <服务>`，均退出 0。独立 Compose 更新使用 `--no-deps --no-build --pull never`。每台消费者先用 `scripts/worker_rollout.py` 预检，绑定计划后执行 `--execute --expect-plan`，逐台排空、切换、验证积压。每次其余八实例均未变化。三份基线总任务各 18914，在途与未归属费用皆为 0，没有 pending。10:39:11 再查九实例健康，录制器 b1ca993261f4 与发布前实例、启动时间、重启次数 0 和挂载一致。Web、数据库、授权出口未切换。10:39:13 全量录制保护为空。无迁移，回退按相同门禁及切换顺序逐台核对旧包，出现新版本先重新审查。证据在本机 data/releases/d09-7dba8f8b 和 data/worker-rollout/passed-*。
+
+M1-06、14 只读复查。ASR、Flash、Pro、共享凭据的发布与加载修订号分别为 1、2、2、1，全部一致。Pro 标记写入于 10:37:49，较晚启动的批处理实例未清空它。只查共享版本标记，不能证明每个实例对各模型的真实请求。最终未完成任务和未结预留均为 0，从 10:37:07 至复核时无新增账本记录。AT-012、FLOW-02、FLOW-03、AT-015、DB-09、AI-12、UI-014 仍待相应真实样本。未触发平台调用、密钥轮换或付费重发。
+
+本轮命令均在 backend 下执行，下列最终结果退出 0，重叠用例不累加。
+
+- 上文 426 项离线命令复跑通过。M1-06 的 `PYTHONPATH=src:tests:../scripts .venv/bin/python -B -m pytest -q tests/test_{managed_service_loading,managed_frozen_loading,pro_loaded_marker,deepseek_pricing}.py` 39 项通过。
+- 在用包复核首次因 zsh 的路径展开异常在导入来源断言停止。改用明确相对路径，断言 finintel 来自该包并禁用 pytest 默认源码路径。`PYTHONPATH=../data/releases/d09-7dba8f8b/api/src:tests:../scripts .venv/bin/python -B -m pytest -q -o pythonpath= tests/test_{r4_layout_freeze,summary_*,live_reading_schedule,closeout_audit,partial_report_prompt,transcript_summary_plan,notice_live,managed_service_loading,managed_frozen_loading,pro_loaded_marker,deepseek_pricing}.py` 对应用例 337 项通过。未使用运行库执行测试。
+
+## 续批等待对照
+
+M1-03、04、13，`bb9ce1f3` 与 `5beb2999`。24 秒恰逢第五片封口，现有离线候选先处理已封口片。将续批等待上限试调为 25 秒，首批仍为两片。连续 100 片、无丢失且准时封口时，每片 6 秒从 26 批降到 21 批，每片 8 秒从 34 批降到 26 批。两者仍多于固定五片的 20 批。分片延迟 999、1000、1001 毫秒分别验证满批、超时、超时，另验缺口重置、末尾即时释放及样本不重不漏。默认值未改，不送模型。批数不代表实际请求或金额。下一步以相同语音的停顿与弱声分布核对切点、识别请求和校对上下文。
+
+`PYTHONPATH=src:tests:../scripts .venv/bin/python -B -m pytest -q ../scripts/test_evaluate_audio_batches.py tests/test_r4_audio_tail.py --tb=short` 51 项通过，两个脚本 Ruff 和 mypy 通过。正式五片协议保持不变。
