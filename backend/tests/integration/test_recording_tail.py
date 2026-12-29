@@ -505,10 +505,16 @@ async def _published_first_segment(root: Path, expired: bool) -> None:
 
 @pytest.mark.parametrize(
     ("expired", "closed", "damaged"),
-    [(False, False, False), (True, False, False), (False, True, False), (False, True, True)],
+    [
+        (False, False, False),
+        (True, False, False),
+        (False, True, False),
+        (False, True, True),
+        (False, True, "empty"),
+    ],
 )
 def test_deferred_spool_recovers_independently_closed_video(
-    tmp_path: Path, expired: bool, closed: bool, damaged: bool
+    tmp_path: Path, expired: bool, closed: bool, damaged: bool | str
 ) -> None:
     """覆盖未公布 TS 和关场时仅有 7 片录像前缀两种情形，均保留原失败事实。"""
     import subprocess
@@ -637,8 +643,23 @@ def test_deferred_spool_recovers_independently_closed_video(
                     assert expected
                     # 模拟最后一片在写入时损坏，前七片均已按滚动摘要封存。
                     path = folder / expected[0][-1].name
-                    path.write_bytes(b"truncated")
+                    path.write_bytes(b"" if damaged == "empty" else b"truncated")
                     originals[path] = path.read_bytes()
+                from finintel.notice_archive import archive_signals
+                from finintel.notice_live import LiveAssessment
+
+                async def scan_archives() -> list[str]:
+                    async with database.session() as tx:
+                        notices = await archive_signals(
+                            tx, datetime.now(UTC) + timedelta(seconds=120), LiveAssessment()
+                        )
+                        return [
+                            n.evidence
+                            for n in notices
+                            if n.object_id == session and n.reason == "RECORDING_ARCHIVE"
+                        ]
+
+                assert await scan_archives() == ["missing"]
                 attempted: set[UUID] = set()
                 with patch("finintel.recording.flv_retry.recording_protected", return_value=True):
                     await retry_closed_flv(database, tmp_path, attempted)
@@ -651,7 +672,23 @@ def test_deferred_spool_recovers_independently_closed_video(
                 async with database.session() as db:
                     busy = await recording_protected(db)
                 if not busy:
-                    # 子进程尚持原文件锁时不消耗唯一一次独立录像核验。
+                    # 瞬时超时不得登记任何前缀。到期时必须重新完整核验。
+                    retries: dict[UUID, tuple[int, float]] = {}
+                    with (
+                        patch("finintel.recording.flv_retry.time") as timer,
+                        patch(
+                            "finintel.recording.reconcile.verify_closed_videos",
+                            side_effect=subprocess.TimeoutExpired("probe", 1),
+                        ) as probe,
+                    ):
+                        timer.monotonic.return_value = 0
+                        await retry_closed_flv(database, tmp_path, attempted, retries)
+                        await retry_closed_flv(database, tmp_path, attempted, retries)
+                        assert retries == {ticket.run_id: (1, 60)}
+                        assert not attempted
+                        probe.assert_called_once()
+                    assert not (await playback_index(database, session)).items
+                    # 子进程尚持原文件锁时不消耗独立核验机会。
                     with _claim(tmp_path, creator):
                         await retry_closed_flv(database, tmp_path, attempted)
                     assert not attempted
@@ -690,6 +727,7 @@ def test_deferred_spool_recovers_independently_closed_video(
                         )
                     else:
                         assert attempted == {ticket.run_id}
+                        assert await scan_archives() == (["partial"] if damaged else [])
                 async with database.session() as db:
                     row = (await db.execute(detail_query(session))).mappings().one()
                     view = _session_view(row)

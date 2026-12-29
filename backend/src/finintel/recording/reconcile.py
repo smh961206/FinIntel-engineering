@@ -436,7 +436,7 @@ async def recover_real_prefix(
         account_id = live.account_id
         scope = original_lock_scope(live, snapshot)
     if idle_retry:
-        from .flv_retry import RecordingBusy, eligible, require_idle
+        from .flv_retry import RecordingBusy, RecoveryEvidenceChanged, eligible, require_idle
 
         if (
             expired
@@ -671,6 +671,10 @@ async def recover_real_prefix(
                 ArithmeticError,
                 subprocess.SubprocessError,
             ) as exc:
+                if idle_retry and isinstance(
+                    exc, (TimeoutError, subprocess.TimeoutExpired, BlockingIOError)
+                ):
+                    raise
                 logger.warning("独立录像待复核 run=%s error=%s", run_id, type(exc).__name__)
         if idle_retry:
             if not independent and not prefix_only:
@@ -797,7 +801,6 @@ async def recover_real_prefix(
                 or run.run_no != snapshot.run_no
                 or run.state != snapshot.state
                 or run.ended_at != snapshot.ended_at
-                or not _same_recovery_evidence(snapshot, run)
                 or await db.scalar(
                     select(RecordingRun.id)
                     .where(
@@ -806,6 +809,10 @@ async def recover_real_prefix(
                     .limit(1)
                 )
             ):
+                raise LeaseConflict("恢复期间运行或租约发生变化")
+            if not _same_recovery_evidence(snapshot, run):
+                if idle_retry:
+                    raise RecoveryEvidenceChanged("复核期间运行证据已更新")
                 raise LeaseConflict("恢复期间运行或租约发生变化")
             if (
                 tail.videos

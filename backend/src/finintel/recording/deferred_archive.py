@@ -398,6 +398,7 @@ async def watch_deferred(database: Database, root: Path) -> None:
     from .timeout_tail import scan_timeout
 
     attempted: set[UUID] = set()
+    flv_retries: dict[UUID, tuple[int, float]] = {}
 
     timeout_cursor = None
     next_scan = 0.0
@@ -409,7 +410,7 @@ async def watch_deferred(database: Database, root: Path) -> None:
             if time.monotonic() >= next_scan:
                 next_scan = time.monotonic() + 15
                 timeout_cursor = await scan_timeout(database, root, timeout_cursor)
-                await retry_closed_flv(database, root, attempted)
+                await retry_closed_flv(database, root, attempted, flv_retries)
         except (SQLAlchemyError, OSError, TimeoutError) as exc:
             logger.warning("旧运行封存扫描暂不可用 type=%s", type(exc).__name__)
         await asyncio.sleep(5)

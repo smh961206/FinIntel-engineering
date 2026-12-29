@@ -4,8 +4,10 @@ import asyncio
 import csv
 import errno
 import fcntl
+import hashlib
 import logging
 import os
+import stat
 import subprocess
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, suppress
@@ -212,6 +214,7 @@ def _sealed(
     *,
     allow_gap: bool = False,
     allow_terminal_incomplete: bool = False,
+    inspect_empty_video_tail: bool = False,
 ) -> tuple[Segment, ...]:
     items: list[Segment] = []
     with (folder / f"{kind}.csv").open(encoding="utf-8") as stream:
@@ -250,7 +253,15 @@ def _sealed(
                         if str(exc) == "缺少足够的视频包":
                             break
                 raise
-            if name != path.name or not path.stat().st_size or left >= right or left < previous:
+            empty_tail = (
+                inspect_empty_video_tail and kind == "video" and i == len(rows) - 1 and i > 0
+            )
+            if (
+                name != path.name
+                or (not path.stat().st_size and not empty_tail)
+                or left >= right
+                or left < previous
+            ):
                 raise ValueError("封存片清单不一致")
             items.append(Segment(path, left, right))
     if not items:
@@ -410,12 +421,34 @@ def verify_closed_videos(
     ):
         raise SpoolTimelineError("录像清单未关闭")
     csv_digest = sealed_digest(csv_path)
-    segments = _sealed(folder, "video", "mkv", origin, allow_gap=True)
+    segments = _sealed(
+        folder,
+        "video",
+        "mkv",
+        origin,
+        allow_gap=True,
+        inspect_empty_video_tail=bool(published_prefix),
+    )
     rows = list(csv.reader(csv_path.read_text().splitlines()))
     verified: list[Video] = []
     for i, (segment, row) in enumerate(zip(segments, rows, strict=True)):
         if check_idle:
             check_idle()
+        # 空尾片不满足 sealed_digest 的封存条件，只能作为排除证据。
+        # 不放宽整批核验、入库、读取以及原始文件清理的任何门槛。
+        meta = segment.path.lstat()
+        if not stat.S_ISREG(meta.st_mode):
+            raise ValueError("录像片不是普通文件")
+        if meta.st_size == 0:
+            if (
+                published_prefix
+                and i == len(segments) - 1
+                and tuple(verified) == published_prefix
+                and sealed_digest(csv_path) == csv_digest
+                and segment.path.lstat() == meta
+            ):
+                raise DamagedFinalVideo(csv_digest, hashlib.sha256(b"").hexdigest())
+            raise ValueError("录像片为空")
         digest = sealed_digest(segment.path)
         size = segment.path.stat().st_size
         try:
