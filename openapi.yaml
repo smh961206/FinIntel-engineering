@@ -1966,6 +1966,11 @@ paths:
       parameters:
       - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
       - {name: run_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - name: history_start_ms
+        in: query
+        required: false
+        description: 只读取回放索引已列出的历史窗口，按原始会话毫秒定位
+        schema: {type: [integer, 'null'], minimum: 0}
       - name: audio_only
         in: query
         required: false
@@ -1973,7 +1978,7 @@ paths:
         schema: {type: boolean, default: false}
       responses:
         '200':
-          description: 仅当前会话和有效录制租约可访问
+          description: 当前有效租约的已发布分片，或同场核验后的待归档历史窗口
           content:
             application/vnd.apple.mpegurl:
               schema: {type: string, format: binary}
@@ -1995,6 +2000,11 @@ paths:
       - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
       - {name: run_id, in: path, required: true, schema: {type: string, format: uuid}}
       - {name: sequence, in: path, required: true, schema: {type: integer, minimum: 0}}
+      - name: history_start_ms
+        in: query
+        required: false
+        description: 只读取回放索引已列出的历史窗口，按原始会话毫秒定位
+        schema: {type: [integer, 'null'], minimum: 0}
       - name: audio_only
         in: query
         required: false
@@ -2002,7 +2012,7 @@ paths:
         schema: {type: boolean, default: false}
       responses:
         '200':
-          description: 仅当前会话和有效录制租约可访问
+          description: 当前有效租约的已发布分片，或同场核验后的待归档历史窗口
           content:
             video/mp2t:
               schema: {type: string, format: binary}
@@ -9932,6 +9942,11 @@ components:
       additionalProperties: false
       required: [session_id, items]
       properties:
+        history:
+          description: 已关闭的历史播放窗口，不参与归档时长、缺口确认及自动跳过。
+          type: array
+          maxItems: 8192
+          items: {$ref: '#/components/schemas/LiveWindow'}
         live:
           anyOf:
           - {$ref: '#/components/schemas/LiveWindow'}
@@ -10043,6 +10058,10 @@ components:
         first_at: {type: [string, 'null'], format: date-time}
         last_at: {type: [string, 'null'], format: date-time}
         recovered_at: {type: [string, 'null'], format: date-time}
+        local_wait_ms: {type: [integer, 'null'], minimum: 0, description: FLV 本轮单次本地检查和交付最长等待}
+        reconnect_open_ms: {type: [integer, 'null'], minimum: 0, description: 最近一次从触发重连到连接打开的耗时}
+        config_change: {type: [string, 'null'], enum: [audio, video, null]}
+        reused_connection: {type: boolean, description: 本轮是否接管前一轮已核验的连接}
         stalled_at: {type: [string, 'null'], format: date-time}
         protocol: {type: [string, 'null'], enum: [FLV, HLS, null]}
         stop_reason:

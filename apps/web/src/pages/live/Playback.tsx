@@ -63,7 +63,7 @@ import {
   rememberSubtitles,
 } from "./preferences";
 
-type Span = ApiSchemas["PlaybackSpan"];
+type Span = ApiSchemas["PlaybackSpan"] & { history?: boolean };
 const rates = [0.5, 1, 1.5, 2, 3];
 const iconButton =
   "inline-flex size-8 shrink-0 items-center justify-center rounded-control text-white transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white disabled:opacity-40 pointer-coarse:h-11 [&_svg]:size-[18px]";
@@ -72,7 +72,13 @@ const gapSkipButton =
 
 function archiveProgramAt(items: readonly Span[], index: number, resolve: (ms: number) => number) {
   const selected = items[index];
-  if (!selected || selected.kind !== "VIDEO" || !selected.segment_id || selected.end_ms === null) {
+  if (
+    !selected ||
+    selected.history ||
+    selected.kind !== "VIDEO" ||
+    !selected.segment_id ||
+    selected.end_ms === null
+  ) {
     return null;
   }
   let first = index;
@@ -82,6 +88,7 @@ function archiveProgramAt(items: readonly Span[], index: number, resolve: (ms: n
     const current = items[first];
     if (
       !previous ||
+      previous.history ||
       !current ||
       previous.kind !== "VIDEO" ||
       !previous.segment_id ||
@@ -98,6 +105,7 @@ function archiveProgramAt(items: readonly Span[], index: number, resolve: (ms: n
     if (
       !current ||
       !following ||
+      following.history ||
       current.end_ms === null ||
       following.kind !== "VIDEO" ||
       !following.segment_id ||
@@ -350,6 +358,7 @@ export function Playback({
   // 录制续接时，播放索引可能先撤下旧窗口，再发布新窗口。保留跟随意图，
   // 但不把用户暂停或已开始的回看带到下一次运行。
   const [source, setSource] = useState({
+    history: playback.history,
     run: live?.run_id,
     start: live?.start_ms,
     waiting: retrying && !live,
@@ -366,8 +375,27 @@ export function Playback({
     source.failedEnd !== null &&
     live.end_ms > source.failedEnd;
   // 详情可能先于索引停止，也可能在旧窗口已撤回、等待续录时才停止。
+  const historyChanged =
+    source.history?.length !== playback.history?.length ||
+    source.history?.some((h, i) => {
+      const next = playback.history?.[i];
+      return h.run_id !== next?.run_id || h.start_ms !== next.start_ms || h.end_ms !== next.end_ms;
+    });
+  const finalizedReview =
+    historyChanged &&
+    !seek.follow &&
+    source.history?.some((h) => h.start_ms <= position && position < h.end_ms) &&
+    playback.items.some(
+      (item) =>
+        !item.history &&
+        item.kind === "VIDEO" &&
+        item.start_ms <= position &&
+        item.end_ms !== null &&
+        position < item.end_ms,
+    );
   const stoppedWaiting = source.waiting && !recording && !live;
   if (
+    finalizedReview ||
     source.run !== live?.run_id ||
     source.start !== live?.start_ms ||
     stoppedWaiting ||
@@ -375,7 +403,13 @@ export function Playback({
   ) {
     setCaughtUp(false);
     const wait = !live && recording && seek.follow && !delayed;
-    setSource({ run: live?.run_id, start: live?.start_ms, waiting: wait, failedEnd: null });
+    setSource({
+      history: playback.history,
+      run: live?.run_id,
+      start: live?.start_ms,
+      waiting: wait,
+      failedEnd: null,
+    });
     setReloading(false);
     if (live && seek.follow && !delayed) {
       if (retryPublishedWindow) setSeek({ ...seek, revision: seek.revision + 1 });
@@ -390,6 +424,7 @@ export function Playback({
       setBuffering(false);
       setPendingSeek("play");
     } else if (
+      finalizedReview ||
       (source.start != null && (seek.follow || seek.ms >= source.start)) ||
       (stoppedWaiting && seek.follow)
     ) {
@@ -427,6 +462,9 @@ export function Playback({
       setBuffering(false);
       setPlaying(false);
     }
+  } else if (historyChanged) {
+    // 其他时段完成归档时不重载当前播放器。
+    setSource({ ...source, history: playback.history });
   }
   const waiting = !live && recording && seek.follow && (source.waiting || retrying);
   function stopFollowing() {
@@ -1338,7 +1376,11 @@ export function Playback({
               <MediaVideo
                 key={
                   (audio ? "audio:" : "") +
-                  (renderArchive ? "archive:" : "") +
+                  (span.history
+                    ? "history:" + String(span.start_ms) + ":"
+                    : renderArchive
+                      ? "archive:"
+                      : "") +
                   span.segment_id +
                   ":" +
                   String(seek.revision) +
@@ -1346,18 +1388,25 @@ export function Playback({
                 }
                 active={active}
                 onAspect={setPortrait}
-                archiveHls={renderArchive}
+                archiveHls={renderArchive || !!span.history}
                 stream={stream}
                 follow={followSource}
                 startSeconds={local}
                 report={reportError}
                 onFailure={renderArchive ? archiveFailure : clipFailure}
                 url={
-                  (stream
-                    ? base + "/hls/" + id + "/index.m3u8"
-                    : renderArchive
-                      ? base + "/archive-hls/" + id + "/index.m3u8"
-                      : base + "/playback/" + id) + (audio ? "?audio_only=true" : "")
+                  span.history
+                    ? base +
+                      "/hls/" +
+                      id +
+                      "/index.m3u8?history_start_ms=" +
+                      String(span.start_ms) +
+                      (audio ? "&audio_only=true" : "")
+                    : (stream
+                        ? base + "/hls/" + id + "/index.m3u8"
+                        : renderArchive
+                          ? base + "/archive-hls/" + id + "/index.m3u8"
+                          : base + "/playback/" + id) + (audio ? "?audio_only=true" : "")
                 }
                 hidden={!active}
                 aria-hidden={!active || compact}
@@ -1531,13 +1580,15 @@ export function Playback({
           >
             <p className="flex items-center gap-2 text-sm font-medium @md:text-base">
               <CircleAlert aria-hidden className="size-4 text-amber-400 @md:size-5" />
-              {beforeWindow
-                ? "此前片段暂不可回看"
-                : outside
-                  ? "此位置超出片内可播放范围"
-                  : current
-                    ? "此段录像不可用"
-                    : "此处没有已登记录像"}
+              {!current && playback.history?.length && playback.media_gap_pending
+                ? "此处录像仍在核验，稍后可重试"
+                : beforeWindow
+                  ? "此前片段暂不可回看"
+                  : outside
+                    ? "此位置超出片内可播放范围"
+                    : current
+                      ? "此段录像不可用"
+                      : "此处没有已登记录像"}
             </p>
             {current && !outside && (
               <p className="text-zinc-200 @md:text-sm">

@@ -18,6 +18,7 @@ from finintel.db.session import Database
 
 from .bili_sources import DouyinReflowReader, PlayReader
 from .bili_trial import BiliTrial
+from .flv_transfer import FlvTransfer
 from .lease import LeaseConflict
 from .reconcile import recover_real_prefix
 from .retirement import recording_is_retired
@@ -56,9 +57,14 @@ class AutoRecorder:
         self.recover_interrupted_run = recover_interrupted_run
         self.retry_precheck_run = retry_precheck_run
         self.reflow_hints: dict[UUID, tuple[datetime, str, dict[str, object]]] = {}
+        self.connections: dict[UUID, FlvTransfer] = {}
         self.standby: dict[UUID, FlvHandoff] = {}
         self.recheck: Callable[[PlatformAccount, UUID, datetime], Awaitable[None]] | None = None
         self.report_limit: Callable[[PlatformAccount, float | None], Awaitable[None]] | None = None
+
+    def _expire_connection(self, session_id: UUID, transfer: FlvTransfer) -> None:
+        if self.connections.get(session_id) is transfer:
+            self.connections.pop(session_id)
 
     def _expire_standby(self, session_id: UUID, run_id: UUID) -> None:
         current = self.standby.get(session_id)
@@ -274,7 +280,22 @@ class AutoRecorder:
                 else None
             ),
         )
-        await active(row, lease, session_id)
+        transfer = self.connections.pop(session_id, None)
+        if transfer:
+            if resume and recovery == transfer.prior_id and identity == transfer.identity:
+                active.incoming = transfer
+            else:
+                transfer.close()
+        try:
+            await active(row, lease, session_id)
+        finally:
+            if transfer and not transfer.timer.cancelled():
+                transfer.close()
+        if active.outgoing:
+            self.connections[session_id] = active.outgoing
+            asyncio.get_running_loop().call_at(
+                active.outgoing.expires, self._expire_connection, session_id, active.outgoing
+            )
         if active.handoff:
             self.standby[session_id] = active.handoff
             asyncio.get_running_loop().call_later(

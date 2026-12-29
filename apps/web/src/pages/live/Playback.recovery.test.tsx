@@ -456,3 +456,27 @@ it.each(["douyin", "bilibili"] as const)(
     expect(screen.getByText(/当前仅可回放已核验片段/)).toBeVisible();
   },
 );
+
+it("续录时可定位旧窗口 01:25，正式归档接替保留位置，仍可返回直播", () => {
+  if (!initial.live || !restored.live) throw new Error("缺少测试窗口");
+  const review: Playback = {
+    ...initial,
+    live: restored.live,
+    history: [initial.live],
+    media_gap_pending: true,
+  };
+  const view = render(page(review));
+  fireEvent.change(rail(), { target: { value: "85000" } });
+  expect(video().src).toContain("/hls/old/index.m3u8?history_start_ms=0");
+  Object.defineProperty(video(), "duration", { value: 95.152 });
+  fireEvent.loadedMetadata(video());
+  expect(video().currentTime).toBe(85);
+  fireEvent.timeUpdate(video(), { target: { currentTime: 86 } });
+  view.rerender(page(restored));
+  expect(video().src).toContain("/playback/first");
+  Object.defineProperty(video(), "duration", { value: 95.152 });
+  fireEvent.loadedMetadata(video());
+  expect(video().currentTime).toBe(86);
+  fireEvent.click(screen.getByRole("button", { name: "返回直播" }));
+  expect(video().src).toContain("/hls/new/index.m3u8");
+});

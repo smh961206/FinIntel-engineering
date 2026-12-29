@@ -63,6 +63,7 @@ def verify(
     check_preview: bool = False,
     check_modes: bool = False,
     live_sample: bool = False,
+    history_sample: bool = False,
 ) -> None:
     mobile = width < 1024
     context = browser.new_context(
@@ -221,6 +222,15 @@ def verify(
             "items": [],
             "live": {"run_id": key(4), "start_ms": 0, "end_ms": 30000},
         }
+    if history_sample:
+        api[playback] = {
+            "session_id": key(1),
+            "items": [],
+            "live": {"run_id": key(4), "start_ms": 35000, "end_ms": 65000},
+            "history": [{"run_id": key(5), "start_ms": 0, "end_ms": 30000}],
+            "media_gap_pending": True,
+        }
+    history_parts = []
     calls: list[int] = []
     pending: list[Route] = []
     streams: list[Route] = []
@@ -341,6 +351,28 @@ def verify(
             bundle / path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
+        elif (
+            history_sample
+            and clip
+            and path.startswith(
+                playback.removesuffix("/playback") + "/hls/" + key(5) + "/"
+            )
+        ):
+            assert parsed.query == "history_start_ms=0"
+            part = clip.parent / Path(path).name
+            if part.suffix == ".m3u8":
+                body = (
+                    part.read_text()
+                    .replace("TYPE:EVENT", "TYPE:VOD")
+                    .replace(".ts\n", ".ts?history_start_ms=0\n")
+                )
+                route.fulfill(
+                    body=body + "#EXT-X-ENDLIST\n",
+                    content_type="application/vnd.apple.mpegurl",
+                )
+            else:
+                history_parts.append(part.name)
+                route.fulfill(body=part.read_bytes(), content_type="video/mp2t")
         elif (
             live_sample
             and clip
@@ -492,6 +524,30 @@ def verify(
             }""",
                 timeout=12000,
             )
+            if history_sample:
+                rail = media.get_by_role("slider", name="会话回放位置")
+                rail.fill("8500")
+                page.wait_for_function(
+                    """() => {
+                    const v=document.querySelector("video:not([hidden])");
+                    return v?.readyState>=2 && v.videoWidth>0 && !v.seeking &&
+                      v.currentTime>=8.4 && v.currentTime<11;
+                    }""",
+                    timeout=12000,
+                )
+                assert history_parts and not errors, errors
+                activate(media.get_by_role("button", name="返回直播", exact=True))
+                page.wait_for_function(
+                    """() => {
+                    const v=document.querySelector("video:not([hidden])");
+                    return v?.readyState>=2 && v.videoWidth>0 && !v.paused && v.currentTime>12;
+                    }""",
+                    timeout=12000,
+                )
+                assert not errors, errors
+                context.close()
+                print(width, "续录期间旧窗口 HLS 解码定位和返回直播通过")
+                return
             activate(media.get_by_role("button", name="纯音频", exact=True))
             page.wait_for_function(
                 """() => {
@@ -1807,7 +1863,7 @@ if __name__ == "__main__":
                 timeout=10,
                 check=True,
             )
-            if "--hover-only" not in sys.argv:
+            if "--hover-only" not in sys.argv and "--hls-only" not in sys.argv:
                 for width, height in [(320, 640), (1440, 900)]:
                     verify(browser, root, True, width, height, clip, check_modes=True)
             portrait = Path(folder) / "portrait.mp4"
@@ -1832,8 +1888,9 @@ if __name__ == "__main__":
                 check=True,
                 timeout=15,
             )
-            for w, h in [(320, 640), (390, 844), (1440, 900)]:
-                verify(browser, root, True, w, h, portrait, check_preview=True)
+            if "--hls-only" not in sys.argv:
+                for w, h in [(320, 640), (390, 844), (1440, 900)]:
+                    verify(browser, root, True, w, h, portrait, check_preview=True)
             if "--hover-only" in sys.argv:
                 sys.exit(0)
             playlist = Path(folder) / "index.m3u8"
@@ -1900,6 +1957,18 @@ if __name__ == "__main__":
                 listing.read_text().replace(".ts\n", ".ts?audio_only=true\n")
             )
             verify(browser, root, True, 1440, 900, playlist, live_sample=True)
+            verify(
+                browser,
+                root,
+                True,
+                1440,
+                900,
+                playlist,
+                live_sample=True,
+                history_sample=True,
+            )
+            if "--hls-only" in sys.argv:
+                sys.exit(0)
             if "--player-only" in sys.argv:
                 for w, h in [(320, 640), (1440, 900)]:
                     verify(browser, root, True, w, h, clip, check_continuous=True)

@@ -81,20 +81,24 @@ async def inspect_once(database: Database, space: Space | None) -> None:
 
 
 async def patrol(database: Database, probe: MediaSpaceProbe) -> None:
+    failures = 0
     while True:
         started = datetime.now(UTC)
         try:
             with measure_activity("inspection"):
                 space = await probe.read()
                 await retry_snapshot(partial(inspect_once, database, space))
+                failures = 0
         except Exception as exc:
+            # 只降低失败的全库巡检重试频率。采集、续租、健康心跳和实时信号独立执行。
+            failures = min(2, failures + 1)
             logger.warning("业务巡检未完成 error=%s", type(exc).__name__)
             try:
                 async with asyncio.timeout(2), database.session_factory.begin() as db:
                     await mark_inspection_failed(db, started)
             except Exception as failure:
                 logger.warning("业务巡检状态暂不可用 error=%s", type(failure).__name__)
-        await asyncio.sleep(10)
+        await asyncio.sleep(10 * (1 + failures))
 
 
 async def publish_handoff(database: Database, step: VerificationStep) -> None:

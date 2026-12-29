@@ -61,6 +61,7 @@ from .flv_continuity import (
     FlvContinuityError,
     media_track,
 )
+from .flv_transfer import FlvTransfer
 from .hls_input import HlsInput, HlsNetworkFailure, fetch_resource
 from .lease import LeaseConflict, PgLeaseStore, Ticket
 from .media_progress import MEDIA_IDLE_SECONDS, TRACK_IDLE_SECONDS, MediaProgress, MediaStalled
@@ -119,6 +120,7 @@ class _FlvReceipt:
     """只记录本条连接的完整媒体标签，守卫通过后才用于续录。"""
 
     last_media: float | None = None
+    local_wait_ms: int = 0
     first_media_at: datetime | None = None
 
 
@@ -153,10 +155,21 @@ async def flv_tags(
     check = loop.time() + 2
     progress = MediaProgress(loop.time(), MEDIA_IDLE_SECONDS, TRACK_IDLE_SECONDS)
     warned = False
+    # StreamReader 的有界缓冲在本地复核及落盘期间继续接收。仅给已积压的
+    # 完整标签一次短暂排空机会，同一媒体截止点不能靠元数据或重复包不断延长。
+    probe_for: float | None = None
+    probe_until = 0.0
+    local_pause = 0.0
 
     async def read(size: int, deadline: float) -> bytes:
         nonlocal warned
-        if continuous and warn and not warned and progress.warning_at() < deadline:
+        if (
+            continuous
+            and warn
+            and not warned
+            and deadline != probe_until
+            and progress.warning_at() < deadline
+        ):
             if loop.time() >= progress.warning_at():
                 warned = True
                 warn()
@@ -176,7 +189,12 @@ async def flv_tags(
         # 脚本、解码配置和半截标签均不刷新完整媒体截止时间。
         deadline = progress.deadline() if continuous else loop.time() + 18
         if continuous and loop.time() >= deadline:
-            raise MediaStalled("FLV_MEDIA_STALLED")
+            now = loop.time()
+            if probe_for != deadline and local_pause >= 0.05:
+                probe_for, probe_until = deadline, now + 0.1
+            if probe_for != deadline or now >= probe_until:
+                raise MediaStalled("FLV_MEDIA_STALLED")
+            deadline = probe_until
         try:
             tag = await read(11, deadline)
         except asyncio.IncompleteReadError as exc:
@@ -214,6 +232,7 @@ async def flv_tags(
                 receipt.last_media = arrived
                 if receipt.first_media_at is None:
                     receipt.first_media_at = datetime.now(UTC)
+        ready_at = loop.time()
         if warned and loop.time() < progress.warning_at():
             warned = False
             if recovered:
@@ -222,6 +241,9 @@ async def flv_tags(
             await guard()
             check = loop.time() + 2
         yield complete
+        local_pause = loop.time() - ready_at
+        if receipt is not None:
+            receipt.local_wait_ms = max(receipt.local_wait_ms, round(local_pause * 1000))
 
 
 async def flv_chunks(
@@ -322,6 +344,8 @@ class BiliTrial:
         self.preferred_host = preferred_host
         self.standby = standby
         self.handoff: FlvHandoff | None = None
+        self.incoming: FlvTransfer | None = None
+        self.outgoing: FlvTransfer | None = None
         self.failed_routes = failed_routes or {}
         if platform == "douyin" and ((not direct and not resume) or not provider_room_id):
             raise ValueError("抖音持续录制需绑定本场标识")
@@ -439,6 +463,9 @@ class BiliTrial:
         failed_hosts = self.failed_routes.copy()
         candidate_started = asyncio.get_running_loop().time()
         connected_host: str | None = None
+        connected_source = ""
+        transferred: tuple[bytes, ...] = ()
+        longest_wait = 0
         flv_attempts = 0
         hls_attempts = 0
         stream_reconnects = 0
@@ -990,7 +1017,8 @@ class BiliTrial:
             )
 
         async def connected(source: str, url: str, protocol: str) -> None:
-            nonlocal connected_host
+            nonlocal connected_host, connected_source
+            connected_source = source
             connected_host = route_host_key(url)
             failed_hosts.pop(connected_host, None)
             await store.update(
@@ -1201,7 +1229,9 @@ class BiliTrial:
                         await before_request()
                         try:
                             async with asyncio.timeout(FAST_CONNECT_SECONDS if fast else 22):
-                                reader, writer = await asyncio.open_unix_connection(self.socket)
+                                reader, writer = await asyncio.open_unix_connection(
+                                    self.socket, limit=2 * 1024**2
+                                )
                                 writer.write(f"{self.scope} {room} {url}\n".encode())
                                 await writer.drain()
                                 status = await reader.readexactly(4)
@@ -1272,9 +1302,42 @@ class BiliTrial:
 
         async def prepare(active: Ticket) -> FeedGuard:
             nonlocal ticket, attempted_ticket, source_locked, primed_hls, source_hls
+            nonlocal \
+                reader, \
+                writer, \
+                connected_host, \
+                connected_source, \
+                transferred, \
+                media_connections, \
+                flv_attempts
             ticket = active
             attempted_ticket = active
             await store.update(ticket, {"reconnect_attempt": self.restarts})
+            transfer = self.incoming
+            if transfer and self.resume and self.auto_identity:
+                await guard()
+                await before_request()
+                if transfer.claim(session_id, self.resume.prior_id, self.auto_identity):
+                    reader, writer = transfer.reader, transfer.writer
+                    transferred = transfer.prefix
+                    connected_host, connected_source = transfer.host, transfer.source
+                    media_connections = flv_attempts = 1
+                    source_locked = True
+                    await store.update(
+                        ticket,
+                        {
+                            "input_protocol": "FLV",
+                            "media_requested": True,
+                            "connected_route_key": connected_host,
+                            "connected_media_source": connected_source,
+                            "media_source": connected_source,
+                            "reused_connection": True,
+                            "media_attempts": 1,
+                            "flv_attempts": 1,
+                            "media_opened_at": datetime.now(UTC).isoformat(),
+                        },
+                    )
+                    return guard
             # 预检失败时仍处于同一已发现直播的启动阶段。参考持续尝试策略，
             # 对无终止结论的连接、租约和线路瞬时失败在本轮内快速复验，避免
             # 让一次短抖动先落成 FAILED，再靠新代重建而扩大首录空档。
@@ -1340,7 +1403,13 @@ class BiliTrial:
 
         async def chunks() -> AsyncIterator[bytes]:
             max_stream_gap = 0
-            nonlocal disconnected, stream_reconnects, writer, source_hls, media_connections
+            nonlocal \
+                disconnected, \
+                stream_reconnects, \
+                writer, \
+                source_hls, \
+                media_connections, \
+                longest_wait
             if source_hls is not None:
                 prior = None
                 for attempt in range(3):
@@ -1537,6 +1606,9 @@ class BiliTrial:
                 while True:
                     if first:
                         yield HEADER
+                        for header_tag in transferred:
+                            continuity.accept(header_tag, now=loop.time())
+                            yield header_tag
                         first = False
                     else:
                         # 只有 FLV 头或脚本元数据时尚无媒体时间轴，继续使用首连解码配置。
@@ -1548,6 +1620,9 @@ class BiliTrial:
                             {
                                 "stream_reconnect_count": stream_reconnects,
                                 "last_stream_gap_ms": gap,
+                                "reconnect_open_ms": round((resume_at - interrupted_at) * 1000)
+                                if interrupted_at is not None
+                                else None,
                             },
                         )
                     reason = "STREAM_ENDED"
@@ -1555,6 +1630,9 @@ class BiliTrial:
                     clean_eof_at = None
                     stalled = False
                     receipt = _FlvReceipt()
+                    prefix: list[bytes] = []
+                    keep_prefix = bool(continuity.resumed and self.defer_archive)
+                    waiting_keyframe = bool(transferred and not stream_reconnects)
                     try:
                         async for tag in flv_tags(
                             reader,
@@ -1569,6 +1647,20 @@ class BiliTrial:
                                 if receipt.last_media is not None
                                 else loop.time()
                             )
+                            if waiting_keyframe and media_track(tag) == "video":
+                                if tag[11] >> 4 != 1:
+                                    continue
+                                waiting_keyframe = False
+                            if keep_prefix:
+                                if (
+                                    receipt.first_media_at is not None
+                                    or len(prefix) >= 32
+                                    or len(tag) + sum(map(len, prefix)) > 1024 * 1024
+                                ):
+                                    keep_prefix = False
+                                    prefix.clear()
+                                else:
+                                    prefix.append(tag)
                             try:
                                 normalized = continuity.accept(tag, now=arrived)
                             except (FlvConfigurationChanged, FlvClockRegression) as exc:
@@ -1590,6 +1682,25 @@ class BiliTrial:
                                         "next_input_protocol": "FLV",
                                     },
                                 )
+                                if (
+                                    isinstance(exc, FlvConfigurationChanged)
+                                    and keep_prefix
+                                    and connected_host
+                                    and writer
+                                    and self.auto_identity
+                                    and not reader.at_eof()
+                                ):
+                                    self.outgoing = FlvTransfer(
+                                        session_id,
+                                        ticket.run_id,
+                                        self.auto_identity,
+                                        reader,
+                                        writer,
+                                        tuple(prefix),
+                                        connected_host,
+                                        connected_source,
+                                    )
+                                    writer = None
                                 log.warning("重连配置或时钟异常，切换独立运行 track=%s", exc.track)
                                 return
                             except FlvContinuityError as exc:
@@ -1637,6 +1748,7 @@ class BiliTrial:
                         SessionBlocked,
                         PreflightBlocked,
                     ) as exc:
+                        longest_wait = max(longest_wait, receipt.local_wait_ms)
                         if interrupted_at is None:
                             interrupted_at = loop.time()
                             previous_media_at = continuity.last_arrival
@@ -1653,6 +1765,8 @@ class BiliTrial:
                                 ticket,
                                 {
                                     "media_stall_count": stall_count,
+                                    "local_wait_ms": longest_wait,
+                                    "flv_boundary_clock": "media_v2",
                                     "media_stall_at": stalled_at.isoformat(),
                                     "media_prefetch_attempts": prefetch_attempts,
                                 },
@@ -1664,7 +1778,9 @@ class BiliTrial:
                             clean_eof_at = datetime.now(UTC)
                     if not retryable:
                         disconnected = False
-                        await store.update(ticket, {"stop_reason": reason})
+                        await store.update(
+                            ticket, {"stop_reason": reason, "local_wait_ms": longest_wait}
+                        )
                         return
 
                     # 参考 DouyinLiveRecorder 的持续尝试：上游 HTTP 连接结束并不结束
@@ -1887,3 +2003,8 @@ class BiliTrial:
                 await primed_hls.aclose()
             if writer:
                 writer.close()
+            if self.incoming and not self.incoming.timer.cancelled():
+                self.incoming.close()
+            if self.outgoing and self.continue_from != self.outgoing.prior_id:
+                self.outgoing.close()
+                self.outgoing = None

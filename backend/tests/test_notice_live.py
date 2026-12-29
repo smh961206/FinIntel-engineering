@@ -582,3 +582,26 @@ def test_fresh_live_without_session_needs_repeated_matching_observations(platfor
     cursor.state = "OFFLINE"
     assert not missing_session(w, memory, NOW + 151 * SECOND, scope)
     assert not memory
+
+
+def test_patrol_backs_off_only_until_snapshot_recovers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from finintel import notice_inspection as inspection
+
+    delays = []
+
+    async def sleep(delay: float) -> None:
+        delays.append(delay)
+        if len(delays) == 4:
+            raise asyncio.CancelledError
+
+    inspect = AsyncMock(side_effect=[TimeoutError, TimeoutError, TimeoutError, None])
+    mark = AsyncMock()
+    monkeypatch.setattr(inspection, "retry_snapshot", inspect)
+    monkeypatch.setattr(inspection, "mark_inspection_failed", mark)
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(inspection.patrol(MagicMock(), AsyncMock()))
+    assert delays == [20, 30, 30, 10]
+    assert mark.await_count == 3

@@ -225,7 +225,7 @@ def test_official_hls_fallback_persists_and_archives_complete_video(
 
 
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
-@pytest.mark.parametrize("fault", ["hls_switch", "config_change"])
+@pytest.mark.parametrize("fault", ["hls_switch", "config_change", "config_transfer"])
 def test_active_flv_can_switch_input_in_same_live_session(
     tmp_path: Path, platform: Platform, fault: str
 ) -> None:
@@ -439,8 +439,37 @@ async def verify(
                 assert kwargs.get("platform", "bilibili") == platform
                 if fault == "enter_review":
                     assert url == "https://pull-cold-f5.douyincdn.com/live/test.flv?fixture=1"
-                if fault in ("hls_switch", "config_change") and relay.await_count == 1:
+                if (
+                    fault in ("hls_switch", "config_change", "config_transfer")
+                    and relay.await_count == 1
+                ):
                     writer.write(b"200\n" + source[: len(source) * 2 // 3])
+                elif fault == "config_transfer" and relay.await_count == 2:
+                    # 改变 AVC 配置标签的合成偏移，编码正文不动。保持第二个出口直至新代接管。
+                    changed = bytearray(source)
+                    pos = int.from_bytes(source[5:9]) + 4
+                    while pos < len(source):
+                        size = int.from_bytes(source[pos + 1 : pos + 4])
+                        if source[pos] == 9 and size > 5 and source[pos + 12] == 0:
+                            changed[pos + 15] ^= 1
+                            break
+                        pos += size + 15
+                    else:
+                        raise AssertionError("测试流缺少 AVC 配置")
+                    writer.write(b"200\n" + changed)
+                    await writer.drain()
+                    async with asyncio.timeout(10):
+                        while True:
+                            async with database.session() as db:
+                                new = await db.scalar(
+                                    select(RecordingRun).where(
+                                        RecordingRun.session_id == session_id,
+                                        RecordingRun.run_no == 2,
+                                    )
+                                )
+                                if new and new.process_info.get("reused_connection"):
+                                    break
+                            await asyncio.sleep(0.05)
                 elif fault == "config_change" and relay.await_count == 2:
                     # 第二条连接只带变化的 AAC 配置，不允许拼入旧流。新运行重新拉流。
                     pos = int.from_bytes(source[5:9]) + 4
@@ -606,7 +635,7 @@ async def verify(
                 path,
                 platform,
                 failed_id,
-                defer_archive=fault in ("hls_switch", "config_change"),
+                defer_archive=fault in ("hls_switch", "config_change", "config_transfer"),
                 backup=backup
                 if fault in ("cdn", "backup", "denied", "redirect", "learned_bili_route")
                 else None,
@@ -940,7 +969,7 @@ async def verify(
                         assert read.await_count == (2 if platform == "douyin" else 1)
                         assert relay.await_count == 2
                         return
-                    if fault in ("hls_switch", "config_change"):
+                    if fault in ("hls_switch", "config_change", "config_transfer"):
                         from finintel.recording.deferred_archive import finalize_deferred
 
                         await recorder(account, lease, session_id)
@@ -949,7 +978,7 @@ async def verify(
                                 select(RecordingRun).where(RecordingRun.session_id == session_id)
                             )
                             assert previous
-                            expected_protocol = "FLV" if fault == "config_change" else "HLS"
+                            expected_protocol = "HLS" if fault == "hls_switch" else "FLV"
                             assert previous.process_info["next_input_protocol"] == expected_protocol
                             if fault == "config_change":
                                 assert (
@@ -977,6 +1006,12 @@ async def verify(
                             )
                             assert len(history) == 2
                             assert history[1].process_info["input_protocol"] == expected_protocol
+                            if fault == "config_transfer":
+                                assert (
+                                    previous.process_info["source_config_changed_track"] == "video"
+                                )
+                                assert history[1].process_info["reused_connection"] is True
+                                assert relay.await_count == 2
                             second_id = history[1].id
                         await finalize_deferred(database, root, prior_id)
                         await finalize_deferred(database, root, second_id)

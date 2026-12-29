@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 from typing import Any, Literal, cast, get_args
 
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.sql.elements import ColumnElement
@@ -185,6 +185,10 @@ class RecordingRunTrace(BaseModel):
     last_at: AwareDatetime | None
     recovered_at: AwareDatetime | None
     stalled_at: AwareDatetime | None
+    local_wait_ms: int | None = Field(default=None, ge=0)
+    reconnect_open_ms: int | None = Field(default=None, ge=0)
+    config_change: Literal["audio", "video"] | None = None
+    reused_connection: bool = False
     protocol: Literal["FLV", "HLS"] | None
     stop_reason: StopReason | None
     candidate_failure: str | None
@@ -230,6 +234,14 @@ def run_trace(info: Mapping[str, object]) -> RecordingRunTrace | None:
         last_at=_stamp(info.get("input_last_media_at")),
         recovered_at=_stamp(info.get("stream_first_media_after_reconnect_at")),
         stalled_at=_stamp(info.get("media_stall_at")),
+        local_wait_ms=_count(info.get("local_wait_ms")),
+        reconnect_open_ms=_count(info.get("reconnect_open_ms")),
+        config_change="audio"
+        if info.get("source_config_changed_track") == "audio"
+        else "video"
+        if info.get("source_config_changed_track") == "video"
+        else None,
+        reused_connection=info.get("reused_connection") is True,
         protocol="FLV" if protocol == "FLV" else "HLS" if protocol == "HLS" else None,
         stop_reason=cast(StopReason, reason) if reason in get_args(StopReason) else None,
         candidate_failure=_candidate_failure(info),
@@ -347,6 +359,10 @@ def quality_columns() -> tuple[ColumnElement[Any], ColumnElement[Any]]:
         "input_first_media_at",
         "input_last_media_at",
         "media_stall_at",
+        "local_wait_ms",
+        "reconnect_open_ms",
+        "source_config_changed_track",
+        "reused_connection",
         "stream_first_media_after_reconnect_at",
         "input_protocol",
         "media_gap_validation",

@@ -64,7 +64,7 @@ def test_deferred_archive_commits_old_run_while_next_run_is_recording(tmp_path: 
             timeout=15,
         ).stdout
 
-    first, second = make_flv(13, 567), make_flv(19, 678)
+    first, second = make_flv(38, 567), make_flv(19, 678)
     root = tmp_path.resolve()
 
     async def exercise() -> None:
@@ -77,6 +77,16 @@ def test_deferred_archive_commits_old_run_while_next_run_is_recording(tmp_path: 
 
             async def first_chunks() -> AsyncIterator[bytes]:
                 yield first
+                # 等待录制器实际发布首批滚动分片。
+                async with asyncio.timeout(8):
+                    while True:
+                        async with database.session() as db:
+                            current = await db.scalar(
+                                select(RecordingRun).where(RecordingRun.session_id == sid)
+                            )
+                            if current and current.process_info.get("manifest"):
+                                break
+                        await asyncio.sleep(0.05)
 
             async def prior_prepare(ticket: Ticket) -> None:
                 await prior_store.update(
@@ -128,7 +138,32 @@ def test_deferred_archive_commits_old_run_while_next_run_is_recording(tmp_path: 
                 )
             )
             await asyncio.wait_for(active.wait(), timeout=10)
-            await finalize_deferred(database, root, first_result.run_id)
+            app = FastAPI()
+
+            async def guard() -> None:
+                return None
+
+            app.include_router(build_playback_router(database, guard, root))
+            url = f"/live-sessions/{sid}/hls/{first_result.run_id}"
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                view = (await client.get(f"/live-sessions/{sid}/playback")).json()
+                assert not view["items"]
+                assert view["history"][0]["start_ms"] == 0
+                assert (await client.get(url + "/index.m3u8")).status_code == 404
+                listing = await client.get(url + "/index.m3u8?history_start_ms=0")
+                assert "#EXT-X-ENDLIST" in listing.text
+                assert (await client.get(url + "/0.ts?history_start_ms=0")).content == (
+                    root / first_result.run_id.hex / "spool-000000.ts"
+                ).read_bytes()
+                assert (await client.get(url + "/0.ts?history_start_ms=1")).status_code == 404
+                await finalize_deferred(database, root, first_result.run_id)
+                assert (await client.get(url + "/0.ts?history_start_ms=0")).status_code == 404
+                view = (await client.get(f"/live-sessions/{sid}/playback")).json()
+                assert not view["history"]
+                assert view["items"][0]["kind"] == "VIDEO"
+
             async with database.session() as db:
                 prior = await db.get(RecordingRun, first_result.run_id)
                 assert prior

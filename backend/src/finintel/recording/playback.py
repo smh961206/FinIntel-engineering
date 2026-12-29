@@ -32,7 +32,7 @@ from finintel.db.session import Database
 from .access import MKV_LIMIT, verified_clip
 from .cleanup_preview import LiveCleanupPreview, cleanup_preview
 from .lease import TS_VIDEO
-from .live_hls import LiveWindow, mount_hls, playable_window, snapshot
+from .live_hls import LiveWindow, mount_hls, pending_snapshots, playback_windows, snapshot
 from .media_discontinuity import MAX_AUDIO_JOIN_MS, MEDIA_DISCONTINUITY
 
 _OUTPUT_LIMIT = 192 * 1024**2
@@ -55,6 +55,7 @@ class LivePlayback(BaseModel):
     session_id: UUID
     items: list[PlaybackSpan]
     live: LiveWindow | None = None
+    history: list[LiveWindow] = Field(default_factory=list, max_length=MAX_SPANS)
     # 原件内的双轨缺失与外层分片范围可以重叠；保持原片可读取，前端标记空档。
     media_gaps: list[PlaybackSpan] = Field(default_factory=list)
     media_gap_pending: bool = False
@@ -478,19 +479,45 @@ async def playback_index(
                 )
             )
         active = await snapshot(db, session_id)
+        pending = (
+            await pending_snapshots(db, session_id)
+            if root and any(r.process_info.get("deferred_archive") for r in runs)
+            else []
+        )
     spans.sort(key=lambda span: span.start_ms)
     if len(spans) > MAX_SPANS or any(
         a.end_ms is None or a.end_ms > b.start_ms for a, b in pairwise(spans)
     ):
         raise HTTPException(409, _PLAYBACK_CONFLICT)
     window = active.window if active else None
-    if active and root is not None:
-        window = await asyncio.to_thread(playable_window, root, active)
+    history: list[LiveWindow] = []
+    if root is not None:
+        if active:
+            window, history = await asyncio.to_thread(playback_windows, root, active, stopped=False)
+        for old in pending:
+            _, closed = await asyncio.to_thread(playback_windows, root, old, stopped=True)
+            history.extend(closed)
+        # 正式登记优先，不用临时窗口填补已登记缺口，不把窗口之间的未知尾部算成断流。
+        available = []
+        cursor = 0
+        for part in sorted(history, key=lambda h: h.start_ms):
+            if part.start_ms < cursor or (window and part.end_ms > window.start_ms):
+                continue
+            if any(
+                s.start_ms < part.end_ms and (s.end_ms is None or s.end_ms > part.start_ms)
+                for s in spans
+            ):
+                continue
+            available.append(part)
+            cursor = part.end_ms
+            if len(available) >= MAX_SPANS:
+                break
+        history = available
     if window and spans:
         end = spans[-1].end_ms
         if end is None or end > window.start_ms:
             window = None
-        elif end < window.start_ms:
+        elif end < window.start_ms and not any(h.end_ms > end for h in history):
             if len(spans) >= MAX_SPANS:
                 raise HTTPException(409, _PLAYBACK_CONFLICT)
             spans.append(_live_gap(end, window, runs, owners.get(end)))
@@ -498,8 +525,10 @@ async def playback_index(
         session_id=session_id,
         items=spans,
         live=window,
+        history=history,
         media_gaps=sorted(media_gaps, key=lambda gap: gap.start_ms),
-        media_gap_pending=any(
+        media_gap_pending=bool(history)
+        or any(
             run.process_info.get("media_gap_validation") == "PENDING"
             or run.process_info.get("media_validation_state") in ("PENDING", "PARTIAL")
             or bool(run.process_info.get("deferred_archive"))

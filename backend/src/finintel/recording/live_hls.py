@@ -10,9 +10,10 @@ import subprocess
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import Text, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +23,7 @@ from finintel.db.session import Database
 from finintel.history import visible
 
 from .diagnostics import _folder
+from .retirement import recording_files_retired
 from .rolling import LIVE_WINDOW_BREAK_MS, spool_gaps, window_start
 
 _HEADERS = {"Cache-Control": "private, no-store"}
@@ -98,6 +100,11 @@ async def snapshot(db: AsyncSession, session_id: UUID) -> Snapshot | None:
     )
     if not run:
         return None
+    return _published(run)
+
+
+def _published(run: RecordingRun) -> Snapshot | None:
+    session_id = run.session_id
     info = run.process_info
     origin = info.get("start_ms")
     end = info.get("last_end_ms", origin)
@@ -154,6 +161,7 @@ class _Playlist:
     first: int
     stop: int
     prior_breaks: int
+    closed: tuple[tuple[int, int, int], ...]
 
 
 def _playlist(directory: int, snap: Snapshot) -> _Playlist:
@@ -190,6 +198,7 @@ def _playlist(directory: int, snap: Snapshot) -> _Playlist:
         raise ValueError("直播窗口与清单断点不符")
     if rows[-1][2] != window.end_ms:
         raise ValueError("清单范围不符")
+    closed: list[tuple[int, int, int]] = []
     first = stop = prior_breaks = discontinuities = 0
     for index, (name, left, right, size) in enumerate(rows):
         if (
@@ -206,6 +215,8 @@ def _playlist(directory: int, snap: Snapshot) -> _Playlist:
         if right - left > _LIVE_PART_MS or size > _PART_LIMIT:
             continue
         if index != stop or (index and left - rows[index - 1][2] > LIVE_WINDOW_BREAK_MS):
+            if stop > first:
+                closed.append((first, stop, prior_breaks))
             first = index
             discontinuities += 1
             prior_breaks = discontinuities
@@ -214,21 +225,67 @@ def _playlist(directory: int, snap: Snapshot) -> _Playlist:
         stop = index + 1
     if not stop:
         raise HTTPException(404, "尚无适合直播播放的分片")
-    return _Playlist(rows, digests, first, stop, prior_breaks)
+    return _Playlist(rows, digests, first, stop, prior_breaks, tuple(closed))
 
 
-def playable_window(root: Path, snap: Snapshot) -> LiveWindow | None:
-    """索引和播放清单共用同一个闭合窗口，旧版采集器发布的清单同样适用。"""
+async def pending_snapshots(
+    db: AsyncSession, session_id: UUID, run_id: UUID | None = None
+) -> list[Snapshot]:
+    # 只读旧代次已经公布的清单，不再借用它失效的录制租约。归档完成立即退出。
+    from .input_reservation import valid_reservation
+
+    query = (
+        select(RecordingRun)
+        .join(LiveSession, LiveSession.id == RecordingRun.session_id)
+        .where(
+            RecordingRun.session_id == session_id,
+            visible("live", LiveSession.id),
+            ~recording_files_retired(),
+            RecordingRun.state == "STOPPED",
+            RecordingRun.ended_at > func.clock_timestamp() - timedelta(days=7),
+            RecordingRun.process_info["deferred_archive"].astext.is_not(None),
+        )
+    )
+    if run_id is not None:
+        query = query.where(RecordingRun.id == run_id)
+    result = []
+    for run in await db.scalars(query.order_by(RecordingRun.run_no.desc()).limit(128)):
+        info = run.process_info
+        reservation = info.get("deferred_archive")
+        if info.get("synthetic") is not False or not valid_reservation(info, reservation):
+            continue
+        snap = _published(run)
+        if snap and snap.window.end_ms <= info["deferred_archive"]["end_ms"]:
+            result.append(snap)
+    return result
+
+
+def playback_windows(
+    root: Path, snap: Snapshot, *, stopped: bool
+) -> tuple[LiveWindow | None, list[LiveWindow]]:
+    """按已核验的连续范围分别播放。直播使用最后一段，旧段只提供有限清单。"""
     try:
         with _folder(root / snap.window.run_id.hex) as directory:
             playlist = _playlist(directory, snap)
     except (OSError, ValueError, KeyError, TypeError, IndexError, HTTPException):
-        return None
-    return LiveWindow(
-        run_id=snap.window.run_id,
-        start_ms=playlist.rows[playlist.first][1],
-        end_ms=playlist.rows[playlist.stop - 1][2],
-    )
+        return None, []
+
+    def window(first: int, stop: int) -> LiveWindow:
+        return LiveWindow(
+            run_id=snap.window.run_id,
+            start_ms=playlist.rows[first][1],
+            end_ms=playlist.rows[stop - 1][2],
+        )
+
+    prior = [window(a, b) for a, b, _ in playlist.closed]
+    latest = window(playlist.first, playlist.stop)
+    if stopped:
+        return None, [*prior, latest]
+    return latest, prior
+
+
+def playable_window(root: Path, snap: Snapshot) -> LiveWindow | None:
+    return playback_windows(root, snap, stopped=False)[0]
 
 
 def _audio_part(part: bytes) -> bytes:
@@ -270,10 +327,26 @@ def _audio_part(part: bytes) -> bytes:
     return result.stdout
 
 
-def render(root: Path, snap: Snapshot, sequence: int | None, audio_only: bool = False) -> bytes:
+def render(
+    root: Path,
+    snap: Snapshot,
+    sequence: int | None,
+    audio_only: bool = False,
+    history_start_ms: int | None = None,
+    stopped: bool = False,
+) -> bytes:
     with _folder(root / snap.window.run_id.hex) as directory:
         playlist = _playlist(directory, snap)
         rows, digests = playlist.rows, playlist.digests
+        first, stop, prior_breaks = playlist.first, playlist.stop, playlist.prior_breaks
+        if history_start_ms is not None:
+            windows = list(playlist.closed)
+            if stopped:
+                windows.append((first, stop, prior_breaks))
+            selected = next((w for w in windows if rows[w[0]][1] == history_start_ms), None)
+            if not selected or (sequence is not None and not selected[0] <= sequence < selected[1]):
+                raise HTTPException(404, "历史窗口不可用")
+            first, stop, prior_breaks = selected
         if sequence is not None:
             if not 0 <= sequence < len(rows):
                 raise HTTPException(404, "该片尚不可用")
@@ -285,7 +358,8 @@ def render(root: Path, snap: Snapshot, sequence: int | None, audio_only: bool = 
                 raise ValueError("分片长度异常")
             return _audio_part(part) if audio_only else part
     suffix = "?audio_only=true" if audio_only else ""
-    first, stop = playlist.first, playlist.stop
+    if history_start_ms is not None:
+        suffix += ("&" if suffix else "?") + f"history_start_ms={history_start_ms}"
     target_duration = _LIVE_PART_MS // 1000
     lines = []
     for index in range(first, stop):
@@ -295,30 +369,51 @@ def render(root: Path, snap: Snapshot, sequence: int | None, audio_only: bool = 
         until = rows[index + 1][1] if index + 1 < stop else right
         target_duration = max(target_duration, (until - left + 999) // 1000)
         lines.append(f"#EXTINF:{(until - left) / 1000:.3f},\n{index}.ts{suffix}\n")
-    prior_breaks = playlist.prior_breaks
+    historical = history_start_ms is not None
     return (
         f"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{target_duration}\n"
         f"#EXT-X-MEDIA-SEQUENCE:{first}\n#EXT-X-DISCONTINUITY-SEQUENCE:{prior_breaks}\n"
-        + ("" if first else "#EXT-X-PLAYLIST-TYPE:EVENT\n")
+        + (
+            "#EXT-X-PLAYLIST-TYPE:VOD\n"
+            if historical
+            else ""
+            if first
+            else "#EXT-X-PLAYLIST-TYPE:EVENT\n"
+        )
         + "".join(lines)
+        + ("#EXT-X-ENDLIST\n" if historical else "")
     ).encode()
+
+
+HistoryStart = Annotated[int | None, Query(ge=0)]
 
 
 def mount_hls(router: APIRouter, database: Database, root: Path) -> None:
     slots = asyncio.Semaphore(4)
 
     async def serve(
-        session_id: UUID, run_id: UUID, sequence: int | None, audio_only: bool
+        session_id: UUID,
+        run_id: UUID,
+        sequence: int | None,
+        audio_only: bool,
+        history_start_ms: int | None,
     ) -> Response:
         async with database.session() as db:
             snap = await snapshot(db, session_id)
+            stopped = False
+            if history_start_ms is not None and (not snap or snap.window.run_id != run_id):
+                pending = await pending_snapshots(db, session_id, run_id)
+                snap = pending[0] if pending else None
+                stopped = True
         if not snap or snap.window.run_id != run_id:
             raise HTTPException(404, "本次直播源已结束或尚未就绪")
         if slots.locked():
             raise HTTPException(429, "直播播放繁忙")
         try:
             async with slots:
-                body = await asyncio.to_thread(render, root, snap, sequence, audio_only)
+                body = await asyncio.to_thread(
+                    render, root, snap, sequence, audio_only, history_start_ms, stopped
+                )
         except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError):
             raise HTTPException(503, "直播分片尚不可用或校验失败") from None
         return Response(
@@ -332,8 +427,13 @@ def mount_hls(router: APIRouter, database: Database, root: Path) -> None:
         operation_id="readLivePlaylist",
         response_class=Response,
     )
-    async def playlist(session_id: UUID, run_id: UUID, audio_only: bool = False) -> Response:
-        return await serve(session_id, run_id, None, audio_only)
+    async def playlist(
+        session_id: UUID,
+        run_id: UUID,
+        audio_only: bool = False,
+        history_start_ms: HistoryStart = None,
+    ) -> Response:
+        return await serve(session_id, run_id, None, audio_only, history_start_ms)
 
     @router.get(
         "/live-sessions/{session_id}/hls/{run_id}/{sequence}.ts",
@@ -341,6 +441,10 @@ def mount_hls(router: APIRouter, database: Database, root: Path) -> None:
         response_class=Response,
     )
     async def part(
-        session_id: UUID, run_id: UUID, sequence: int, audio_only: bool = False
+        session_id: UUID,
+        run_id: UUID,
+        sequence: int,
+        audio_only: bool = False,
+        history_start_ms: HistoryStart = None,
     ) -> Response:
-        return await serve(session_id, run_id, sequence, audio_only)
+        return await serve(session_id, run_id, sequence, audio_only, history_start_ms)

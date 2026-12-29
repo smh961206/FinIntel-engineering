@@ -3307,6 +3307,8 @@ export interface components {
             note: string;
         };
         LivePlayback: {
+            /** @description 已关闭的历史播放窗口，不参与归档时长、缺口确认及自动跳过。 */
+            history?: components["schemas"]["LiveWindow"][];
             live?: components["schemas"]["LiveWindow"] | null;
             /** Format: uuid */
             session_id: string;
@@ -3413,6 +3415,14 @@ export interface components {
             last_at?: string | null;
             /** Format: date-time */
             recovered_at?: string | null;
+            /** @description FLV 本轮单次本地检查和交付最长等待 */
+            local_wait_ms?: number | null;
+            /** @description 最近一次从触发重连到连接打开的耗时 */
+            reconnect_open_ms?: number | null;
+            /** @enum {string|null} */
+            config_change?: "audio" | "video" | null;
+            /** @description 本轮是否接管前一轮已核验的连接 */
+            reused_connection?: boolean;
             /** Format: date-time */
             stalled_at?: string | null;
             /** @enum {string|null} */
@@ -7342,6 +7352,8 @@ export interface operations {
     readLivePlaylist: {
         parameters: {
             query?: {
+                /** @description 只读取回放索引已列出的历史窗口，按原始会话毫秒定位 */
+                history_start_ms?: number | null;
                 /** @description 仅传输音轨，清单内的分片链接沿用该选项 */
                 audio_only?: boolean;
             };
@@ -7354,7 +7366,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 仅当前会话和有效录制租约可访问 */
+            /** @description 当前有效租约的已发布分片，或同场核验后的待归档历史窗口 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7377,6 +7389,8 @@ export interface operations {
     readLivePart: {
         parameters: {
             query?: {
+                /** @description 只读取回放索引已列出的历史窗口，按原始会话毫秒定位 */
+                history_start_ms?: number | null;
                 /** @description 仅传输音轨，清单内的分片链接沿用该选项 */
                 audio_only?: boolean;
             };
@@ -7390,7 +7404,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 仅当前会话和有效录制租约可访问 */
+            /** @description 当前有效租约的已发布分片，或同场核验后的待归档历史窗口 */
             200: {
                 headers: {
                     [name: string]: unknown;

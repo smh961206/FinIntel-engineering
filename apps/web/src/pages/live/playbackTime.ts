@@ -82,9 +82,21 @@ export function playbackView(source: ApiSchemas["LivePlayback"]) {
     for (let ms = start; ms < end; ms++) joins.set(ms, end);
     return false;
   });
+  // 仅在本地视图合并可定位的独立窗口，原 API 的 items 仍然只描述归档。
+  const review: (Span & { history?: boolean })[] = [...items];
+  for (const part of source.history ?? []) {
+    review.push({
+      kind: "VIDEO",
+      segment_id: part.run_id,
+      start_ms: part.start_ms,
+      end_ms: part.end_ms,
+      history: true,
+    });
+  }
+  if (source.history?.length) review.sort((a, b) => a.start_ms - b.start_ms);
   return {
     ...source,
-    items,
+    items: review,
     origin_ms: origin,
     resolve: (ms: number) => joins.get(ms) ?? ms,
   };

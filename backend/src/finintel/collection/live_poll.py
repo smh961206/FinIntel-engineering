@@ -136,6 +136,15 @@ def hot_retry_delay(run: RecordingRun, now: datetime) -> float | None:
     retry = automatic_retry(run, identity, now)
     if retry is None:
         return None
+    # 已经打开新的 FLV，只有首个配置切换免额外退避，仍须执行新的同场探测。
+    if (
+        retry.attempt == 1
+        and run.state == "STOPPED"
+        and info.get("media_started") is True
+        and info.get("input_protocol") == "FLV"
+        and info.get("source_config_changed_track") in ("audio", "video")
+    ):
+        return 0.0
     # 每次确实收到新分片并等到媒体失新期限时，本轮已经有足够等待。
     # 不再叠加指数退避。无进展或快速 EOF 的重复故障仍受原重试预算约束。
     if (
