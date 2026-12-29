@@ -1454,6 +1454,7 @@ tasks:
     remaining: 已登录验收八区及三项改值与恢复，正式转写新接单、分析任务冻结及新调用仍待自然样本。财经凭据本机可读，正式业务适配器的逐进程加载和真实调用待验，补验实账边界、来源追溯、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
     evidence: [docs/development/M1-06/settings-effectiveness-1229.md, docs/development/M1-06/settings-design-1229.md, docs/development/M1-06/settings-repair-20261229.md, docs/development/M1-06/system-settings-20261229.md, docs/development/M1-06/settings-20261229.md, docs/development/M1-03/retry-evidence-20261228.md, docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
+    noon_synthesis_334: 2026-12-29 两场午场已用 V36 补全并发布 V3。批处理 6e9f6b64 已上线，本机 Web 实际阅读通过。五笔共 0.32657608 元，原材料缺口保留。自然新场另验。见 docs/development/M1-07-summary-recovery-1229.md。
     summary_recovery_334: 按用户要求恢复白底编号列表。12 月 29 日 23 时 20 分本机 Web 0199ffce 实测 27 日和 29 日午场，34 章和 25 章均可阅读，末章搜索通过。两份 V2 正文未变，无新增调用、评测、草稿、预留或重算。后端 d814bf2c 已部署，三台 Worker 通过空闲交接与合成场次验证。自然新场质量与真实失败接续待验。见 docs/development/M1-07-summary-recovery-1229.md。
     late_tail_20261229: 本机已上线。新增正文按原预算生成新整场版本，等待校对交接，空结果、仅覆盖变化或历史冻结不自动重算。隔离库复测两版及引用，待实播首次与迟到修订。 见 docs/development/M1-unattended-20261229.md。
     reading_quality_329: 整场 V36 已发布。五份新报告已回读，共 3875 条引用。三份有正式概览和详述，27 日午、29 日午为标注汇编。未执行新直播质量验收。 见 docs/development/M3-01/quality-delivery-1229.md。

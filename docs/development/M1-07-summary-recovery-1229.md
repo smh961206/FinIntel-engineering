@@ -137,3 +137,16 @@ tests/test_worker_charge_resume_stages.py
 - 隔离 Chrome 读取部署包并使用合成视频，320×640 下菜单与双行字幕由重叠 24 像素变成相距 24 像素，增高到 844 后恢复下拉，相距 16 像素，再缩回重测通过。320、390、1440 的竖屏预览、字幕避让和返回断流通过。窄屏使用模拟视口，未验真机。
 - `test_live_lookup.py` 完整运行及 `--player-only` 分别退出 1。旧包和本次包在 320×640 下收起画面均从 202 降到 180 像素，未达到降幅大于 32 的断言。两包的「回看缺口」中心均命中进度条。保留原断言与这两项未通过记录，未改动收起及回看缺口布局。新场总结质量与失败恢复仍待自然样本。
 - 合并后在无凭据的源码快照执行 `scripts/adr_relations.py --check`（333 条 ADR、138 对关系）和 `scripts/validate_final_design.py`，均退出 0。合跑 `scripts/test_ui_docs.py`、`scripts/test_task_context.py`、`scripts/test_adr_relations.py`、`backend/tests/test_web_current.py`，27 项通过。
+
+## 12 月 29 日 23 时 57 分两场午场补全
+
+用户追加授权见 [ADR-334](../adr/ADR-334.md)。仅针对两份已发布 V2 时间轴分章，修复其缺少独立分章任务、常规接续不能复用的问题。提交 `6e9f6b64`，只更新两台批处理 Worker，逐台执行 `scripts/check_live_recovery.py --service` 和 `scripts/worker_rollout.py`，均无受保护对象，空闲交接通过。核验录制器指纹不变。回退包留在本机 `data/releases/noon-summary-6e9f6b64`，回退同样逐台排空。无迁移，保留原始报告、输入与失败记录。
+
+|午场|父版本 → 当前版本|补生成任务（前八位）|账本金额（元）|原材料覆盖提示|
+|---|---|---|---|---|
+|27 日|8a8562a1 → 77a496bf|15afe31c、2bcf6d59、00e68bc7|0.16409388|3 条音频缺失、1 条媒体中断|
+|29 日|078e577c → 7691b4cb|d08e76e4、7d7c1731|0.16248220|3 条音频缺失、1 条尾段未核验|
+
+- 两场均为正式 PT-010 V36。复用 38 和 29 个已验时间轴窗口，分别含 4 和 3 个标注摘录。输入摘要、覆盖快照与原稿一致，保留 1448 和 970 条引用。五单全部成功，五笔已结、无未决。仅补概览与详述，无上游重算、评测或提示词变更。两场材料覆盖标记仍为 partial，整场综合均已完成。
+- 在 backend 执行 `PYTHONPATH=src:tests .venv/bin/python -B -m pytest -q -p no:cacheprovider tests/test_noon_summary.py tests/test_quality_summary.py tests/test_summary_stage_recovery.py tests/test_transcript_summary_plan.py tests/test_quality_outline.py`，62 项通过。Ruff、mypy 检查通过，断言拆分后复跑新增 2 项通过。以上退出码均为 0。
+- 本机 Web a31faa58，隔离 Chrome 1440×920 实际登录两场回放。主题摘要、核心结论、重点专题与详述均可读，无待补全提示、无页面异常。截图在本次会话交付目录 noon-V3。只验历史两场，不替代新直播自然验收。
