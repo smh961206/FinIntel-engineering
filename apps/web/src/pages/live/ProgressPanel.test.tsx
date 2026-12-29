@@ -327,3 +327,33 @@ it("缺少范围时不虚构缺口，键盘展开覆盖信息，索引来自其�
   await user.click(screen.getByText("音频缺口 2 处"));
   expect(screen.queryByRole("button", { name: /回放音频缺口/ })).toBeNull();
 });
+
+it("独立恢复后仅允许对照已登记原声，保留整场缺口和任务定位门禁", async () => {
+  const user = userEvent.setup();
+  if (!inspection.playback) throw Error("缺少索引");
+  const pending = { ...inspection, playback: { ...inspection.playback, media_gap_pending: true } };
+  const item: Session = {
+    ...measured,
+    platform_state: "OFFLINE",
+    recording_state: "RECOVERED",
+    recording_validation_state: "PARTIAL",
+    stage_health: [stage],
+  };
+  const { rerender } = render(panel(item, pending));
+  await user.click(screen.getByText("音频缺口 2 处"));
+  expect(screen.getByRole("button", { name: "回放音频缺口 00:00:01.200" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "定位录像" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "回放音频缺口 02:07:00.812" })).toBeNull();
+  rerender(panel({ ...item, recording_validation_state: "PENDING" }, pending));
+  expect(screen.queryByRole("button", { name: /回放音频缺口/ })).toBeNull();
+  rerender(
+    panel(item, {
+      ...pending,
+      playback: {
+        ...pending.playback,
+        media_gaps: [{ kind: "GAP", start_ms: 1100, end_ms: 1500, segment_id: null }],
+      },
+    }),
+  );
+  expect(screen.queryByRole("button", { name: /回放音频缺口/ })).toBeNull();
+});

@@ -543,7 +543,6 @@ function LiveRecord({ id }: { id: string }) {
                     detail.isSuccess &&
                     playbackEvidence.isSuccess &&
                     playbackEvidence.isFetchedAfterMount &&
-                    !playbackEvidence.data.media_gap_pending &&
                     playbackEvidence.data.session_id === id
                       ? playbackEvidence.data
                       : undefined,
