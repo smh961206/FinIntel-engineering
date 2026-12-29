@@ -485,7 +485,11 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         if filters.group_by:
             # 只按允许的映射分组，隐藏来源的记录不暴露标题、编号及尝试次数。
             retry = case((attempt == 1, "first"), (attempt > 1, "retry"))
+            day = func.to_char(
+                func.timezone("Asia/Shanghai", UsageReservation.created_at), "YYYY-MM-DD"
+            )
             group_id, name = {
+                "day": (day, day),
                 "creator": (case((can_show, cast(Creator.id, Text))), creator),
                 "content": (case((can_show, cast(Content.id, Text))), title),
                 "model": (ProviderConfig.provider, model),

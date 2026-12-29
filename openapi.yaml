@@ -8108,6 +8108,62 @@ paths:
               schema:
                 type: string
               description: Strong revision token for mutable resource, immutable content hash for frozen resources.
+  /system/overview:
+    get:
+      operationId: getSystemOverview
+      tags: [settings]
+      summary: 只读核对录制盘、最近维护和配置变更，仅在存储页统计已登记媒体
+      parameters:
+      - {name: include_media, in: query, schema: {type: boolean, default: false}}
+      responses:
+        '200':
+          description: 本机只读查询结果
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SystemOverview'}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
+  /system/access:
+    get:
+      operationId: getSystemAccess
+      tags: [settings]
+      summary: 当前登录、其他有效会话和访问范围，不返回标识和凭据
+      parameters: []
+      responses:
+        '200':
+          description: 本机只读查询结果
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SystemAccess'}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
+  /system/platform-history:
+    get:
+      operationId: getPlatformHistory
+      tags: [settings]
+      summary: 平台扫码记录，仅查询本机保存的授权会话
+      parameters:
+      - {name: platform, in: query, required: true, schema: {type: string, enum: [bilibili, douyin]}}
+      responses:
+        '200':
+          description: 本机只读查询结果
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlatformHistory'}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
   /external-services:
     get:
       operationId: getExternalServices
@@ -8154,7 +8210,7 @@ paths:
       - {name: q, in: query, schema: {type: string, maxLength: 120}}
       - {name: task_id, in: query, schema: {type: string, format: uuid}, description: 限定可见任务，避免同值预留编号扩大范围}
       - {name: reservation_id, in: query, schema: {type: string, format: uuid}, description: 限定单笔预留}
-      - {name: group_by, in: query, schema: {type: string, enum: [model, creator, content, stage, attempt]}, description: 首页附带筛选范围的分组统计，最多 30 组，合计不截断}
+      - {name: group_by, in: query, schema: {type: string, enum: [model, creator, content, stage, attempt, day]}, description: 首页附带筛选范围的分组统计，最多 30 组，按日取北京时间最近的组，合计不截断}
       - {name: cursor, in: query, schema: {type: string, maxLength: 128}}
       - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 10}}
       responses:
@@ -14240,6 +14296,118 @@ components:
         total_count: {type: integer, minimum: 0}
         next_cursor: {type: [string, 'null']}
       required: [items, total_count, next_cursor]
+    SystemLimits:
+      type: object
+      description: 当前 API 已读取的队列和媒体规则及备份目标。不能据此确认其他进程加载、清理执行或备份成功。
+      additionalProperties: false
+      required: [recordings, asr_per_session, timeline_per_session, retry_max_attempts, heartbeat_seconds, lease_timeout_seconds, retention_days, asr_temp_hours, keep_images, keep_text, protect_pending, daily_keep, weekly_keep, include_av, rpo_hours_target, rto_hours_target]
+      properties:
+        recordings: {type: integer, minimum: 1}
+        asr_per_session: {type: integer, minimum: 1}
+        timeline_per_session: {type: integer, minimum: 1}
+        retry_max_attempts: {type: integer, minimum: 0}
+        heartbeat_seconds: {type: integer, minimum: 1}
+        lease_timeout_seconds: {type: integer, minimum: 1}
+        retention_days: {type: integer, minimum: 1}
+        asr_temp_hours: {type: integer, minimum: 1}
+        keep_images: {type: boolean}
+        keep_text: {type: boolean}
+        protect_pending: {type: boolean}
+        daily_keep: {type: integer, minimum: 1}
+        weekly_keep: {type: integer, minimum: 1}
+        include_av: {type: boolean}
+        rpo_hours_target: {type: integer, minimum: 1}
+        rto_hours_target: {type: integer, minimum: 1}
+    SystemOverview:
+      type: object
+      additionalProperties: false
+      required: [checked_at, limits, space, media, backup, restore, last_backup_at, changes]
+      properties:
+        limits: {$ref: '#/components/schemas/SystemLimits'}
+        checked_at: {type: string, format: date-time}
+        space:
+          anyOf:
+          - {$ref: '#/components/schemas/RecordingSpace'}
+          - {type: 'null'}
+        media:
+          anyOf:
+          - {$ref: '#/components/schemas/RegisteredMedia'}
+          - {type: 'null'}
+        backup:
+          anyOf:
+          - {$ref: '#/components/schemas/MaintenanceRecord'}
+          - {type: 'null'}
+        restore:
+          anyOf:
+          - {$ref: '#/components/schemas/MaintenanceRecord'}
+          - {type: 'null'}
+        last_backup_at: {type: [string, 'null'], format: date-time}
+        changes: {type: array, maxItems: 8, items: {$ref: '#/components/schemas/ConfigurationChange'}}
+    RecordingSpace:
+      type: object
+      additionalProperties: false
+      required: [total, used, free, pressure]
+      properties:
+        total: {type: integer, minimum: 1}
+        used: {type: integer, minimum: 0}
+        free: {type: integer, minimum: 0}
+        pressure: {type: string, enum: [normal, warning, critical]}
+    RegisteredMedia:
+      type: object
+      additionalProperties: false
+      required: [total, video, audio, image, other, held]
+      description: 仅按已登记就绪物理文件去重，以字节计。受保护子集含固定、永久、任务占用，差额不代表可释放。
+      properties:
+        total: {type: integer, minimum: 0}
+        video: {type: integer, minimum: 0}
+        audio: {type: integer, minimum: 0}
+        image: {type: integer, minimum: 0}
+        other: {type: integer, minimum: 0}
+        held: {type: integer, minimum: 0}
+    MaintenanceRecord:
+      type: object
+      additionalProperties: false
+      required: [state, created_at, finished_at]
+      properties:
+        state: {type: string, enum: [pending, running, succeeded, failed, cancelled, unknown]}
+        created_at: {type: string, format: date-time}
+        finished_at: {type: [string, 'null'], format: date-time}
+    ConfigurationChange:
+      type: object
+      additionalProperties: false
+      required: [operation, created_at]
+      properties:
+        operation: {type: string, enum: [external_services.policy_published, external_services.runtime_published, external_services.deepseek_credential_published, external_services.financial_credential_published, external_services.policy_rolled_back, glossary.published, glossary.rolled_back]}
+        created_at: {type: string, format: date-time}
+    SystemAccess:
+      type: object
+      additionalProperties: false
+      required: [checked_at, created_at, idle_expires_at, absolute_expires_at, password_authenticated, password_required, lan_enabled, remote_enabled, cookie_secure, other_sessions, recent_activity]
+      properties:
+        checked_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}
+        idle_expires_at: {type: string, format: date-time}
+        absolute_expires_at: {type: string, format: date-time}
+        password_authenticated: {type: boolean}
+        password_required: {type: boolean}
+        lan_enabled: {type: boolean}
+        remote_enabled: {type: boolean}
+        cookie_secure: {type: boolean}
+        other_sessions: {type: integer, minimum: 0}
+        recent_activity: {type: array, maxItems: 10, items: {type: string, format: date-time}}
+    PlatformHistory:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: array, maxItems: 10, items: {$ref: '#/components/schemas/PlatformScanRecord'}}
+    PlatformScanRecord:
+      type: object
+      additionalProperties: false
+      required: [state, created_at]
+      properties:
+        state: {type: string, enum: [pending, scanned, confirmed, cancelled, expired, failed, unknown]}
+        created_at: {type: string, format: date-time}
     ExternalServicesState:
       type: object
       additionalProperties: false

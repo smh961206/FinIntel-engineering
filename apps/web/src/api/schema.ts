@@ -2508,6 +2508,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 只读核对录制盘、最近维护和配置变更，仅在存储页统计已登记媒体 */
+        get: operations["getSystemOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当前登录、其他有效会话和访问范围，不返回标识和凭据 */
+        get: operations["getSystemAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/platform-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 平台扫码记录，仅查询本机保存的授权会话 */
+        get: operations["getPlatformHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/external-services": {
         parameters: {
             query?: never;
@@ -5513,6 +5564,93 @@ export interface components {
             items: components["schemas"]["ExternalServiceUsage"][];
             total_count: number;
             next_cursor: string | null;
+        };
+        /** @description 当前 API 已读取的队列和媒体规则及备份目标。不能据此确认其他进程加载、清理执行或备份成功。 */
+        SystemLimits: {
+            recordings: number;
+            asr_per_session: number;
+            timeline_per_session: number;
+            retry_max_attempts: number;
+            heartbeat_seconds: number;
+            lease_timeout_seconds: number;
+            retention_days: number;
+            asr_temp_hours: number;
+            keep_images: boolean;
+            keep_text: boolean;
+            protect_pending: boolean;
+            daily_keep: number;
+            weekly_keep: number;
+            include_av: boolean;
+            rpo_hours_target: number;
+            rto_hours_target: number;
+        };
+        SystemOverview: {
+            limits: components["schemas"]["SystemLimits"];
+            /** Format: date-time */
+            checked_at: string;
+            space: components["schemas"]["RecordingSpace"] | null;
+            media: components["schemas"]["RegisteredMedia"] | null;
+            backup: components["schemas"]["MaintenanceRecord"] | null;
+            restore: components["schemas"]["MaintenanceRecord"] | null;
+            /** Format: date-time */
+            last_backup_at: string | null;
+            changes: components["schemas"]["ConfigurationChange"][];
+        };
+        RecordingSpace: {
+            total: number;
+            used: number;
+            free: number;
+            /** @enum {string} */
+            pressure: "normal" | "warning" | "critical";
+        };
+        /** @description 仅按已登记就绪物理文件去重，以字节计。受保护子集含固定、永久、任务占用，差额不代表可释放。 */
+        RegisteredMedia: {
+            total: number;
+            video: number;
+            audio: number;
+            image: number;
+            other: number;
+            held: number;
+        };
+        MaintenanceRecord: {
+            /** @enum {string} */
+            state: "pending" | "running" | "succeeded" | "failed" | "cancelled" | "unknown";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
+        ConfigurationChange: {
+            /** @enum {string} */
+            operation: "external_services.policy_published" | "external_services.runtime_published" | "external_services.deepseek_credential_published" | "external_services.financial_credential_published" | "external_services.policy_rolled_back" | "glossary.published" | "glossary.rolled_back";
+            /** Format: date-time */
+            created_at: string;
+        };
+        SystemAccess: {
+            /** Format: date-time */
+            checked_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            idle_expires_at: string;
+            /** Format: date-time */
+            absolute_expires_at: string;
+            password_authenticated: boolean;
+            password_required: boolean;
+            lan_enabled: boolean;
+            remote_enabled: boolean;
+            cookie_secure: boolean;
+            other_sessions: number;
+            recent_activity: string[];
+        };
+        PlatformHistory: {
+            items: components["schemas"]["PlatformScanRecord"][];
+        };
+        PlatformScanRecord: {
+            /** @enum {string} */
+            state: "pending" | "scanned" | "confirmed" | "cancelled" | "expired" | "failed" | "unknown";
+            /** Format: date-time */
+            created_at: string;
         };
         ExternalServicesState: {
             /**
@@ -11535,6 +11673,88 @@ export interface operations {
             503: components["responses"]["HTTP503"];
         };
     };
+    getSystemOverview: {
+        parameters: {
+            query?: {
+                include_media?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 本机只读查询结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemOverview"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    getSystemAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 本机只读查询结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemAccess"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    getPlatformHistory: {
+        parameters: {
+            query: {
+                platform: "bilibili" | "douyin";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 本机只读查询结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformHistory"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
     getExternalServices: {
         parameters: {
             query?: never;
@@ -11578,8 +11798,8 @@ export interface operations {
                 task_id?: string;
                 /** @description 限定单笔预留 */
                 reservation_id?: string;
-                /** @description 首页附带筛选范围的分组统计，最多 30 组，合计不截断 */
-                group_by?: "model" | "creator" | "content" | "stage" | "attempt";
+                /** @description 首页附带筛选范围的分组统计，最多 30 组，按日取北京时间最近的组，合计不截断 */
+                group_by?: "model" | "creator" | "content" | "stage" | "attempt" | "day";
                 cursor?: string;
                 limit?: number;
             };

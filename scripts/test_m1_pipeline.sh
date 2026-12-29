@@ -343,7 +343,7 @@ if [[ "${1:-}" == "--offline-transcript" ]]; then
   exit 0
 fi
 if [[ "${1:-}" == "--system-budget" ]]; then
-  python -m pytest -q --tb=short -m integration tests/integration/test_external_service_admin.py
+  python -m pytest -q --tb=short -m integration tests/integration/test_external_service_admin.py tests/integration/test_system_settings.py
   exit 0
 fi
 if [[ "${1:-}" == "--next-live-text" ]]; then

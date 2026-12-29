@@ -49,6 +49,7 @@ from finintel.runtime.bootstrap import (
 )
 from finintel.runtime.fake_api import build_fake_task_router
 from finintel.runtime.snapshot import StorageSnapshot
+from finintel.system_api import build_system_router
 from finintel.transcription.glossary_api import build_glossary_router
 
 SESSION_COOKIE = "finintel_session"
@@ -238,6 +239,10 @@ def create_app(
                     require_session=_require_session_dependency,
                     require_csrf=_require_csrf_dependency,
                 ),
+                prefix="/api/v1",
+            )
+            application.include_router(
+                build_system_router(active.database, active.settings, _require_session_dependency),
                 prefix="/api/v1",
             )
             application.include_router(
@@ -450,6 +455,7 @@ def create_app(
                 "/api/v1/credentials",
                 "/api/v1/auth-sessions",
                 "/api/v1/notifications",
+                "/api/v1/system/",
             )
         ):
             response.headers["Cache-Control"] = "no-store"

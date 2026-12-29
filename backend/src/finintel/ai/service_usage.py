@@ -26,7 +26,7 @@ from finintel.runtime.ledger_usage import COST_KINDS, cost_sources, reservation_
 from finintel.runtime.models import CostSource
 
 UsagePurpose = Literal["business", "evaluation", "unclassified"]
-UsageGrouping = Literal["model", "creator", "content", "stage", "attempt"]
+UsageGrouping = Literal["model", "creator", "content", "stage", "attempt", "day"]
 GROUP_LIMIT = 30
 
 
@@ -128,7 +128,9 @@ async def usage_totals(
         ),
         *(func.sum(c["cost_" + kind]).filter(settled).label("cost_" + kind) for kind in COST_KINDS),
     ).group_by(*dimensions)
-    if group_by:
+    if group_by == "day":
+        query = query.order_by(c.group_id.desc(), c.currency, c.purpose).limit(GROUP_LIMIT + 1)
+    elif group_by:
         query = query.order_by(
             c.currency,
             money.desc().nulls_last(),

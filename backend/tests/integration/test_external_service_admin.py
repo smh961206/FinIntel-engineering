@@ -607,6 +607,11 @@ async def scenario() -> None:
             assert page["next_cursor"] is None
             assert found == sorted(ids, reverse=True)
             del params["cursor"]
+            trend = await client.get(url, params={**params, "group_by": "day"})
+            (midnight,) = trend.json()["groups"]
+            assert midnight["group_id"] == midnight["group_name"] == "2037-02-02"
+            assert midnight["calls"] == 53
+            assert midnight["amount"] is None
             for query, count in ((task_ids[real_run], 53), (found[0], 1), (uuid4(), 0)):
                 filtered = await client.get(url, params={**params, "q": str(query)})
                 assert filtered.status_code == 200

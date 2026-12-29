@@ -4,6 +4,7 @@ import asyncio
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from finintel.notice_live import LiveAssessment
 from finintel.notices import Signal
@@ -45,6 +46,14 @@ class MediaSpaceProbe:
         return self.pending.result() if done else None
 
 
+def space_pressure(space: Space) -> Literal["normal", "warning", "critical"]:
+    if space.used * 100 >= space.total * 90 or space.free <= 5 * GIB:
+        return "critical"
+    if space.used * 100 >= space.total * 80 or space.free <= 10 * GIB:
+        return "warning"
+    return "normal"
+
+
 def storage_signals(space: Space | None, assessment: LiveAssessment) -> list[Signal]:
     if space is None:
         assessment.unverified_prefixes += (PRESSURE,)
@@ -59,9 +68,9 @@ def storage_signals(space: Space | None, assessment: LiveAssessment) -> list[Sig
             )
         ]
     assessment.resolutions[UNKNOWN] = "已重新取得录制盘容量。"
-    critical = space.used * 100 >= space.total * 90 or space.free <= 5 * GIB
-    warning = space.used * 100 >= space.total * 80 or space.free <= 10 * GIB
-    if not warning:
+    pressure = space_pressure(space)
+    critical = pressure == "critical"
+    if pressure == "normal":
         for level in ("warning", "critical"):
             assessment.resolutions[PRESSURE + level] = "录制盘使用率低于 80%，可用空间超过 10 GiB。"
         return []
