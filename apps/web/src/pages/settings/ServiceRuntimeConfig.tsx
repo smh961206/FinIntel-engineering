@@ -306,7 +306,8 @@ function RuntimeForm({
       </div>
       <p className="mt-2 text-xs text-secondary">
         {asr ? "转写按音频时长计费。" : "高峰未命中输入价和输出价用于预留上限。"}
-        发布后由后台加载，历史任务和已结算费用不重算。
+        {state?.load_progress && <span className="block">{state.load_progress}</span>}
+        发布后后台会自动加载，历史任务和已结算费用不重算。
       </p>
       <fieldset
         disabled={saving}

@@ -4,8 +4,10 @@ import asyncio
 import hashlib
 import json
 import os
+import socket
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import httpx
@@ -19,11 +21,17 @@ from finintel.ai.models import ProviderCapability
 from finintel.ai.service_admin import build_service_admin_router
 from finintel.ai.service_policy import external_admission
 from finintel.ai.service_runtime import runtime_state
+from finintel.ai.worker_versions import SHARED, claim_switch, published, report
 from finintel.auth.platform_sessions import installation_id
 from finintel.config.models import CorrectionPilot, DeploymentSettings, Role
 from finintel.db.models import AgentRun, AuditLog, ProviderConfig, Setting, Task, TaskAttempt
 from finintel.db.session import Database, DatabaseSettings
-from finintel.entrypoints.worker import build_application_worker, load_managed_providers
+from finintel.entrypoints.worker import (
+    build_application_worker,
+    load_managed_providers,
+    watch_versions,
+)
+from finintel.entrypoints.worker_control import WorkerControl
 from finintel.runtime.config import load_runtime_config
 from finintel.secret_store.crypto import (
     AADContext,
@@ -145,6 +153,16 @@ async def scenario(tmp_path: Path) -> None:
                     shared_credential=shared,
                 )
                 assert stack.providers.registration(ProviderCapability.ASR).provider is asr
+                async with database.session_factory.begin() as db:
+                    current = {str(k): v.revision for k, v in versions.items()}
+                    current[SHARED] = shared.revision
+                    for i in range(3):
+                        await report(db, str(i), bool(i), current, "running")
+                    target = await published(db)
+                    assert not await claim_switch(db, "0", False, current, {})
+                    assert await claim_switch(db, "0", False, current, target)
+                    assert not await claim_switch(db, "1", True, current, target)
+                    await report(db, "0", False, current, "running")
                 assert stack.providers.registration_for_role("live_correction").provider is flash
             return (
                 versions["deepseek.asr"].revision,
@@ -502,12 +520,42 @@ async def scenario(tmp_path: Path) -> None:
                     )
                 )
             deferred = await start(no_legacy)
+
+            async def tick() -> bool:
+                control = Mock(spec=WorkerControl)
+                control.accepting.return_value = True
+
+                async def stop(_: float) -> None:
+                    raise asyncio.CancelledError
+
+                with (
+                    patch("finintel.entrypoints.worker.asyncio.sleep", stop),
+                    pytest.raises(asyncio.CancelledError),
+                ):
+                    await watch_versions(
+                        control,
+                        database,
+                        cipher,
+                        no_legacy,
+                        {SHARED: 1, "deepseek.asr": 2, "deepseek.flash": 2},
+                        False,
+                    )
+                return bool(control.reload_when_drained.called)
+
+            assert not await tick()
             assert deferred[:2] == (2, 2)
             assert deferred[5:7] == ("Bearer fixture-old-key", "Bearer fixture-old-key")
             async with database.session_factory.begin() as db:
                 task = await db.get(Task, review)
                 assert task is not None
                 task.state = "CANCELLED"
+            assert await tick()
+            async with database.session_factory.begin() as db:
+                await db.execute(
+                    delete(Setting).where(
+                        Setting.key == "external_services.worker." + socket.gethostname()
+                    )
+                )
             selected = await start(no_legacy)
             assert selected[:5] == (2, 2, "0.7", "pcm16-v1", "3")
             assert selected[5:] == (

@@ -112,6 +112,7 @@ class SharedCredentialVersion(BaseModel):
 
 
 class SharedCredentialState(BaseModel):
+    load_progress: str | None = None
     published_revision: int | None = None
     loaded_revision: int | None = None
     published_at: datetime | None = None
@@ -125,6 +126,7 @@ class SharedCredentialWrite(BaseModel):
 
 
 class RuntimeServiceState(BaseModel):
+    load_progress: str | None = None
     key: RuntimeServiceKey
     published: RuntimeServiceVersion
     loaded_revision: int | None

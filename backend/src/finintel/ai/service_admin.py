@@ -57,6 +57,7 @@ from finintel.ai.service_usage import (
     service_activity,
     usage_totals,
 )
+from finintel.ai.worker_versions import SHARED, fleet, progress
 from finintel.api_receipt import write_receipt
 from finintel.auth.platform_sessions import installation_id
 from finintel.db.models import (
@@ -696,7 +697,12 @@ def build_service_admin_router(
     @router.get("/external-services/deepseek-credential", operation_id="getDeepSeekCredential")
     async def get_deepseek_credential() -> SharedCredentialState:
         async with database.session() as db:
-            return await shared_credential_state(db)
+            state = await shared_credential_state(db)
+            if state.published_revision:
+                state.loaded_revision, state.load_progress = progress(
+                    await fleet(db), SHARED, state.published_revision, state.loaded_revision
+                )
+            return state
 
     @router.post(
         "/external-services/deepseek-credential",
@@ -734,7 +740,13 @@ def build_service_admin_router(
     @router.get("/external-services/runtime-config", operation_id="getExternalRuntimeConfig")
     async def get_runtime_config() -> list[RuntimeServiceState]:
         async with database.session() as db:
-            return await runtime_state(db)
+            versions = await runtime_state(db)
+            workers = await fleet(db)
+            for version in versions:
+                version.loaded_revision, version.load_progress = progress(
+                    workers, version.key, version.published.revision, version.loaded_revision
+                )
+            return versions
 
     @router.post(
         "/external-services/runtime-config/{service_key}",

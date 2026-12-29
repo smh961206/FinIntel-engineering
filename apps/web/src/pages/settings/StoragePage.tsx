@@ -63,7 +63,10 @@ function Backups({ data, target }: { data: ApiSchemas["SystemOverview"]; target:
             description={
               <>
                 {data.last_backup_at ? formatBeijingTime(data.last_backup_at) : "暂无成功记录"}
-                {verified && " 手动备份 · " + formatBeijingTime(verified) + " 隔离恢复验证通过"}
+                {verified &&
+                  (data.backup?.automatic ? " 自动备份 · " : " 手动备份 · ") +
+                    formatBeijingTime(verified) +
+                    " 隔离恢复验证通过"}
                 {data.backup?.state === "failed" && (
                   <span className="text-danger"> · 最近一次备份失败</span>
                 )}
@@ -86,14 +89,16 @@ function Backups({ data, target }: { data: ApiSchemas["SystemOverview"]; target:
                 <Disclosure title="备份规则与目标">
                   <div className="space-y-2 text-xs leading-5 text-secondary">
                     <p>
-                      保留 {limits.daily_keep} 份日备份、{limits.weekly_keep} 份周备份，
+                      计划保留 {limits.daily_keep} 份日备份、{limits.weekly_keep} 份周备份，
                       {limits.include_av ? "包含" : "不包含"}音视频。
                     </p>
                     <p>
                       目标为最多丢失 {limits.rpo_hours_target} 小时的数据，并在{" "}
                       {limits.rto_hours_target} 小时内恢复。
                     </p>
-                    <p>仅显示本机配置，自动执行和异盘存放情况待核验。</p>
+                    <p>
+                      {data.backup?.automatic ? "每日空闲时备份，录制中顺延。" : "自动执行待核验。"}
+                    </p>
                   </div>
                 </Disclosure>
               </div>
@@ -103,7 +108,9 @@ function Backups({ data, target }: { data: ApiSchemas["SystemOverview"]; target:
       </SettingGroup>
       <p className="mt-2 text-xs leading-5 text-secondary">
         {verified
-          ? "副本与原数据在同一磁盘，不含音视频。磁盘损坏时可能一起丢失。"
+          ? data.backup?.off_device_verified
+            ? "异盘副本已回读校验，不含音视频。"
+            : "副本与原数据在同一磁盘，不含音视频。磁盘损坏时可能一起丢失。"
           : "恢复验证尚无独立核验记录。仅凭任务完成，无法确认备份可用。"}
       </p>
     </div>

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+import socket
 from contextlib import AsyncExitStack, suppress
 from pathlib import Path
 from uuid import UUID
@@ -34,6 +35,7 @@ from finintel.ai.service_runtime import (
     open_shared_credential,
     prepare_runtime,
 )
+from finintel.ai.worker_versions import SHARED, claim_switch, published, report
 from finintel.app_runtime import (
     CURRENT_MIGRATION_REVISION,
     EXPECTED_BUSINESS_TABLES,
@@ -421,15 +423,72 @@ async def load_managed_providers(
     return real_asr, real_correction, real_reading, runtime_configs, shared_credential
 
 
+async def watch_versions(
+    control: WorkerControl,
+    database: Database,
+    cipher: CredentialCipher,
+    deployment: DeploymentSettings,
+    current: dict[str, int],
+    batch: bool,
+) -> None:
+    instance = socket.gethostname()
+    while True:
+        try:
+            if control.accepting():
+                async with database.session_factory.begin() as db:
+                    target = await published(db)
+                    await report(db, instance, batch, current, "running")
+                # 只对本实例实际承载的模型及已授权的新 Pro 配置作出响应。
+                keys = set(current)
+                if deployment.pro_authorized and "deepseek.pro" in target:
+                    keys.add("deepseek.pro")
+                if any(current.get(k) != target.get(k) for k in keys):
+                    install, versions, credential = await prepare_runtime(
+                        database, cipher, deployment
+                    )
+                    open_shared_credential(credential, cipher, install)
+                    selected = {str(k): v.revision for k, v in versions.items()}
+                    selected[SHARED] = credential.revision
+                    async with database.session_factory.begin() as db:
+                        if not all(selected.get(k) == target.get(k) and k in target for k in keys):
+                            await report(db, instance, batch, current, "busy")
+                        elif control.accepting() and await claim_switch(
+                            db, instance, batch, current, target
+                        ):
+                            # 先提交互斥标记，再请求消费者正常退出。部署排空优先。
+                            await db.commit()
+                            control.reload_when_drained()
+            elif control.reloading:
+                async with database.session_factory.begin() as db:
+                    await report(db, instance, batch, current, "switching")
+        except Exception:
+            # 预检失败不打断原消费者。禁止将凭据、异常内容送入日志或回执。
+            with suppress(Exception):
+                async with database.session_factory.begin() as db:
+                    await report(db, instance, batch, current, "failed")
+        await asyncio.sleep(10)
+
+
 async def run_worker() -> None:
-    # 初始化的第一次 await 前就接管信号，直到最后一个资源关闭后才解除。
-    control = WorkerControl()
     loop = asyncio.get_running_loop()
-    async with AsyncExitStack() as lifetime:
+    stopping = False
+    control = WorkerControl()
+
+    def stop() -> None:
+        nonlocal stopping
+        stopping = True
+        control.terminate()
+
+    async with AsyncExitStack() as signals:
         for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, control.terminate)
-            lifetime.callback(loop.remove_signal_handler, sig)
-        await _run_worker(control, lifetime)
+            loop.add_signal_handler(sig, stop)
+            signals.callback(loop.remove_signal_handler, sig)
+        while not stopping:
+            async with AsyncExitStack() as lifetime:
+                await _run_worker(control, lifetime)
+            if stopping or not control.reloading:
+                return
+            control = WorkerControl()
 
 
 async def _run_worker(control: WorkerControl, lifetime: AsyncExitStack) -> None:
@@ -591,6 +650,24 @@ async def _run_worker(control: WorkerControl, lifetime: AsyncExitStack) -> None:
 
     worker.app.perform_import_paths()  # type: ignore[no-untyped-call]
     heartbeat_task = asyncio.create_task(heartbeat_loop())
+    watcher = None
+    if runtime_configs and shared_credential and context.provider_cipher:
+        current = {str(k): v.revision for k, v in runtime_configs.items()}
+        if not real_correction and not real_reading:
+            current.pop("deepseek.flash", None)
+        if not real_pro:
+            current.pop("deepseek.pro", None)
+        current[SHARED] = shared_credential.revision
+        watcher = asyncio.create_task(
+            watch_versions(
+                control,
+                context.database,
+                context.provider_cipher,
+                deployment,
+                current,
+                requested_queues == ["batch_analysis"],
+            )
+        )
     try:
         # 专用批处理进程不运行扫描器，只消费已经由主 Worker 排入的任务。
         if os.environ.get("FININTEL_WORKER_MAINTENANCE", "1") == "0":
@@ -623,6 +700,10 @@ async def _run_worker(control: WorkerControl, lifetime: AsyncExitStack) -> None:
         ):
             await control.serve(consumer)
     finally:
+        if watcher:
+            watcher.cancel()
+            with suppress(asyncio.CancelledError):
+                await watcher
         heartbeat_task.cancel()
         with suppress(asyncio.CancelledError):
             await heartbeat_task

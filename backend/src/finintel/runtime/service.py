@@ -434,6 +434,11 @@ class TaskView:
         )
 
 
+async def analysis_attempt_limit(db: AsyncSession, defaults: int) -> int:
+    retries = await runtime_value(db, "ai_retries", defaults - 1)
+    return min(defaults, retries + 1)
+
+
 class TaskRuntime:
     """Task/Attempt command service."""
 
@@ -565,9 +570,9 @@ class TaskRuntime:
             # 从可信配置冻结新建直播分析任务的尝试上限，不能由传入的清单或重跑继承。
             manifest.pop("analysis_max_attempts", None)
             if draft.handler == "live.analysis" and "quality_batch" not in manifest:
-                defaults = self.limits.retry_max_attempts
-                retries = await runtime_value(uow.session, "ai_retries", defaults - 1)
-                manifest["analysis_max_attempts"] = min(defaults, retries + 1)
+                manifest["analysis_max_attempts"] = await analysis_attempt_limit(
+                    uow.session, self.limits.retry_max_attempts
+                )
             task = Task(
                 id=draft.task_id or uuid.uuid4(),
                 kind=draft.kind,

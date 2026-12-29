@@ -5284,6 +5284,8 @@ export interface components {
         };
         ExternalSharedCredentialState: {
             published_revision: number | null;
+            /** @description 近期实际处理进程的版本核对结果。未汇齐或版本不一致时不确认已加载。 */
+            load_progress?: string | null;
             loaded_revision: number | null;
             /** Format: date-time */
             published_at: string | null;
@@ -5339,6 +5341,8 @@ export interface components {
         ExternalRuntimeServiceState: {
             key: components["schemas"]["ExternalRuntimeServiceKey"];
             published: components["schemas"]["ExternalRuntimeServiceVersion"];
+            /** @description 近期实际处理进程的版本核对结果。未汇齐或版本不一致时不确认已加载。 */
+            load_progress?: string | null;
             loaded_revision: number | null;
             versions: components["schemas"]["ExternalRuntimeServiceVersion"][];
         };
@@ -5676,9 +5680,11 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             finished_at: string | null;
+            automatic?: boolean;
+            off_device_verified?: boolean;
             /**
              * Format: date-time
-             * @description 本次同盘手动数据库备份在隔离库恢复核对的时间，不包含音视频或正式恢复切换。未取得证明时为空。
+             * @description 本次数据库备份在隔离库恢复核对的时间，不包含音视频或正式恢复切换。未取得证明时为空。
              */
             local_database_verified_at?: string | null;
         };

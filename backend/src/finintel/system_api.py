@@ -68,6 +68,8 @@ class MaintenanceRecord(BaseModel):
     state: RunState
     created_at: AwareDatetime
     finished_at: AwareDatetime | None
+    automatic: bool = False
+    off_device_verified: bool = False
     local_database_verified_at: AwareDatetime | None = None
 
 
@@ -186,6 +188,22 @@ async def latest_run(
                         "include_av": False,
                     }
                 ).label("manual"),
+                BackupRun.manifest.contains({"type": "scheduled_database"}).label("automatic"),
+                BackupRun.manifest.contains(
+                    {
+                        "verification": "isolated_pg17_logical",
+                        "include_av": False,
+                        "off_device": False,
+                    }
+                ).label("local"),
+                BackupRun.manifest.contains(
+                    {
+                        "verification": "isolated_pg17_logical",
+                        "include_av": False,
+                        "off_device": True,
+                        "replica": "read_back_verified",
+                    }
+                ).label("replica"),
             )
             .where(BackupRun.kind == kind)
             .order_by(BackupRun.created_at.desc(), BackupRun.id.desc())
@@ -196,7 +214,12 @@ async def latest_run(
         return None
     state = row.state.lower()
     checked = None
-    if kind == "backup" and state == "succeeded" and row.manual and row.finished_at:
+    if (
+        kind == "backup"
+        and state == "succeeded"
+        and (row.manual or (row.automatic and (row.local or row.replica)))
+        and row.finished_at
+    ):
         try:
             stamp = datetime.fromisoformat(row.verification_time or "")
             if stamp.tzinfo and row.finished_at <= stamp <= datetime.now(UTC):
@@ -204,6 +227,8 @@ async def latest_run(
         except ValueError:
             pass
     return MaintenanceRecord(
+        automatic=kind == "backup" and bool(row.automatic),
+        off_device_verified=bool(checked and row.automatic and row.replica),
         local_database_verified_at=checked,
         state=state if state in get_args(RunState) else "unknown",
         created_at=row.created_at,
