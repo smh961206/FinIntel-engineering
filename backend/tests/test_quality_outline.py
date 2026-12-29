@@ -190,3 +190,82 @@ def test_changed_timeline_blocks_commit(monkeypatch: pytest.MonkeyPatch) -> None
         )
     assert current.await_args
     assert current.await_args.kwargs["lock"] is True
+
+
+def test_last_budget_assembly_rechecks_frozen_quote_and_has_no_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from decimal import Decimal
+
+    from finintel import quality_batch as qb
+    from finintel.ai.runtime import _initial_messages
+
+    sid = qb.LAST_SESSION
+    frozen, scope, _, entries, windows = sample()
+    base = BASES[sid]
+    cov = frozen.coverage.model_copy(
+        update={"session_id": sid, "content_id": CONTENT_BY_SESSION[sid]}
+    )
+    scope.update(session_id=str(sid), base_version_id=str(base))
+    frozen = replace(frozen, coverage=cov)
+    for window in windows:
+        spec = window.input_manifest["semantic_inputs"]
+        assert isinstance(spec, dict)
+        spec["coverage_hash"] = canonical_sha256(cov.model_dump(mode="json"))
+    outline = organize(cov, uuid4(), entries, windows)
+    plan = quality._next(frozen, scope, base, [], outline=outline)
+    assert plan
+    task = _task(plan, "RUNNING")
+    manifest = task.input_manifest
+    manifest["external_side_effects"] = False
+    policy = manifest["chat_policy"]
+    assert isinstance(policy, dict)
+    policy["revision"] = 39
+    route = policy["route"]
+    for params in (route, *(route.get("profiles") or {}).values()):
+        params["max_tokens"] = 8192
+    stage, run, ctx = _execution(plan, task, None, monkeypatch)
+    node = stage.editions("overview")[0]
+    request = asyncio.run(
+        replace(plan, node=node).request(stage.handler.stack, ctx, stage.handler.pilot)
+    )
+    messages = _initial_messages(
+        stage.handler.stack.runtime.compiler.compile(plan.snapshot, request.envelope)
+    )
+    bound = 256 + sum(len(m.content.encode()) + 64 for m in messages)
+    reserve = Decimal(2 * bound + 8 * 8192) / 1_000_000
+    spent = Decimal("4.999")
+    proof = {"spent": str(spent), "reserve": str(reserve), "request_key": "overview:0"}
+    manifest["quality_budget_assembly"] = proof
+    publisher = AsyncMock(return_value={"result_version_ids": [str(uuid4())]})
+    monkeypatch.setattr(summary_tasks, "publish_report", publisher)
+    monkeypatch.setattr(quality, "check_summary_base", AsyncMock(return_value=base))
+    check = AsyncMock(return_value=Decimal("0"))
+    monkeypatch.setattr(qb, "batch_spend", check)
+
+    async def execute() -> None:
+        with pytest.raises(ValueError, match="预算依据"):
+            await stage.execute()
+        check.return_value = spent
+        manifest["external_side_effects"] = True
+        with pytest.raises(ValueError, match="未发送"):
+            await stage.execute()
+        manifest["external_side_effects"] = False
+        result = await stage.execute()
+        assert result.publish
+        output = await result.publish(AsyncMock(), task)
+        assert output["quality_budget_assembly"] == proof
+        assert output["run_ids"] == []
+        assert "source_task_id" not in output
+        assert "run_id" not in output
+
+    asyncio.run(execute())
+    run.assert_not_awaited()
+    assert publisher.await_args
+    report = publisher.await_args.args[1]
+    assert publisher.await_args.args[-1] is None
+    assert LOCAL_ASSEMBLY_NOTE in report.limitations
+    assert any("剩余额度不足" in text for text in report.limitations)
+    view = summary_view(report, session_id=sid, content_id=cov.content_id)
+    require_readable(view.model_copy(update={"simulated": False}))
+    assert len(view.citations) == len(cov.lines)

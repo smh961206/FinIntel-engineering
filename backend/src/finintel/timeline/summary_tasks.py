@@ -4,6 +4,7 @@ import asyncio
 import re
 from collections.abc import Iterator
 from dataclasses import replace
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -598,6 +599,13 @@ class SummaryStage:
         ctx, stack = self.context, self.handler.stack
         await self.authority()
         request = await replace(self.plan, node=node).request(stack, ctx, self.handler.pilot)
+        if (
+            "quality_output_cap" in ctx.manifest
+            and "quality_batch" in self.plan.draft.semantic_inputs
+        ):
+            request = request.model_copy(
+                update={"limits": request.limits.model_copy(update={"max_rounds": 1})}
+            )
         request = request.model_copy(
             update={"extra_metadata": {"request_profile": key.split(":")[0]}}
         )
@@ -892,6 +900,56 @@ class SummaryStage:
             nodes.append(SummaryNode(group.lines, payload, True))
         return nodes
 
+    async def _budget_assembly(self, stage: str) -> bool:
+        """仅核对本轮末场未发出的综合请求。无模型调用，也没有失败来源任务。"""
+        from finintel.ai.runtime import _initial_messages
+        from finintel.quality_batch import FINAL_LIMIT, LAST_SESSION, batch_spend
+
+        ctx = self.context
+        if "quality_budget_assembly" not in ctx.manifest:
+            return False
+        spec = self.plan.draft.semantic_inputs
+        if (
+            self.source
+            or self.coverage.session_id != LAST_SESSION
+            or not self.plan.leaf_chapters
+            or not spec.get("quality_batch")
+            or not spec.get("quality_timeline")
+            or not spec.get("quality_outline_hash")
+            or ctx.manifest.get("external_side_effects") is not False
+            or stage not in ("overview", "detail")
+            or not self.plan.draft.external_side_effects
+            or self.saved
+        ):
+            raise ValueError("预算汇编缺少末场时间轴或未发送凭据")
+        key = str(spec["request_key"])
+        index = int(key.split(":")[-1])
+        cap = self.route.resolve(stage).max_tokens
+        if key != f"{stage}:{index}" or index < 0 or (not spec.get("stage_root") and cap > 8192):
+            raise ValueError("整场请求未按剩余额度收紧")
+        node = self.editions(stage)[index]
+        stack = self.handler.stack
+        request = await replace(self.plan, node=node).request(stack, ctx, self.handler.pilot)
+        compiled = stack.runtime.compiler.compile(self.plan.snapshot, request.envelope)
+        bound = 256 + sum(len(m.content.encode()) + 64 for m in _initial_messages(compiled))
+        # 本批仅用托管路由 39 的 Flash，按高峰价和无缓存输入校验预留。
+        reserve = Decimal(2 * bound + 8 * cap) / 1_000_000
+        async with ctx.runtime.database.session() as db:
+            await self._check_chapter_base(db)
+            spent = await batch_spend(db)
+        if (
+            FrozenRoute.model_validate(ctx.manifest["chat_policy"]).revision != 39
+            or spent + reserve <= FINAL_LIMIT
+            or ctx.manifest["quality_budget_assembly"]
+            != {
+                "spent": str(spent),
+                "reserve": str(reserve),
+                "request_key": key,
+            }
+        ):
+            raise ValueError("整场预算依据不符或仍可调用")
+        return True
+
     async def execute(self, *, resumed: dict[str, Output] | None = None) -> ExecutionOutcome:
         ctx = self.context
         stage = str(self.plan.draft.semantic_inputs["summary_stage"])
@@ -932,6 +990,8 @@ class SummaryStage:
                 retryable=False,
                 side_effect_state="confirmed",
             )
+        budget_only = await self._budget_assembly(stage)
+        local = bool(self.source or budget_only)
         if self.source:
             # plan() 在执行前按相同的冻结摘要、报告基线和全部费用重新验证了恢复资格。
             prior = (await ctx.runtime.get_task(UUID(str(self.source)))).task
@@ -968,7 +1028,7 @@ class SummaryStage:
             if stage == "chapters":
                 chapters = await self.chapters()
                 output = chapters[0]
-            elif self.source:
+            elif local:
                 # 综合失败只能汇编已校验的分章和概览，不发布模型的无效回复。
                 available = list(self.plan.leaf_chapters)
                 if self.plan.overview:
@@ -981,7 +1041,15 @@ class SummaryStage:
                 output = {
                     **first,
                     "title": first["title"] if self.plan.overview else "下播分章汇编",
-                    "limitations": [*first["limitations"], LOCAL_ASSEMBLY_NOTE],
+                    "limitations": [
+                        *first["limitations"],
+                        LOCAL_ASSEMBLY_NOTE,
+                        *(
+                            ["剩余额度不足，本次综合请求未发送，保留已核验内容。"]
+                            if budget_only
+                            else []
+                        ),
+                    ],
                 }
                 report = await assemble_report(
                     self.handler.stack, self.frozen, (), output, tuple(available)
@@ -1061,17 +1129,19 @@ class SummaryStage:
                 await self._check_chapter_base(db, lock=True)
             result: dict[str, object] = {
                 "workflows": {WORKFLOW: {"steps": self.saved, "inflight": []}}
-                if self.source or earlier
+                if local or earlier
                 else task.result_manifest.get("workflows", {}),
-                "run_ids": [] if self.source else runs,
-                "source_runs": [*source_runs, *runs] if self.source else source_runs,
+                "run_ids": [] if local else runs,
+                "source_runs": [*source_runs, *runs] if local else source_runs,
             }
-            if self.source:
+            if budget_only:
+                result["quality_budget_assembly"] = ctx.manifest["quality_budget_assembly"]
+            elif self.source:
                 result["source_task_id"] = self.source
             else:
                 result["run_id"] = (runs or inherited)[-1]
             if report:
-                run_id = None if self.source else UUID((runs or inherited)[-1])
+                run_id = None if local else UUID((runs or inherited)[-1])
                 published = await publish_report(db, report, self.plan.base, task.id, run_id)
                 if not published.get("result_version_ids"):
                     raise ValueError("整场总结未取得本次发布版本")
