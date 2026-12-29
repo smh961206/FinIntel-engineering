@@ -1192,7 +1192,8 @@ def build_live_router(
     async def read_detail(
         db: AsyncSession, session_id: UUID, include_processing: bool
     ) -> SessionDetail:
-        await page_snapshot(db)
+        with measure_activity("progress.connection"):
+            await page_snapshot(db)
         transaction = db.get_transaction()
         rows = list((await db.execute(detail_query(session_id))).mappings())
         if not rows:

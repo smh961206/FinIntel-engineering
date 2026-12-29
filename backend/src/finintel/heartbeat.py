@@ -31,6 +31,14 @@ def count_activity(key: str, amount: int = 1) -> None:
     _counts[key] += amount
 
 
+def record_duration(name: str, elapsed_us: int) -> None:
+    count_activity(f"{name}.calls")
+    count_activity(f"{name}.us", elapsed_us)
+    for ms in (300, 1000, 5000):
+        if elapsed_us >= ms * 1000:
+            count_activity(f"{name}.ge_{ms}ms")
+
+
 @contextmanager
 def measure_activity(name: str) -> Iterator[None]:
     token = _scope.set(name)
@@ -42,8 +50,7 @@ def measure_activity(name: str) -> Iterator[None]:
         raise
     finally:
         _scope.reset(token)
-        count_activity(f"{name}.calls")
-        count_activity(f"{name}.us", (time.monotonic_ns() - started) // 1000)
+        record_duration(name, (time.monotonic_ns() - started) // 1000)
 
 
 def publish_activity(role: Literal["api", "collector"]) -> None:

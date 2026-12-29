@@ -26,7 +26,7 @@ const recording = {
   },
 } as const;
 
-it("录制事件与博主事件重叠只重读一次，独立场次和其他内容不受牵连", () => {
+it("录制事件与博主事件重叠只重读一次，独立场次和其他内容不受牵连", async () => {
   const client = new QueryClient();
   const bridge = new QueryEventBridge(client);
   const queryFn = vi.fn(() => Promise.resolve({}));
@@ -66,7 +66,8 @@ it("录制事件与博主事件重叠只重读一次，独立场次和其他内�
     payload: { resource_id: id, revision: 1, version_id: null },
   });
   bridge.flushNow();
-  expect(queryFn).toHaveBeenCalledTimes(2);
+  expect(queryFn).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(2));
   unsubscribe();
   bridge.dispose();
 });
@@ -236,13 +237,23 @@ it("快照失败标明上次结果，失权撤下数据，单条事件不能恢�
   }
 });
 
-it.each(["正常", "切到后台", "结束会话"])(
-  "任务列表读取期间的连续事件不打断在途查询，结束后仅按需补读（%s）",
-  async (mode) => {
+it.each([
+  ["任务列表", ["tasks", "list", "active"], "正常"],
+  ["任务列表", ["tasks", "list", "active"], "切到后台"],
+  ["任务列表", ["tasks", "list", "active"], "结束会话"],
+  ["费用概况", ["external-services"], "正常"],
+  ["账单", ["external-services", "usage", { limit: 25 }], "正常"],
+  ["全局快照", ["snapshot"], "正常"],
+  ["直播详情", ["live", "detail", id], "正常"],
+  ["直播详情", ["live", "detail", id], "后台播放"],
+  ["直播详情", ["live", "detail", id], "结束会话"],
+] as const)(
+  "%s 读取期间的连续事件不打断在途查询，结束后仅按需补读（%s，%s）",
+  async (name, key, mode) => {
     const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     const client = new QueryClient();
     const bridge = new QueryEventBridge(client);
-    const key = ["tasks", "list", "active"];
+    if (mode === "后台播放") visible.mockReturnValue("hidden");
     let finish = () => {};
     const pending = new Promise<number>((resolve) => {
       finish = () => resolve(1);
@@ -258,12 +269,20 @@ it.each(["正常", "切到后台", "结束会话"])(
     try {
       const first = observer.refetch();
       for (let i = 0; i < 6; i++) {
-        bridge.apply({
-          ...recording,
-          event_id: String(12 + i),
-          topic: "task.updated",
-          payload: { task_id: id, state: "RUNNING", attempt_no: 1, progress: i / 10, reason: null },
-        });
+        if (name === "直播详情" || name === "全局快照") bridge.apply(recording);
+        else
+          bridge.apply({
+            ...recording,
+            event_id: String(12 + i),
+            topic: "task.updated",
+            payload: {
+              task_id: id,
+              state: "RUNNING",
+              attempt_no: 1,
+              progress: i / 10,
+              reason: null,
+            },
+          });
         bridge.flushNow();
       }
       expect(queryFn).toHaveBeenCalledTimes(1);
@@ -271,7 +290,7 @@ it.each(["正常", "切到后台", "结束会话"])(
       if (mode === "结束会话") bridge.dispose();
       finish();
       await first;
-      if (mode !== "正常") {
+      if (mode !== "正常" && mode !== "后台播放") {
         expect(queryFn).toHaveBeenCalledTimes(1);
         if (mode === "结束会话") return;
         visible.mockReturnValue("visible");
