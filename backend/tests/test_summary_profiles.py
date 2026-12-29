@@ -77,6 +77,10 @@ def test_overview_compiles_both_sections_only() -> None:
     assert "详述｜大主题｜小标题" in detail
     assert "逐节检查数值" in detail
     assert "逐节检查数值" in overview
+    for body in (overview, detail, stage_body(template, None)):
+        assert "title、brief 和所有 heading" in body
+        assert "不能补成年份" in body
+        assert "本节所引用的 anchors.text" in body
     assert "章节引用逐个列出" not in detail
     assert "章节引用逐个列出" in stage_body(template, None)
 
