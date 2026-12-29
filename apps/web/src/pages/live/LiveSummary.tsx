@@ -1,10 +1,9 @@
-import { Info } from "lucide-react";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import { readableSummary } from "./digestText";
 import { ReadingPlaceholder } from "./ReadingPlaceholder";
-import { ReadingNumberedHeading, ReadingText, SearchableReading } from "./ReadingNavigation";
+import { ReadingText, SearchableReading } from "./ReadingNavigation";
 import type { SummaryLayout } from "./summaryLayout";
 
 function topicNumber(index: number) {
@@ -30,45 +29,6 @@ function Bullets({ text }: { text: string }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-function NumberedCard({
-  index,
-  heading,
-  chapter = false,
-  children,
-}: {
-  index: number;
-  heading: string;
-  chapter?: boolean;
-  children: ReactNode;
-}) {
-  const Heading = chapter ? "h3" : "h4";
-  const primary = index % 2 === 0;
-  const number = topicNumber(index);
-  return (
-    <section
-      className={
-        primary
-          ? "min-w-0 border-t-2 border-topic-primary/55 bg-topic-primary/5 px-3.5 py-3 text-topic-primary"
-          : "min-w-0 border-t-2 border-topic-secondary/55 bg-topic-secondary/5 px-3.5 py-3 text-topic-secondary"
-      }
-    >
-      <Heading className="mb-2 flex items-baseline gap-2 border-b border-dotted border-current/35 pb-2 font-semibold">
-        <ReadingNumberedHeading
-          number={number}
-          title={heading}
-          searchableNumber={chapter}
-          badgeClass={
-            primary
-              ? "shrink-0 rounded-xs bg-topic-primary px-1 text-[11px] leading-4 text-surface tabular-nums"
-              : "shrink-0 rounded-xs bg-topic-secondary px-1 text-[11px] leading-4 text-surface tabular-nums"
-          }
-        />
-      </Heading>
-      {children}
-    </section>
   );
 }
 
@@ -98,9 +58,9 @@ function plainText(view: SummaryLayout, liveTitle?: string) {
         "互动主题\t具体内容与回应",
         ...responses.map((row) => row.heading + "\t" + row.text),
       ].join("\n"),
-    ...chapters.map((group, i) =>
+    ...chapters.map((group) =>
       [
-        view.chapterOnly ? topicNumber(i) + "　" + group.heading : group.heading,
+        group.heading,
         ...group.items.map((row) => [row.heading, bullets(row.text)].filter(Boolean).join("\n")),
       ].join("\n"),
     ),
@@ -114,29 +74,13 @@ function SummaryArticle({ view }: { view: SummaryLayout }) {
   const { title, lead, points, topics, notes, responses, chapters, notice } = view;
   return (
     <>
-      <header className={view.chapterOnly ? "space-y-3" : "space-y-1.5"}>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h2 className="text-xl font-semibold leading-7 tracking-tight">
-            <ReadingText text={title} />
-          </h2>
-          {view.chapterOnly && (
-            <span className="rounded-sm bg-surface-muted px-2 py-0.5 text-xs text-secondary tabular-nums">
-              共 {chapters.length} 章
-            </span>
-          )}
-        </div>
+      <header className="space-y-1.5">
+        <h2 className="text-xl font-semibold leading-7 tracking-tight">
+          <ReadingText text={title} />
+        </h2>
         {view.status && (
-          <p
-            className={
-              view.chapterOnly
-                ? "flex items-start gap-2 border-l-2 border-accent/60 bg-accent-soft/65 px-3 py-2 text-info"
-                : "text-sm text-secondary"
-            }
-          >
-            {view.chapterOnly && <Info aria-hidden="true" className="mt-1 size-3.5 shrink-0" />}
-            <span>
-              <ReadingText text={view.status} />
-            </span>
+          <p className="text-sm text-secondary">
+            <ReadingText text={view.status} />
           </p>
         )}
         {lead && (
@@ -169,9 +113,30 @@ function SummaryArticle({ view }: { view: SummaryLayout }) {
           </h3>
           <div className={topics.length > 1 ? "grid gap-2.5 @min-[26rem]:grid-cols-2" : ""}>
             {topics.map((row, i) => (
-              <NumberedCard key={row.text} index={i} heading={row.heading}>
+              <div
+                key={row.text}
+                className={
+                  i === 0
+                    ? "min-w-0 border-t-2 border-topic-primary/55 bg-topic-primary/5 px-3.5 py-3 text-topic-primary"
+                    : "min-w-0 border-t-2 border-topic-secondary/55 bg-topic-secondary/5 px-3.5 py-3 text-topic-secondary"
+                }
+              >
+                <h4 className="mb-2 flex items-baseline gap-2 border-b border-dotted border-current/35 pb-2 font-semibold">
+                  <span
+                    className={
+                      i === 0
+                        ? "rounded-xs bg-topic-primary px-1 text-[11px] leading-4 text-surface"
+                        : "rounded-xs bg-topic-secondary px-1 text-[11px] leading-4 text-surface"
+                    }
+                  >
+                    {topicNumber(i)}
+                  </span>
+                  <span>
+                    <ReadingText text={row.heading} />
+                  </span>
+                </h4>
                 <Bullets text={row.text} />
-              </NumberedCard>
+              </div>
             ))}
           </div>
         </section>
@@ -227,40 +192,26 @@ function SummaryArticle({ view }: { view: SummaryLayout }) {
           </table>
         </section>
       )}
-      {view.chapterOnly ? (
-        <div className="space-y-2.5 text-sm leading-6">
-          {chapters.map((group, i) => (
-            <NumberedCard key={i} chapter index={i} heading={group.heading}>
-              <div className="text-secondary">
-                {group.items.map((row) => (
-                  <Bullets key={row.text} text={row.text} />
-                ))}
-              </div>
-            </NumberedCard>
+      {chapters.length > 0 && (
+        <div className="space-y-5 border-t border-border pt-5 text-sm leading-6">
+          {chapters.map((group) => (
+            <section key={group.heading} className="space-y-3">
+              <h3 className="text-base font-semibold">
+                <ReadingText text={group.heading} />
+              </h3>
+              {group.items.map((row) => (
+                <div key={row.text} className="space-y-2 text-secondary">
+                  {row.heading && (
+                    <h4 className="font-medium text-ink">
+                      <ReadingText text={row.heading} />
+                    </h4>
+                  )}
+                  <Bullets text={row.text} />
+                </div>
+              ))}
+            </section>
           ))}
         </div>
-      ) : (
-        chapters.length > 0 && (
-          <div className="space-y-5 border-t border-border pt-5 text-sm leading-6">
-            {chapters.map((group) => (
-              <section key={group.heading} className="space-y-3">
-                <h3 className="text-base font-semibold">
-                  <ReadingText text={group.heading} />
-                </h3>
-                {group.items.map((row) => (
-                  <div key={row.text} className="space-y-2 text-secondary">
-                    {row.heading && (
-                      <h4 className="font-medium text-ink">
-                        <ReadingText text={row.heading} />
-                      </h4>
-                    )}
-                    <Bullets text={row.text} />
-                  </div>
-                ))}
-              </section>
-            ))}
-          </div>
-        )
       )}
       {notice && (
         <p className="text-xs leading-5 text-muted">
