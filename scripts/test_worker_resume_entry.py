@@ -12,6 +12,17 @@ SCENARIOS = {
     "bili_replay_pg": [
         "test_full_pages_and_known_bv",
         *(
+            f"test_view_to_checkpoint[{case}]"
+            for case in (
+                "added",
+                "truncated",
+                "stale",
+                "expired",
+                "denied",
+                "limited",
+            )
+        ),
+        *(
             f"test_atomic_registration[{step}]"
             for step in ("version", "outbox", "receipt", "cursor", "ack")
         ),

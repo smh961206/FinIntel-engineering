@@ -6,8 +6,9 @@ import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from copy import copy
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
@@ -15,6 +16,8 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_runtime_integration import database, runtime_for
 
+from finintel.auth.platform_sessions import SessionBlocked, Unauthorized
+from finintel.auth.poll_errors import Limited
 from finintel.collection.bili_part_intents import BiliPartIntent
 from finintel.collection.bili_parts import (
     BiliManifest,
@@ -32,6 +35,8 @@ from finintel.collection.bili_refresh import (
     BiliUnitBinding,
     refresh_bili_video,
 )
+from finintel.collection.bili_view import BiliViewObservation, read_bili_view
+from finintel.collection.live_poll import Changed
 from finintel.collection.monitor_dispatch import MonitorLimits
 from finintel.collection.publication_poll import PublicationPoll
 from finintel.db.models import (
@@ -49,6 +54,7 @@ from finintel.db.session import Database
 from finintel.runtime.service import TaskDraft, TaskRuntime
 from monitor_fixture import build
 from test_bili_refresh import START, manifest
+from test_bili_view import detail, observed
 
 pytestmark = [pytest.mark.integration]
 
@@ -303,7 +309,15 @@ class Store:
             read_detail=read,
         )
 
-    async def verify(self, minute: int, versions: int, units: int, tasks: int) -> set[UUID]:
+    async def verify(
+        self,
+        minute: int,
+        versions: int,
+        units: int,
+        tasks: int,
+        *,
+        limited_at: datetime | None = None,
+    ) -> set[UUID]:
         """独立连接读已提交结果。所有用例只登记合成任务，不派发或消费。"""
         async with self.db.session() as tx:
             cursor = await tx.scalar(
@@ -313,7 +327,10 @@ class Store:
                 )
             )
             assert cursor
-            assert cursor.cursor_data == {"revision": versions, "source": "fixture"}
+            data = dict(cursor.cursor_data)
+            if limited_at is not None:
+                assert datetime.fromisoformat(data.pop("limited_until")) > limited_at
+            assert data == {"revision": versions, "source": "fixture"}
             assert cursor.last_success_at == (START + timedelta(minutes=minute) if minute else None)
             pub = await tx.scalar(
                 select(Publication).where(Publication.account_id == self.account.id)
@@ -540,5 +557,102 @@ def test_media_reversion(config: str) -> None:
             with pytest.raises(ValueError, match="来源受保护"):
                 await store.refresh(store.parts("1", media="c"), 4, back)
             await store.verify(3, 3, 1, 2 if config == "fixture" else 3)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("case", ["added", "truncated", "stale", "expired", "denied", "limited"])
+def test_view_to_checkpoint(case: str) -> None:
+    async def run() -> None:
+        async with fixture() as store:
+            lane, lease = await build(MonitorLimits(2, 50, 60, 0, 5))
+            poll = PublicationPoll(store.db, lane)
+            target = store.video
+            requests: list[BiliVideo] = []
+
+            async def fetch(state: bytes, video: BiliVideo) -> BiliViewObservation:
+                requests.append(video)
+                assert state == b"fixture"
+                assert video == target
+                if len(requests) == 1:
+                    return observed(video, 1, START + timedelta(minutes=1))
+                result = observed(video, 3, START + timedelta(minutes=2))
+                if case == "truncated":
+                    raw = detail(video, 21)
+                    raw["data"]["pages"].pop()
+                    return replace(result, payload=raw)
+                if case == "stale":
+                    lane.sessions.invalidate(lease)
+                if case == "expired":
+                    return replace(result, payload={"code": -101})
+                if case == "denied":
+                    raise Unauthorized
+                if case == "limited":
+                    return replace(result, payload={"code": -412})
+                return result
+
+            async def read(video: BiliVideo) -> tuple[BiliManifest, datetime]:
+                return await read_bili_view(
+                    video,
+                    account=store.account,
+                    poll=poll,
+                    lease=lease,
+                    fetch=fetch,
+                )
+
+            async def refresh(prior: BiliCheckpoint | None = None) -> BiliCheckpoint:
+                return await refresh_bili_video(
+                    target,
+                    expected_success_at=prior.state.last_success_at if prior else None,
+                    store=store,
+                    stage_contract="fixture.v1",
+                    config_signature="fixture",
+                    read_detail=read,
+                )
+
+            with pytest.raises(ValueError, match="监听账号"):
+                await read(BiliVideo(bvid=target.bvid, owner_mid=target.owner_mid + "1"))
+            assert not requests
+            initial = await refresh()
+            first = await store.verify(1, 1, 1, 1)
+            if case == "added":
+                next_version = await refresh(initial)
+                assert dict(next_version.units)["1"] == dict(initial.units)["1"]
+                assert first < await store.verify(2, 2, 3, 3)
+                async with store.db.session() as tx:
+                    tasks = list(
+                        await tx.scalars(
+                            select(Task).where(
+                                Task.content_id.in_(dict(next_version.units).values()),
+                            )
+                        )
+                    )
+                    assert all(t.input_manifest["node_id"] == "RESOLVE_MEDIA" for t in tasks)
+                assert requests == [target, target]
+                return
+
+            limited_at = None
+            if case == "truncated":
+                with pytest.raises(ValueError, match="清单不完整"):
+                    await refresh(initial)
+            elif case == "limited":
+                # 合成时钟只用于此用例，保留冷却行，不阻塞同一隔离库后续用例。
+                limited_at = datetime.now(UTC) - timedelta(days=1)
+                with patch(
+                    "finintel.collection.publication_poll.datetime", wraps=datetime
+                ) as clock:
+                    clock.now.return_value = limited_at
+                    with pytest.raises(Limited):
+                        await refresh(initial)
+                    with pytest.raises(Changed):
+                        await refresh(initial)
+            else:
+                rejection = {"stale": "STALE", "expired": "EXPIRED", "denied": "PERMISSION_DENIED"}
+                with pytest.raises(SessionBlocked, match=rejection[case]):
+                    await refresh(initial)
+                with pytest.raises(SessionBlocked, match="STALE"):
+                    await refresh(initial)
+            assert requests == [target, target]
+            assert await store.verify(1, 1, 1, 1, limited_at=limited_at) == first
 
     asyncio.run(run())
