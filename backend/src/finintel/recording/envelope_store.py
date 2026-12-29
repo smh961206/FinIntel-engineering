@@ -33,14 +33,17 @@ from finintel.history import visible
 
 from .access import export_video, media_directory
 from .cleanup_preview import _verification_blocks, dependency_blocks
-from .independent import MAX_INPUT, NAME, Seal, _blank, _unpack, encode, rebuild
-from .input_journal import InputEvidence
+from .independent import NAME, Seal, _blank, _unpack, encode, rebuild
+from .input_journal import INPUT_NAME, InputEvidence
 from .lease import Video
 from .reclaim_status import ENVELOPE_PREFIX, PLAN_PREFIX, recording_protected
 from .replicas import read_archive_manifest
 from .retirement import LIVE_DELETE_PREFIX
 
 START = "recording.envelope.enabled_since.v1"
+LONG_START = "recording.envelope.long_enabled_since.v1"
+# 仅区分旧版曾允许的历史范围。新关场依据分卷、封装元数据与磁盘余量判断。
+_LEGACY_BYTES = 1024**3
 _PENDING = "." + NAME + ".pending"
 logger = logging.getLogger(__name__)
 
@@ -162,12 +165,17 @@ async def retention_review(
     if has_gaps:
         reasons.append("存在录制缺口或片界间隔")
     keys = [ENVELOPE_PREFIX + str(r.id) for r in runs]
-    records = {
-        key: record
-        for key, record in await db.execute(
-            select(Setting.key, Setting.value).where(Setting.key.in_(keys))
+    long_since = None
+    records = {}
+    for key, value, created_at in await db.execute(
+        select(Setting.key, Setting.value, Setting.created_at).where(
+            Setting.key.in_([*keys, LONG_START])
         )
-    }
+    ):
+        if key == LONG_START:
+            long_since = created_at
+        else:
+            records[key] = value
     states = []
     for run in runs:
         info = run.process_info
@@ -192,8 +200,16 @@ async def retention_review(
         except (ValueError, TypeError, KeyError):
             reasons.append(f"第 {run.run_no} 次运行缺少完整输入凭据")
         else:
-            if proof.size > MAX_INPUT:
-                reasons.append(f"第 {run.run_no} 次运行超过单次封装上限")
+            if proof.name != INPUT_NAME or proof.media_format != "flv":
+                reasons.append(f"第 {run.run_no} 次运行缺少完整 FLV 分卷")
+            elif (
+                record is None
+                and proof.size > _LEGACY_BYTES
+                and live.ended_at
+                and long_since
+                and live.ended_at < long_since
+            ):
+                reasons.append(f"第 {run.run_no} 次运行在长场封装启用前已关场，不自动回填")
         if state != "READY":
             reasons.append(f"第 {run.run_no} 次运行封装凭据未就绪")
     reasons.extend(await dependency_blocks(db, live))
@@ -412,15 +428,27 @@ async def sweep(
     async with database.session_factory.begin() as db:
         if await recording_protected(db):
             return after
-        since = await db.scalar(select(Setting.created_at).where(Setting.key == START))
-        if since is None:
-            await db.execute(
-                insert(Setting)
-                .values(
-                    key=START, value={"version": 1}, created_at=started_at or func.clock_timestamp()
+        starts = dict(
+            (
+                await db.execute(
+                    select(Setting.key, Setting.created_at).where(
+                        Setting.key.in_([START, LONG_START])
+                    )
                 )
-                .on_conflict_do_nothing(index_elements=[Setting.key])
-            )
+            ).all()
+        )
+        if START not in starts or LONG_START not in starts:
+            for key in (START, LONG_START):
+                if key not in starts:
+                    await db.execute(
+                        insert(Setting)
+                        .values(
+                            key=key,
+                            value={"version": 1},
+                            created_at=started_at or func.clock_timestamp(),
+                        )
+                        .on_conflict_do_nothing(index_elements=[Setting.key])
+                    )
             return None
         info = RecordingRun.process_info
         query = (
@@ -428,7 +456,9 @@ async def sweep(
             .join(LiveSession, LiveSession.id == RecordingRun.session_id)
             .where(
                 LiveSession.state == "CLOSED",
-                LiveSession.ended_at >= since,
+                LiveSession.ended_at >= starts[START],
+                (LiveSession.ended_at >= starts[LONG_START])
+                | (info["input_capture"]["size"] <= func.to_jsonb(_LEGACY_BYTES)),
                 LiveSession.platform_state == "OFFLINE",
                 visible("live", LiveSession.id),
                 RecordingRun.state == "STOPPED",
