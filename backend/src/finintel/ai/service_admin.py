@@ -75,7 +75,9 @@ from finintel.db.models import (
     UsageReservation,
 )
 from finintel.db.pagination import count_matches, page_snapshot
+from finintel.db.queued_read import queued_read
 from finintel.db.session import Database
+from finintel.heartbeat import measure_activity
 from finintel.history import visible
 from finintel.runtime.api import Dependency
 from finintel.runtime.ledger_usage import (
@@ -84,6 +86,7 @@ from finintel.runtime.ledger_usage import (
     cost_columns,
     cost_sources,
     ledger_audio_seconds,
+    ledger_source,
     ledger_token_count,
     ledger_tokens,
     reservation_runs,
@@ -159,16 +162,17 @@ class SceneSpend(BaseModel):
 async def scene_spend(db: AsyncSession) -> list[SceneSpend]:
     usage = UsageLedger.usage
     model = AgentRun.model_snapshot["model_id"].astext
-    rows = await db.execute(
+    # 在按预留去重排序前只保留标量，避免携带整份用量及计价 JSON。
+    charges = (
         select(
             AgentRun.agent_kind.label("code"),
             model.label("model"),
-            func.count(func.distinct(UsageReservation.id)).label("calls"),
-            func.coalesce(func.sum(ledger_tokens()), 0).label("tokens"),
-            func.sum(ledger_audio_seconds()).label("audio_seconds"),
-            func.sum(UsageLedger.budget_amount).label("amount"),
+            UsageReservation.id.label("reservation"),
+            ledger_tokens().label("tokens"),
+            ledger_audio_seconds().label("audio_seconds"),
+            UsageLedger.budget_amount.label("amount"),
             UsageLedger.budget_currency.label("currency"),
-            *cost_columns(),
+            ledger_source().label("source"),
         )
         .select_from(reservation_runs())
         .join(UsageLedger, UsageReservation.id == UsageLedger.reservation_id)
@@ -179,8 +183,23 @@ async def scene_spend(db: AsyncSession) -> list[SceneSpend]:
             model.is_not(None),
             UsageLedger.provider == "deepseek",
         )
-        .group_by(AgentRun.agent_kind, model, UsageLedger.budget_currency)
-        .order_by(AgentRun.agent_kind, model)
+        .cte("scene_charges")
+        .prefix_with("MATERIALIZED")
+    )
+    c = charges.c
+    rows = await db.execute(
+        select(
+            c.code,
+            c.model,
+            func.count(func.distinct(c.reservation)).label("calls"),
+            func.coalesce(func.sum(c.tokens), 0).label("tokens"),
+            func.sum(c.audio_seconds).label("audio_seconds"),
+            func.sum(c.amount).label("amount"),
+            c.currency,
+            *cost_columns(c.amount, c.source),
+        )
+        .group_by(c.code, c.model, c.currency)
+        .order_by(c.code, c.model)
     )
     return [
         SceneSpend.model_validate({**row, "cost_sources": cost_sources(row)})
@@ -573,10 +592,10 @@ def build_service_admin_router(
     )
     scenes = {t.code: model_scene(t) for t in manifest.templates if t.code != "PT-004"}
 
-    @router.get("/external-services", operation_id="getExternalServices")
-    async def get_services() -> ExternalServicesState:
+    async def read_services() -> ExternalServicesState:
         async with database.session() as db:
-            await page_snapshot(db)
+            with measure_activity("services.connection"):
+                await page_snapshot(db)
             as_of = (await db.execute(select(func.current_timestamp()))).scalar_one()
             rows = list(
                 await db.scalars(
@@ -589,8 +608,12 @@ def build_service_admin_router(
             )
             published = await read_policy(db)
             source = published.policy.a_share_provider or a_share_provider
-            activity = await service_activity(db)
-            settlements = await settlement_periods(db)
+            with measure_activity("services.activity"):
+                activity = await service_activity(db)
+            with measure_activity("services.settlements"):
+                settlements = await settlement_periods(db)
+            with measure_activity("services.scenes"):
+                spend = await scene_spend(db)
             return ExternalServicesState(
                 as_of=as_of,
                 activity=activity,
@@ -598,13 +621,19 @@ def build_service_admin_router(
                 unknown_calls=sum(a.unknown for a in activity),
                 settlements=settlements,
                 scenes=list(scenes.values()),
-                scene_spend=await scene_spend(db),
+                scene_spend=spend,
                 catalog=project_catalog(rows, source),
                 a_share_provider=source,
                 providers=[provider_view(row) for row in rows],
                 published=published,
                 budget=await SnapshotService._budget(db, settlements),
             )
+
+    service_snapshot = queued_read("services", read_services)
+
+    @router.get("/external-services", operation_id="getExternalServices")
+    async def get_services() -> ExternalServicesState:
+        return await service_snapshot()
 
     @router.get("/external-services/usage", operation_id="listExternalServiceUsage")
     async def list_usage(filters: Annotated[UsageFilters, Query()]) -> ExternalServiceUsagePage:

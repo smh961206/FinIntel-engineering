@@ -54,6 +54,10 @@ class SummaryValidationError(SemanticValidationError):
 
     def __init__(self, message: str, issues: list[ValidationIssue]) -> None:
         super().__init__(message)
+        # 诊断最多展示四项，实际局部修复必须覆盖全部数字错误，不能忽略混合错误。
+        self.number_fields = (
+            tuple(i.path for i in issues) if all(i.code == "summary_number" for i in issues) else ()
+        )
         self.locations = tuple(
             dict.fromkeys(
                 f"{issue.code}@{issue.path}"

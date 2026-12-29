@@ -32,6 +32,14 @@ def _checkpoint_runs(task: Task) -> set[str]:
 
 async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str], set[str]]:
     """截断允许拆窗。已结算的无效分章仅可复用当前冻结证据，不能重发。"""
+    truncated, invalid, _ = await summary_receipts(db, tasks)
+    return truncated, invalid
+
+
+async def summary_receipts(
+    db: AsyncSession, tasks: list[Task]
+) -> tuple[set[str], set[str], set[str]]:
+    """前两项仍是可本地恢复的截断和无效结果。第三项仅含全程有真实回执的失败。"""
     failed = {
         t.id: t.idempotency_key
         for t in tasks
@@ -60,7 +68,7 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
     }
     candidates = {**failed, **waiting_unknown}
     if not candidates and not publication:
-        return set(), set()
+        return set(), set(), set()
     staged = {
         task.id
         for task in tasks
@@ -118,6 +126,7 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
     invalid: set[str] = set()
     known = set()
     blocked = set()
+    reconciled = set()
     for key, state, usage, quality, error, lost_run in rows:
         if key in staged and (not usage or usage.get("real_supplier_spend") is not True):
             blocked.add(candidates[key])
@@ -149,6 +158,7 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
             # 响应丢失但费用已人工对账，不能复用不可见输出，也不再次付费；
             # 该总结节点使用当前冻结、已校验的子摘要或时间轴主题和原文摘录。
             invalid.add(candidates[key])
+            reconciled.add(candidates[key])
             continue
         if (
             state == "settled"
@@ -211,7 +221,8 @@ async def settled_failures(db: AsyncSession, tasks: list[Task]) -> tuple[set[str
     # 同一任务可能先因 length 截断，再在唯一一次修复中返回无效 JSON/引用。
     # 最终 stop 已证明本轮响应不可用，优先按无效分章本地摘录；不能同时
     # 留在 truncated 与 invalid 两个集合里互相抵消。
-    return known - blocked - invalid, invalid - blocked
+    reported = ((known | invalid) & set(failed.values())) - blocked - reconciled
+    return known - blocked - invalid, invalid - blocked, reported
 
 
 @dataclass(frozen=True)

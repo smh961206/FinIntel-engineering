@@ -13,6 +13,7 @@ from finintel.auth.models import SessionRecord
 from finintel.db.models import LocalSession, LoginThrottle
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
+from finintel.heartbeat import measure_activity
 
 
 class SessionStore(Protocol):
@@ -88,6 +89,8 @@ class SqlSessionStore:
 
     async def get_by_token_hash(self, token_hash: bytes) -> SessionRecord | None:
         async with self._database.session() as session:
+            with measure_activity("auth.connection"):
+                await session.connection()
             row = await session.scalar(
                 select(LocalSession).where(LocalSession.token_hash == token_hash)
             )

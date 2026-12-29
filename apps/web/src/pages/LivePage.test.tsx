@@ -985,10 +985,11 @@ it("直播记录与详情显示平台标题及本场原账号，历史缺失标�
   const history = await screen.findByRole("button", { name: "查看直播记录 · 当前平台昵称 · B站" });
   expect(history).toHaveTextContent("查看直播记录");
   const panel = within(screen.getByRole("region", { name: "直播监控" }));
-  expect(panel.getByText("监控设置").closest("a")).toHaveAttribute(
-    "href",
-    "/creators/" + live.creator_id + "#account-replacement",
-  );
+  expect(panel.queryByText("监控设置")).toBeNull();
+  const settings = panel.getByRole("link", { name: /当前平台昵称/ });
+  expect(settings).toHaveAccessibleDescription("监控设置");
+  expect(within(settings).getByRole("img", { name: "B站" })).toBeVisible();
+  expect(settings).toHaveAttribute("href", "/creators/" + live.creator_id + "#account-replacement");
   expect(panel.queryByRole("link", { name: /进入直播/ })).toBeNull();
   await user.type(screen.getByLabelText("搜索直播记录"), "海风档案");
   expect(link).toBeVisible();
@@ -3431,7 +3432,51 @@ it("暂时无法读取任务时可原地重试，当前分片没有校对版本�
   expect(screen.getByRole("link", { name: "返回任务详情" })).toBeVisible();
 });
 
-it("进度首开等待完整明细，不能闪现简版阶段结论", async () => {
+it("基础详情在途时打开进度，不打断轮询，完成后只补一次明细", async () => {
+  const mount = vi.spyOn(QueryClient.prototype, "mount");
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const requests: string[] = [];
+  try {
+    const user = await renderClosedSession(closedWithProgress, publishedReport);
+    const key = ["live", "detail", session.id];
+    const client = mount.mock.contexts.find(
+      (item) => item instanceof QueryClient && item.getQueryData(key),
+    );
+    if (!(client instanceof QueryClient)) throw new Error("未取得当前场次");
+    server.use(
+      http.get(directory + "/" + session.id, async ({ request }) => {
+        const search = new URL(request.url).search;
+        requests.push(search);
+        if (!search) {
+          await pending;
+          return HttpResponse.json(closedWithProgress);
+        }
+        return HttpResponse.json({
+          ...closedWithProgress,
+          stage_health: [],
+          processing: { duration_ms: 31000, audio_pieces: 2, recognized: 2 },
+        });
+      }),
+    );
+    const refreshing = client.invalidateQueries({ queryKey: key });
+    await waitFor(() => expect(requests).toEqual([""]));
+    await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
+    expect(await screen.findByLabelText("上次同步的处理进度")).toBeVisible();
+    expect(requests).toEqual([""]);
+    release();
+    await refreshing;
+    expect(await screen.findByLabelText("本场处理概况")).toBeVisible();
+    expect(requests).toEqual(["", "?include_processing=true"]);
+  } finally {
+    release();
+    mount.mockRestore();
+  }
+});
+
+it("进度首开立即显示已有同场进度，明细返回前不推断整场结束", async () => {
   const user = await renderClosedSession(closedWithProgress, publishedReport);
   let finish!: () => void;
   const wait = new Promise<void>((resolve) => {
@@ -3452,11 +3497,14 @@ it("进度首开等待完整明细，不能闪现简版阶段结论", async () =
   try {
     expect(dialog.queryByText("本场阶段任务已结束")).toBeNull();
     expect(dialog.getByText("正在读取处理进度")).toBeVisible();
+    expect(dialog.getByLabelText("上次同步的处理进度")).toHaveTextContent("部分分章使用本地摘录。");
+    expect(dialog.queryByLabelText("本场处理概况")).toBeNull();
   } finally {
     finish();
   }
   expect(await dialog.findByLabelText("本场处理概况")).toBeVisible();
   expect(dialog.queryByText("正在读取处理进度")).toBeNull();
+  expect(dialog.queryByLabelText("上次同步的处理进度")).toBeNull();
 });
 
 it("进度重查已发布但读取失败的总结，仍失败时可在原弹窗重读", async () => {

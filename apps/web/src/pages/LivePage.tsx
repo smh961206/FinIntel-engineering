@@ -400,7 +400,14 @@ function LiveRecord({ id }: { id: string }) {
   const detail = useQuery({
     refetchOnMount: "always",
     queryKey: ["live", "detail", id],
-    queryFn: ({ signal }) => getLive(id, signal, inspecting.current),
+    queryFn: async ({ signal }) => {
+      const inspectingAtStart = inspecting.current;
+      const result = await getLive(id, signal, inspectingAtStart);
+      // 打开时轮询可能已在途。等同场基础请求结束，再补一次尚未包含的明细。
+      if (!inspectingAtStart && inspecting.current && !signal.aborted && !result.processing)
+        return getLive(id, signal, true);
+      return result;
+    },
     refetchInterval: ({ state }) =>
       isProblemError(state.error) && [401, 403, 404].includes(state.error.status)
         ? false
@@ -445,7 +452,7 @@ function LiveRecord({ id }: { id: string }) {
       return getLiveSummary(session.content_id, signal);
     },
   });
-  // 打开前的基础详情只用于页面。确认本次请求返回后，才允许降级显示旧接口的简版。
+  // 明细到达前可读同场阶段，完整统计和任务定位等明细返回。
   const [inspectionStarted, setInspectionStarted] = useState(panel === "processing");
   const refreshReport = report.refetch;
   const retryReport =
@@ -459,7 +466,7 @@ function LiveRecord({ id }: { id: string }) {
       if (inspecting.current === open) return;
       inspecting.current = open;
       setInspectionStarted(open);
-      if (open && !canReuseProgress) void refreshDetail();
+      if (open && !canReuseProgress) void refreshDetail({ cancelRefetch: false });
       if (open && retryReport) void refreshReport({ cancelRefetch: false });
     },
     [refreshDetail, canReuseProgress, refreshReport, retryReport],

@@ -14,6 +14,7 @@ from pydantic import AwareDatetime, BeforeValidator
 from sqlalchemy import select
 
 from finintel.db.models import DocumentVersion, TaskAttempt
+from finintel.db.queued_read import queued_read
 from finintel.db.session import Database
 from finintel.history import delete_record
 from finintel.runtime.config import RuntimeConfig
@@ -408,6 +409,7 @@ def build_event_router(
     stream_store = EventStreamStore(database)
     snapshots = SnapshotService(database, storage=storage)
     auth = [Depends(require_session)]
+    read_snapshot = queued_read("snapshot", snapshots.build)
 
     @router.get(
         "/snapshot",
@@ -416,7 +418,7 @@ def build_event_router(
         dependencies=auth,
     )
     async def get_snapshot() -> SnapshotDTO:
-        return await snapshots.build()
+        return await read_snapshot()
 
     @router.get(
         "/stream",

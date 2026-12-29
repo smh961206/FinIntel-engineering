@@ -846,6 +846,12 @@ def _recovered_tasks(
                 and_(
                     stage == "live.summary",
                     prior["session_id"].astext == new["session_id"].astext,
+                    # 缺项登记只接续下一组，不能凭 source_task_id 提前宣告恢复。
+                    # 仍要等同场、同基线的报告实际发布。
+                    or_(
+                        new["continue_detail"].astext.is_distinct_from("true"),
+                        versions[0].astext.is_not(None),
+                    ),
                     or_(
                         and_(
                             prior["digest"].astext == new["digest"].astext,

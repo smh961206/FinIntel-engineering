@@ -37,7 +37,7 @@ from finintel.auth.platform_api import build_platform_router
 from finintel.auth.service import SessionService
 from finintel.collection.creator_api import build_creator_router
 from finintel.config.models import Role
-from finintel.heartbeat import count_activity, publish_activity
+from finintel.heartbeat import count_activity, publish_activity, record_duration
 from finintel.live_read import build_live_router
 from finintel.notice_api import build_notice_router
 from finintel.recording.bookmarks import build_bookmark_router
@@ -439,17 +439,20 @@ def create_app(
                 detail="Request Origin must exactly match an allowed local origin.",
             )
         started = time.monotonic_ns()
-        response = await call_next(request)
-        # 只按已注册的操作汇总响应头等待时间，不记录 URL、查询参数及业务 ID。
-        operation = getattr(request.scope.get("route"), "operation_id", None)
-        if operation:
-            metric = f"api.{operation.lower()}"
-            count_activity(f"{metric}.calls")
-            count_activity(f"{metric}.us", (time.monotonic_ns() - started) // 1000)
-            if response.status_code >= 400:
-                count_activity(f"{metric}.errors")
-            if operation == "getHealth":
-                publish_activity("api")
+        failed = True
+        try:
+            response = await call_next(request)
+            failed = response.status_code >= 400
+        finally:
+            # 登录校验或连接超时也计入。仅用注册操作名，不记录路径、参数或业务 ID。
+            operation = getattr(request.scope.get("route"), "operation_id", None)
+            if operation:
+                metric = f"api.{operation.lower()}"
+                record_duration(metric, (time.monotonic_ns() - started) // 1000)
+                if failed:
+                    count_activity(f"{metric}.errors")
+                if operation == "getHealth":
+                    publish_activity("api")
         response.headers["X-Request-ID"] = request.state.request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"

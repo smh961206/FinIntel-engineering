@@ -58,6 +58,7 @@ from finintel.summary_phases import (
     LOCAL_ASSEMBLY_NOTE,
     LOCAL_CHAPTER_NOTE,
     PROFILE_PHASES,
+    SYNTHESIS_POLICY,
 )
 from finintel.transcription.provenance import correction_source
 
@@ -285,6 +286,13 @@ def task_scope(
                     )
         if data.get("summary_stage") == "chapters":
             return chapter_scope(task, delivered=delivered)
+        if (
+            recovery
+            and data.get("synthesis_policy") == SYNTHESIS_POLICY
+            and data.get("continue_detail") is True
+            and not task.result_manifest.get("result_version_ids")
+        ):
+            return "详述 · 记录未通过的分组"
         if recovery and data.get("summary_stage") in ("overview", "detail"):
             return "已核验分章 · 本地汇编与发布"
         if data.get("summary_stage") == "regenerate":

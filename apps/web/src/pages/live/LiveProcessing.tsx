@@ -28,7 +28,7 @@ import {
 } from "../../components/ui/dialog";
 import { cn, formatBeijingTime } from "../../lib/utils";
 
-import { liveTaskHref } from "../taskPresentation";
+import { liveTaskHref, taskStateLabels, taskTitle } from "../taskPresentation";
 import { liveDelay } from "./sessionPresentation";
 import { sessionTasksHref } from "./sessionTasks";
 
@@ -273,6 +273,60 @@ function SummaryOnlyCard({ progress, sessionId }: { progress: Progress; sessionI
   );
 }
 
+function StagePreview({
+  session,
+  rows,
+  progress,
+}: {
+  session: ApiSchemas["LiveSession"];
+  rows: Stage[];
+  progress: Progress | null | undefined;
+}) {
+  const stages = rows.filter((row) => !progress || row.kind !== "live.summary");
+  const groups =
+    session.task_groups?.filter((group) => !rows.some((row) => row.kind === group.kind)) ?? [];
+  if (!stages.length && !groups.length && !progress)
+    return <InlineLoading label="正在读取处理进度" className="h-full w-full justify-center" />;
+  return (
+    <section aria-label="上次同步的处理进度" className="space-y-3">
+      <InlineLoading label="正在读取处理进度" />
+      <ul className="divide-y divide-border rounded-xl border border-border text-sm">
+        {stages.map((row) => {
+          const status = stageCurrentStatus(row);
+          return (
+            <li
+              key={row.kind}
+              className="flex flex-wrap items-center justify-between gap-2 px-3 py-3"
+            >
+              <span>{stageName(row)}</span>
+              <StatusBadge tone={status.tone}>{status.badge}</StatusBadge>
+            </li>
+          );
+        })}
+        {groups.map((group) => (
+          <li
+            key={group.kind + group.state}
+            className="flex flex-wrap justify-between gap-2 px-3 py-3"
+          >
+            <span>{taskTitle(group.kind)}</span>
+            <span>
+              {taskStateLabels[group.state]} {group.count} 项
+            </span>
+          </li>
+        ))}
+        {progress && (
+          <li className="space-y-1 px-3 py-3">
+            <span>下播整场总结</span>
+            <p className="text-xs text-secondary">
+              {progress.reportIssue ?? progress.summary_message}
+            </p>
+          </li>
+        )}
+      </ul>
+    </section>
+  );
+}
+
 function AvailableStages({
   rows,
   progress,
@@ -480,6 +534,7 @@ export function LiveProcessing({
             {session.creator_name ?? session.platform_nickname ?? "本场直播"} ·{" "}
             {session.platform === "douyin" ? "抖音" : "B站"} ·{" "}
             {formatBeijingTime(session.started_at ?? session.detected_at)}
+            {detailed && inspection?.loading && " · 正在刷新明细"}
             {inspection?.synced
               ? " · 最近同步 " + formatBeijingTime(new Date(inspection.synced).toISOString())
               : ""}
@@ -505,7 +560,7 @@ export function LiveProcessing({
             </Button>
           )}
           {loading ? (
-            <InlineLoading label="正在读取处理进度" className="h-full w-full justify-center" />
+            <StagePreview session={session} rows={rows} progress={progress} />
           ) : (
             <ProgressPanel
               session={session}

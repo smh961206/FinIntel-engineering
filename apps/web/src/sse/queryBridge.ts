@@ -103,6 +103,25 @@ function matchesKey(query: Query, key: Prefix) {
   return key.every((part, index) => query.queryKey[index] === part);
 }
 
+function refreshInBackground(query: Query) {
+  const [resource, scope, kind] = query.queryKey;
+  return (
+    resource === "credentials" ||
+    resource === "health" ||
+    (resource === "live" && (scope === "detail" || kind === "playback"))
+  );
+}
+
+function mergeRefresh(query: Query) {
+  const [resource, scope] = query.queryKey;
+  return (
+    (resource === "tasks" && scope === "list") ||
+    resource === "snapshot" ||
+    (resource === "live" && scope === "detail") ||
+    usageKeys.some((key) => matchesKey(query, key))
+  );
+}
+
 function topicInvalidationKeys(event: DomainEvent): readonly Prefix[] {
   if (event.topic.startsWith("task.")) {
     const id = event.topic === "task.updated" ? event.payload.task_id : (event.object_id ?? "");
@@ -234,39 +253,23 @@ export class QueryEventBridge {
     // 只记录当前缓存中的匹配项，后台停留再久也不积压历史任务 ID。
     const matches = (query: Query) =>
       (!hidden && deferred?.has(query)) || keys.some((key) => matchesKey(query, key));
-    if (hidden) {
-      const pending = (this.#deferred ??= new WeakSet());
-      const immediate = new Set<Query>();
-      for (const query of this.#queryClient.getQueryCache().findAll({ predicate: matches })) {
-        const [resource, scope, kind] = query.queryKey;
-        // 保持后台播放、画中画和授权/基础服务状态的实时性。
-        if (
-          resource === "credentials" ||
-          resource === "health" ||
-          (resource === "live" && (scope === "detail" || kind === "playback"))
-        ) {
-          immediate.add(query);
-        } else {
-          pending.add(query);
-          query.invalidate();
-        }
+    // 仅对当前匹配项补读一次。不要取消已开始的数据库快照，也不能漏掉在途事件。
+    const immediate = new Set<Query>();
+    for (const query of this.#queryClient.getQueryCache().findAll({ predicate: matches })) {
+      if (hidden && !refreshInBackground(query)) {
+        (this.#deferred ??= new WeakSet()).add(query);
+        query.invalidate();
+        continue;
       }
-      if (immediate.size) {
-        void this.#queryClient.invalidateQueries({ predicate: (query) => immediate.has(query) });
+      if (query.state.fetchStatus !== "fetching" || !mergeRefresh(query)) {
+        immediate.add(query);
+        continue;
       }
-      return;
-    }
-    // 列表可能要逐页重读。不能让连续事件不断取消在途请求，也不能漏掉快照后的变化。
-    for (const query of this.#queryClient.getQueryCache().findAll({
-      queryKey: [...queryKeys.tasks, "list"],
-      fetchStatus: "fetching",
-      predicate: matches,
-    })) {
       if (!query.promise || this.#trailing.has(query)) continue;
       this.#trailing.add(query);
       const refresh = () => {
         if (!this.#trailing.delete(query)) return;
-        if (document.visibilityState === "hidden") {
+        if (document.visibilityState === "hidden" && !refreshInBackground(query)) {
           (this.#deferred ??= new WeakSet()).add(query);
           query.invalidate();
           return;
@@ -278,9 +281,9 @@ export class QueryEventBridge {
       };
       void query.promise.then(refresh, refresh);
     }
-    void this.#queryClient.invalidateQueries({
-      predicate: (query) => !this.#trailing.has(query) && matches(query),
-    });
+    if (immediate.size) {
+      void this.#queryClient.invalidateQueries({ predicate: (query) => immediate.has(query) });
+    }
   }
 
   dispose(): void {

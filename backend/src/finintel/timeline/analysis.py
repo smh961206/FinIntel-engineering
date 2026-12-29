@@ -72,6 +72,7 @@ from .summary_plan import (
     recoverable_transcript_jobs,
     resolve_node,
     settled_failures,
+    summary_receipts,
 )
 from .summary_view import ASSEMBLY_NOTE
 from .transcript_final import (
@@ -577,11 +578,15 @@ class AnalysisHandler:
                     task.input_manifest["semantic_inputs"].get("summary_stage") for task in records
                 )
             ):
-                from .summary_tasks import next_stage
+                from .summary_tasks import automatic_summary, next_stage
 
                 first = replace(draft("PT-010", frozen.digest, 0, base), kind="live.summary")
-                truncated, invalid = await settled_failures(db, records)
-                return next_stage(first, frozen, base, records, settled=truncated | invalid)
+                if summary_only:
+                    first = automatic_summary(first, frozen, records)
+                truncated, invalid, reported = await summary_receipts(db, records)
+                return next_stage(
+                    first, frozen, base, records, settled=truncated | invalid, reported=reported
+                )
             pages = windows(frozen.coverage)
             jobs = [draft("PT-004", frozen.digest, i, base) for i in range(len(pages))]
             jobs.extend(

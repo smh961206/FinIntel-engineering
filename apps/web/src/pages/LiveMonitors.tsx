@@ -116,6 +116,7 @@ function MonitorRow({
           <Link
             to={"/creators/" + m.creator_id + "#account-" + m.account_id}
             title={accountLabel + " · 监控设置"}
+            aria-description="监控设置"
             className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent"
           >
             <span className="flex min-w-0 items-center gap-1.5">
@@ -124,7 +125,6 @@ function MonitorRow({
                 <PlatformBadge kind={m.platform} />
               </span>
             </span>
-            <span className="text-xs text-secondary group-hover:text-accent">监控设置</span>
           </Link>
           <div className="shrink-0">
             <MonitorStatus monitor={m} />

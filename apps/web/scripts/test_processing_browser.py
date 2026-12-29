@@ -196,6 +196,7 @@ def verify(browser: Browser, width: int, height: int, dark: bool = False) -> Non
     }
     errors = []
     requests = []
+    held: list[Route] = []
     page.on("pageerror", lambda error: errors.append(str(error)))
 
     def serve(route: Route) -> None:
@@ -211,6 +212,9 @@ def verify(browser: Browser, width: int, height: int, dark: bool = False) -> Non
             if path == LIVE:
                 full = parse_qs(url.query).get("include_processing") == ["true"]
                 requests.append(full)
+                if full and requests.count(True) == 1:
+                    held.append(route)
+                    return
                 value = detail(full)
             elif path == "/tasks":
                 params = parse_qs(url.query)
@@ -281,8 +285,29 @@ def verify(browser: Browser, width: int, height: int, dark: bool = False) -> Non
     trigger = page.get_by_role("button", name="AI 处理进度", exact=True)
     expect(trigger).to_be_visible()
     assert requests and not any(requests)
-    trigger.click()
+    trigger.evaluate("""el => el.addEventListener('click', () => {
+      const start = performance.now();
+      const sample = () => {
+        const preview = document.querySelector('[aria-label="上次同步的处理进度"]');
+        if (preview?.getBoundingClientRect().height && preview.querySelector('li')) {
+          window.previewMs = performance.now() - start;
+        } else if (performance.now() - start < 4000) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    }, {once: true})""")
+    with page.expect_request("**/live-sessions/*?include_processing=true"):
+        trigger.click()
     dialog = page.get_by_role("dialog", name="AI 处理进度")
+    preview = dialog.get_by_label("上次同步的处理进度")
+    expect(preview.get_by_role("listitem")).to_have_count(4)
+    expect(preview).to_contain_text("待对账")
+    expect(preview.get_by_role("link")).to_have_count(0)
+    assert preview.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.wait_for_function("() => window.previewMs !== undefined")
+    print(width, "点击至已有进度首帧 ms", page.evaluate("window.previewMs"))
+    assert len(held) == 1
+    held.pop().fulfill(json=detail(True))
+    expect(preview).to_have_count(0)
     expect(dialog.get_by_text("校对有 1 项待对账", exact=False)).to_be_visible()
     assert requests[-1]
     expect(dialog.get_by_role("listitem")).to_have_count(5)
