@@ -1394,6 +1394,7 @@ tasks:
     remaining: ADR-326 P0-04 登录实测 4 项生效、2 项未配置，真实轮换和调用待验。后续核对账单含义、来源及管理入口。已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
     evidence: [docs/development/M1-03/retry-evidence-20261228.md, docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
+    cited_numbers_20261229: 44ae590b 本地修复点位、符号及单位核验，28 组离线对照通过，保留旧报告与补引断点。未部署，实际修复率、费用及双平台质量待验。见 docs/development/M1-unattended-20261229.md。
     unattended_20261229: 自动核对首版和当前版落库耗时、本地摘录和汇编。待实播确认关场、正式可读、索引和引用。本批候选未部署，见 docs/development/M1-unattended-20261229.md。
     closeout_20261229: D09-12 首次总结已排除纯排版，输入、缺口和发布版本复核保留。临时 PG 与模拟计费验证通过，7dba8f8b 已独立发布到本机五个实例，真实费用与自然关场待验。见 docs/development/M1-transition-20261229.md。
     branch_audit_20261229: PT-010 缺项明细与对外原因码分别验证。见 docs/development/branch-audit-20261229.md。
@@ -1406,7 +1407,7 @@ tasks:
     history: docs/history/progress/M1-07.yaml
     remaining: ADR-316 于 12 月 27 日合入 bec666b1，28 日本机已有正式交付样本。早期匿名查询 49/50。d23f85b7 只读复核 39/50 符合交付条件，含 28 个报告版本、4 次分章恢复和 7 次空识别。10 条旧评测及 1 条停顿验证证据不足，不自动重发。补验新旧分章缺末页、混合来源、当前页补引及真实双平台交付。11:08 场已退役，保留原部分报告与费用记录，撤销录像补登及随后的自动处理验证安排，禁止手动重发，见 docs/development/M1-02/session-baseline-20261228.md。已有单场总结及恢复记录。补验实际收尾触发时延、跨章引用和缺口、正式路由及费用、迟到修订与人工版本保护、回放和索引，完成 AT-005、UI-038。新场次不要求 PT-004。
     requirement_documents: [docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
-    evidence: [docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-07-gap-20261228.md, docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
+    evidence: [docs/development/M1-unattended-20261229.md, docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-07-gap-20261228.md, docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
     list_performance_20261228: 0bae7c11 已独立发布本机 API 和 Web。18,537 条任务，含统计首页 HTTP 五次中位数从 4645 降至 924 ms，同库交替实测从 1421 降至 719 ms。默认页、第二页及不含统计的对照组结果一致。
     task_drawer_20261228: UI-037 更多详情导航随宽度及滚动更新，调用结算状态单行，窄屏全屏。7d408704 已于 21:32 独立部署本机 Web，六种宽度合成回归、49 项资源摘要及五个入口通过，其他八个实例不变。登录态与真机待验。见 docs/development/M1-08/task-center.md。
