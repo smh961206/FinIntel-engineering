@@ -1,13 +1,15 @@
-"""系统设置只读证据。只投影允许公开的列，不读取凭据、完整备份清单和审计载荷。"""
+"""系统设置与只读证据。仅允许变更白名单运行规则，不返回凭据或完整审计载荷。"""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Literal, get_args
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.api_receipt import WriteKey, write_receipt
 from finintel.auth.models import SessionRecord
 from finintel.config.models import EffectiveSettings
 from finintel.db.models import (
@@ -23,8 +25,17 @@ from finintel.db.pagination import page_snapshot
 from finintel.db.session import Database
 from finintel.notice_storage import MediaSpaceProbe, space_pressure
 from finintel.runtime.api import Dependency
+from finintel.runtime_settings import (
+    RuntimeSettings,
+    RuntimeSettingWrite,
+    StaleRevision,
+    UnreadableSettings,
+    read_rules,
+    update_rule,
+)
 
 Operation = Literal[
+    "system.runtime_published",
     "external_services.policy_published",
     "external_services.runtime_published",
     "external_services.deepseek_credential_published",
@@ -222,7 +233,11 @@ def system_limits(settings: EffectiveSettings) -> SystemLimits:
 
 
 def build_system_router(
-    database: Database, settings: EffectiveSettings, require_session: Dependency
+    database: Database,
+    settings: EffectiveSettings,
+    require_session: Dependency,
+    require_csrf: Dependency,
+    digest: Callable[[bytes], str],
 ) -> APIRouter:
     router = APIRouter(prefix="/system", tags=["settings"], dependencies=[Depends(require_session)])
     probe = MediaSpaceProbe(settings.deployment.media_dir)
@@ -260,6 +275,37 @@ def build_system_router(
                 ),
                 changes=[ConfigurationChange.model_validate(row) for row in changes.mappings()],
             )
+
+    @router.get("/runtime-settings", operation_id="getRuntimeSettings")
+    async def get_runtime_settings() -> RuntimeSettings:
+        async with database.session() as db:
+            try:
+                return await read_rules(db, settings)
+            except UnreadableSettings:
+                raise HTTPException(503, "运行设置读取失败") from None
+
+    @router.post(
+        "/runtime-settings",
+        operation_id="publishRuntimeSetting",
+        dependencies=[Depends(require_csrf)],
+    )
+    async def publish_runtime_setting(body: RuntimeSettingWrite, key: WriteKey) -> RuntimeSettings:
+        identity = ("local", "publishRuntimeSetting", digest(f"system.runtime:{key}".encode()))
+        async with database.session_factory.begin() as db:
+            receipt = await write_receipt(db, identity, digest(body.model_dump_json().encode()))
+            if receipt.response_body is not None:
+                return RuntimeSettings.model_validate(receipt.response_body)
+            try:
+                state = await update_rule(db, settings, body)
+            except UnreadableSettings:
+                raise HTTPException(503, "运行设置读取失败，已保留原值") from None
+            except StaleRevision:
+                raise HTTPException(409, "运行设置已更新，请重新核对") from None
+            except ValueError:
+                raise HTTPException(422, "超出可调整范围") from None
+            receipt.response_status = 200
+            receipt.response_body = state.model_dump(mode="json")
+            return state
 
     @router.get("/access", operation_id="getSystemAccess")
     async def access(request: Request) -> SystemAccess:

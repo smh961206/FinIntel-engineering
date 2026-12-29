@@ -8127,6 +8127,49 @@ paths:
         '422': {$ref: '#/components/responses/HTTP422'}
         '429': {$ref: '#/components/responses/HTTP429'}
         '503': {$ref: '#/components/responses/HTTP503'}
+  /system/runtime-settings:
+    get:
+      operationId: getRuntimeSettings
+      tags: [settings]
+      summary: 读取运行设置、可调范围和最近八次变更
+      parameters: []
+      responses:
+        '200':
+          description: 已保存的运行规则，非服务加载回执
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RuntimeSettings'}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
+    post:
+      operationId: publishRuntimeSetting
+      tags: [settings]
+      summary: 基于当前版本仅变更一个运行参数，恢复原值也生成新版本
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+        - {name: X-CSRF-Token, in: header, required: true, schema: {type: string, minLength: 1}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RuntimeSettingWrite'}
+      responses:
+        '200':
+          description: 保存后的运行设置
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RuntimeSettings'}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '409': {$ref: '#/components/responses/HTTP409'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
   /system/access:
     get:
       operationId: getSystemAccess
@@ -8205,6 +8248,9 @@ paths:
       - {name: date_from, in: query, schema: {type: string, format: date}}
       - {name: date_to, in: query, schema: {type: string, format: date}}
       - {name: task_kind, in: query, schema: {type: string, maxLength: 512}, description: 单个用户可见任务类型，或逗号分隔的多个类型。与任务中心分组筛选使用同一套直播处理阶段。}
+      - {name: stage, in: query, schema: {type: string, minLength: 1, maxLength: 128}, description: 按界面可见的阶段分组值精确筛选，unassigned 仅匹配无可见阶段的记录}
+      - {name: purpose, in: query, schema: {type: string, enum: [business, evaluation, unclassified]}}
+      - {name: currency, in: query, schema: {type: string, pattern: '^[A-Z]{3}$'}}
       - {name: provider, in: query, schema: {type: string, maxLength: 128}}
       - {name: state, in: query, schema: {type: string, enum: [reserved, submitted, unknown, settled, released]}}
       - {name: q, in: query, schema: {type: string, maxLength: 120}}
@@ -14299,6 +14345,52 @@ components:
         total_count: {type: integer, minimum: 0}
         next_cursor: {type: [string, 'null']}
       required: [items, total_count, next_cursor]
+    RuntimeSettingKey:
+      type: string
+      enum: [poll_seconds, asr_per_session, ai_retries]
+    RuntimeSettingWrite:
+      type: object
+      additionalProperties: false
+      required: [key, value, base_revision]
+      properties:
+        key: {$ref: '#/components/schemas/RuntimeSettingKey'}
+        value: {type: integer, minimum: 0, maximum: 60}
+        base_revision: {type: integer, minimum: 0}
+      allOf:
+        - if: {properties: {key: {const: poll_seconds}}}
+          then: {properties: {value: {minimum: 5}}}
+        - if: {properties: {key: {const: asr_per_session}}}
+          then: {properties: {value: {minimum: 1, maximum: 6}}}
+        - if: {properties: {key: {const: ai_retries}}}
+          then: {properties: {value: {maximum: 3}}}
+    RuntimeSetting:
+      type: object
+      additionalProperties: false
+      required: [key, value, default_value, minimum, maximum]
+      properties:
+        key: {$ref: '#/components/schemas/RuntimeSettingKey'}
+        value: {type: integer, minimum: 0}
+        default_value: {type: integer, minimum: 0}
+        minimum: {type: integer, minimum: 0}
+        maximum: {type: integer, minimum: 0}
+    RuntimeSettingChange:
+      type: object
+      additionalProperties: false
+      required: [revision, key, previous, value, changed_at]
+      properties:
+        revision: {type: integer, minimum: 1}
+        key: {$ref: '#/components/schemas/RuntimeSettingKey'}
+        previous: {type: integer, minimum: 0}
+        value: {type: integer, minimum: 0}
+        changed_at: {type: string, format: date-time}
+    RuntimeSettings:
+      type: object
+      additionalProperties: false
+      required: [revision, rules, history]
+      properties:
+        revision: {type: integer, minimum: 0}
+        rules: {type: array, minItems: 3, maxItems: 3, items: {$ref: '#/components/schemas/RuntimeSetting'}}
+        history: {type: array, maxItems: 8, items: {$ref: '#/components/schemas/RuntimeSettingChange'}}
     SystemLimits:
       type: object
       description: 当前 API 已读取的队列和媒体规则及备份目标。不能据此确认其他进程加载、清理执行或备份成功。
@@ -14384,7 +14476,7 @@ components:
       additionalProperties: false
       required: [operation, created_at]
       properties:
-        operation: {type: string, enum: [external_services.policy_published, external_services.runtime_published, external_services.deepseek_credential_published, external_services.financial_credential_published, external_services.policy_rolled_back, glossary.published, glossary.rolled_back]}
+        operation: {type: string, enum: [system.runtime_published, external_services.policy_published, external_services.runtime_published, external_services.deepseek_credential_published, external_services.financial_credential_published, external_services.policy_rolled_back, glossary.published, glossary.rolled_back]}
         created_at: {type: string, format: date-time}
     SystemAccess:
       type: object

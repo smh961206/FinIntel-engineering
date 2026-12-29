@@ -22,6 +22,17 @@ const credentialErrors: Record<string, string | null> = {
 };
 
 export const handlers = [
+  http.get("*/api/v1/system/runtime-settings", () =>
+    HttpResponse.json({
+      revision: 0,
+      rules: [
+        { key: "poll_seconds", value: 5, minimum: 5, maximum: 60, default_value: 5 },
+        { key: "asr_per_session", value: 2, minimum: 1, maximum: 6, default_value: 2 },
+        { key: "ai_retries", value: 2, minimum: 0, maximum: 2, default_value: 2 },
+      ],
+      history: [],
+    }),
+  ),
   http.get("*/api/v1/system/overview", ({ request }) =>
     HttpResponse.json({
       limits: {

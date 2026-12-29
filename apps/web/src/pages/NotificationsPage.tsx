@@ -95,7 +95,7 @@ function sourceLink(item: Notice) {
     case "system":
       return item.reason.startsWith("MEDIA_SPACE_")
         ? { to: "/settings/storage", label: "查看存储空间" }
-        : { to: "/settings/health", label: "查看运行健康" };
+        : { to: "/settings/health", label: "查看异常与诊断" };
     case "monitors":
       if (item.object_id === null) return { to: "/live?monitor=all", label: "查看全部监控" };
       if (!id) return "无法定位该监控账号";

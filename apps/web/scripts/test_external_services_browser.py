@@ -174,6 +174,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "model_id": "deepseek-tools-asr",
         "task_id": "00000000-0000-4000-8000-000000000101",
         "task_kind": "live_segment.asr",
+        "task_stage": "live_segment.asr",
         "content_title": "盘后复盘",
         "purpose": "business",
         "attempt_no": 2,
@@ -196,6 +197,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "reservation_id": "fe010a71-0000-4000-8000-000000000093",
         "task_id": "eb910010-0000-4000-8000-000000000102",
         "task_kind": "prompt.test.summary",
+        "task_stage": "prompt.test.summary",
         "purpose": "evaluation",
         "price_versions": ["flash-202612"],
         "cache_hit_tokens": 3200,
@@ -407,6 +409,13 @@ def verify(browser: Browser, width: int, height: int) -> None:
             rows = [] if empty else [usage_row]
             if not empty and not params.get("q") and not params.get("task_kind"):
                 rows.append(review_row)
+            if params.get("stage"):
+                rows = [
+                    row for row in rows
+                    if params["stage"] == [row["task_stage"]]
+                    and params.get("purpose") == [row["purpose"]]
+                    and params.get("currency") == [row["currency"]]
+                ]
             totals = [
                 {
                     "currency": "CNY",
@@ -433,7 +442,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
                         for total, row in zip(totals, rows, strict=True)
                     ]
                     if params.get("group_by") == ["model"]
-                    else [],
+                    else [
+                        {**total, "group_id": row["task_stage"], "group_name": row["task_stage"]}
+                        for total, row in zip(totals, rows, strict=True)
+                    ] if params.get("group_by") == ["stage"] else [],
                     "groups_truncated": False,
                     "total_count": len(rows),
                     "next_cursor": None,
@@ -494,12 +506,17 @@ def verify(browser: Browser, width: int, height: int) -> None:
     )
     assert page.locator("html").get_attribute("data-density") is None
     nav = page.get_by_role("navigation", name="设置分区")
-    external = nav.get_by_role("link", name="密钥与服务")
+    external = nav.get_by_role("link", name="服务与密钥")
     status = nav.get_by_role("link", name="系统概况")
     live = nav.get_by_role("link", name="直播自动处理")
     toggle = nav.get_by_role("button")
-    expect(page.get_by_role("region", name="密钥与服务")).to_be_visible()
-    if width < 900:
+    expect(page.get_by_role("region", name="服务与密钥")).to_be_visible()
+    compact = toggle.is_visible()
+    if width >= 1200:
+        assert not compact
+    if width <= 390:
+        assert compact
+    if compact:
         expect(toggle).to_have_attribute("aria-expanded", "false")
         expect(live).not_to_be_visible()
         toggle.click()
@@ -515,7 +532,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     else:
         expect(toggle).not_to_be_visible()
         menu = nav.bounding_box()
-        panel = page.get_by_role("region", name="密钥与服务").bounding_box()
+        panel = page.get_by_role("region", name="服务与密钥").bounding_box()
         assert menu is not None
         assert panel is not None
         assert 180 <= menu["width"] <= 208
@@ -525,10 +542,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(nav.get_by_role("link")).to_have_text(
         [
             "系统概况",
-            "密钥与服务",
-            "运行配置",
+            "服务与密钥",
+            "运行设置",
             "平台授权",
-            "运行健康",
+            "异常与诊断",
             "用量与费用",
             "存储与备份",
             "安全与设备",
@@ -550,20 +567,20 @@ def verify(browser: Browser, width: int, height: int) -> None:
       return fits;
     }""")
     external.click()
-    if width < 900:
+    if compact:
         expect(toggle).to_have_attribute("aria-expanded", "false")
-        expect(toggle).to_have_text("密钥与服务")
-    expect(page.get_by_role("region", name="密钥与服务")).to_be_visible()
-    expect(page.get_by_text("后台已加载", exact=True)).to_be_visible()
+        expect(toggle).to_have_text("切换分区")
+    expect(page.get_by_role("region", name="服务与密钥")).to_be_visible()
+    expect(page.get_by_text("已生效", exact=True).first).to_be_visible()
     expect(page.get_by_text("DeepSeek ASR", exact=True)).not_to_be_visible()
-    expect(page.get_by_text("Longbridge（长桥）", exact=True)).to_be_visible()
+    expect(page.get_by_text("Longbridge（长桥）", exact=True).filter(visible=True)).to_be_visible()
     expect(page.get_by_role("button", name="更多设置")).to_have_count(0)
     expect(page.get_by_role("button", name="模型设置")).to_have_count(0)
     expect(page.get_by_role("switch")).to_have_count(0)
     expect(page.get_by_role("heading", name="用量与费用")).to_have_count(0)
     expect(page.get_by_text("真实费用汇总和逐笔调用记录在")).to_have_count(0)
     expect(
-        page.get_by_role("region", name="密钥与服务").get_by_role(
+        page.get_by_role("region", name="服务与密钥").get_by_role(
             "link", name="用量与费用"
         )
     ).to_have_count(0)
@@ -587,7 +604,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         link.click()
         expect(nav.locator('a[aria-current="page"]')).to_have_text(name)
         if toggle.is_visible():
-            expect(toggle).to_have_text(name)
+            expect(toggle).to_have_text("切换分区")
             expect(toggle).to_have_attribute("aria-expanded", "false")
         expect(page.get_by_role("tab", name="系统设置", exact=True)).to_have_count(1)
 
@@ -602,22 +619,16 @@ def verify(browser: Browser, width: int, height: int) -> None:
             )
 
     expect(page.get_by_role("button", name="保存设置", exact=True)).to_have_count(0)
-    expect(page.get_by_text("已发布 V0", exact=True)).to_be_visible()
-    page.get_by_text("服务与计费详情", exact=False).click()
+    expect(page.get_by_role("radio")).to_have_count(0)
+    page.get_by_text("接口与计费 · ", exact=False).click()
     expect(page.get_by_text("DeepSeek ASR", exact=True)).to_be_visible()
     page.get_by_text("接口与计费详情").first.click()
     expect(page.get_by_text("最近真实成功", exact=True).first).to_be_visible()
     expect(page.get_by_text("历史调用", exact=False).first).to_be_visible()
     expect(page.get_by_label("每小时价格（元）", exact=True)).to_have_count(0)
-    page.get_by_role("link", name="编辑运行参数").first.click()
-    expect(page.get_by_role("heading", name="运行配置", exact=True)).to_be_visible()
+    expect(page.get_by_role("link", name="编辑运行参数")).to_have_count(0)
+    expect(page.get_by_role("heading", name="服务与密钥", exact=True)).to_be_visible()
     asr = page.get_by_role("button", name="DeepSeek ASR 编辑参数")
-    expect(asr).to_be_focused()
-    capture("runtime")
-    rules = page.get_by_text("本机运行规则", exact=True)
-    rules.click()
-    expect(page.get_by_text("最多同时录制 4 场", exact=False)).to_be_visible()
-    rules.click()
     asr.click()
     dialog = page.get_by_role("dialog")
     expect(dialog.get_by_text("后台已使用 V1")).to_be_visible()
@@ -629,6 +640,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(asr).to_be_focused()
     expect(page.get_by_text("有未发布参数", exact=True)).to_be_visible()
     page.reload()
+    page.get_by_text("接口与计费 · ", exact=False).click()
     expect(page.get_by_text("有未发布参数", exact=True)).to_be_visible()
     asr.click()
     expect(rate).to_have_value("1.2")
@@ -648,18 +660,17 @@ def verify(browser: Browser, width: int, height: int) -> None:
 
     check_size(672)
     page.keyboard.press("Escape")
-    switch_section("密钥与服务")
-    page.get_by_role("button", name="管理密钥", exact=True).click()
+    page.get_by_role("button", name="DeepSeek 管理密钥", exact=True).click()
     expect(page.get_by_label("DeepSeek API Key")).to_have_attribute("type", "password")
     expect(page.get_by_label("DeepSeek API Key")).to_have_value("")
     check_size(480)
     page.get_by_role("dialog").get_by_role("button", name="取消").click()
 
+    page.get_by_role("button", name="切换来源").click()
+    expect(page.get_by_text("已发布 V0", exact=True)).to_be_visible()
     source = page.get_by_role("group", name="A 股数据源（必选其一）")
     expect(source).to_be_visible()
-    expect(
-        page.get_by_role("heading", name="财经数据").locator('svg[aria-hidden="true"]')
-    ).to_be_visible()
+    expect(page.get_by_role("heading", name="财经数据")).to_be_visible()
     expect(page.get_by_role("radio", name="同花顺 Financial-API")).to_be_checked()
     expect(page.get_by_text("港美股只读 · 不计费")).to_be_visible()
     page.get_by_role("button", name="Longbridge（长桥） 管理密钥").click()
@@ -698,6 +709,8 @@ def verify(browser: Browser, width: int, height: int) -> None:
         page.set_viewport_size({"width": width, "height": height})
     expect(page.get_by_role("button", name="保存设置", exact=True)).to_be_in_viewport()
     page.get_by_role("button", name="保存设置", exact=True).click()
+    expect(page.get_by_text("设置已保存并发布为 V1", exact=False)).to_be_visible()
+    page.get_by_role("button", name="切换来源").click()
     expect(
         page.get_by_role("button", name="打开版本历史，当前为已发布 V1")
     ).to_be_visible()
@@ -733,6 +746,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
             for revision in range(2, 20)
         )
         page.reload()
+        page.get_by_role("button", name="切换来源").click()
         switch = page.get_by_role("button", name=re.compile("^打开版本历史"))
         switch.click()
         history_dialog.get_by_role("button", name="下一页").click()
@@ -779,111 +793,125 @@ def verify(browser: Browser, width: int, height: int) -> None:
         print(f"{width}×{height} 调用策略抽屉跨页定位、连续丢弃、选择与滚动位置通过")
     dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
     assert dims[1] <= dims[0], dims
-    if width < 900:
-        toggle.click()
-    nav.get_by_role("link", name="系统概况").click()
+    switch_section("系统概况")
     expect(page.get_by_role("heading", name="系统概况")).to_be_visible()
-    expect(page.get_by_text("配置未齐").first).to_be_visible()
-    expect(
-        page.get_by_text("缺少密钥时，相关服务会等待配置。", exact=False)
-    ).to_be_visible()
-    expect(page.get_by_role("region", name="常用配置")).to_be_visible()
-    expect(page.get_by_text("324.0 GiB 可用")).to_be_visible()
-    expect(asr).to_be_visible()
-    expect(page.get_by_text("已发布 V1 · 后台使用 V1").first).not_to_be_visible()
+    expect(page.get_by_role("link",name="配置未齐")).to_be_visible()
+    expect(page.get_by_role("region", name="常用配置")).to_have_count(0)
+    expect(page.get_by_text("324.0 GiB", exact=True)).to_be_visible()
+    expect(asr).to_have_count(0)
+    expect(page.get_by_role("button", name=re.compile("管理密钥|切换来源"))).to_have_count(0)
+    expect(page.get_by_text("录制和已有内容仍可使用", exact=False)).to_be_visible()
     capture("status")
-    overview_url = page.url
-    asr.click()
-    expect(rate).to_be_visible()
-    assert page.url == overview_url
-    page.keyboard.press("Escape")
-    expect(asr).to_be_focused()
-    expect(asr).to_be_in_viewport()
-    manage = page.get_by_role("button", name="DeepSeek 密钥 管理密钥")
-    manage.click()
-    expect(dialog.get_by_label("DeepSeek API Key")).to_have_value("")
-    assert page.url == overview_url
-    page.keyboard.press("Escape")
+    page.get_by_role("link", name="查看服务").click()
+    manage = page.get_by_role("button", name=re.compile("管理密钥")).and_(
+        page.locator("[data-service-target]:focus")
+    )
     expect(manage).to_be_focused()
-    page.get_by_text("版本与核对详情", exact=True).click()
-    expect(page.get_by_text("已发布 V1 · 后台使用 V1").first).to_be_visible()
-    page.get_by_text("版本与核对详情", exact=True).click()
-    sources = page.get_by_role("button", name="切换来源")
-    sources.click()
-    expect(page.get_by_role("radio", name="Tushare")).to_be_visible()
-    expect(page.get_by_role("radio", name="同花顺 Financial-API")).to_be_visible()
-    assert page.url == overview_url
-    page.get_by_role("button", name="收起", exact=True).click()
-    expect(sources).to_be_focused()
-    assert page.url == overview_url
+    expect(dialog).to_have_count(0)
+    page.get_by_role("link", name="返回系统概况").click()
+    expect(page.get_by_text("剩余空间", exact=True)).to_be_visible()
+    switch_section("运行设置")
+    expect(page.get_by_text("4 场", exact=True)).to_be_visible()
+    capture("runtime")
+    for label in ("开播检测间隔", "同时转写的音频", "分析失败后重试"):
+        edit = page.get_by_role("button", name="修改" + label)
+        edit.click()
+        field = page.get_by_role("spinbutton", name=label)
+        expect(field).to_be_focused()
+        field.fill("99")
+        expect(page.get_by_role("button", name="保存", exact=True)).to_be_disabled()
+        page.keyboard.press("Escape")
+        expect(edit).to_be_focused()
+    page.get_by_role("button", name="查看原因").click()
+    expect(page.get_by_text("此处不会重启服务", exact=False)).to_be_visible()
+    page.get_by_text("更多运行规则").click()
+    expect(page.get_by_text("费用待核实的请求不重发", exact=False)).to_be_visible()
     switch_section("平台授权")
     expect(page.get_by_role("heading", name="平台授权")).to_be_visible()
     capture("platforms")
     page.get_by_role("button", name="B站授权详情").click()
     expect(page.get_by_text("该平台暂无启用的直播监控。")).to_be_visible()
-    page.get_by_role("button", name="扫码历史", exact=True).click()
+    page.get_by_text("扫码历史", exact=True).click()
     expect(page.get_by_text("已确认", exact=True)).to_be_visible()
-    page.get_by_role("button", name="请求与限制", exact=True).click()
+    page.get_by_text("请求与限制", exact=True).click()
     expect(page.get_by_text("没有可查看的直播场次。")).to_be_visible()
-    switch_section("运行健康")
+    switch_section("异常与诊断")
     page.get_by_role("button", name="本机自检", exact=True).click()
     expect(page.get_by_text("当前巡检未发现待处理异常。")).to_be_visible()
     capture("health")
-    page.get_by_role("button", name="已解除", exact=True).click()
+    page.get_by_text("已恢复记录", exact=True).click()
     expect(page.get_by_text("暂无已解除记录。")).to_be_visible()
     switch_section("存储与备份")
     expect(
-        page.get_by_role("heading", name="已登记媒体").locator("..")
+        page.get_by_text("已登记媒体", exact=False)
     ).to_contain_text("420.0 GiB")
     capture("storage")
     page.get_by_text("保留规则", exact=True).click()
     expect(page.get_by_text("音视频保留 7 天", exact=False)).to_be_visible()
     page.get_by_role("button", name=re.compile("清理预览")).click()
     expect(page.get_by_text("没有可查看的直播场次。")).to_be_visible()
-    page.get_by_role("button", name="备份与恢复").click()
+    page.get_by_role("button", name="查看详情", exact=True).click()
     expect(page.get_by_text("最近恢复任务")).to_be_visible()
     expect(page.get_by_text("恢复验证尚无", exact=False)).to_be_visible()
     capture("backups")
     page.get_by_text("备份规则与目标", exact=True).click()
     expect(page.get_by_text("保留 7 份日备份、4 份周备份", exact=False)).to_be_visible()
     switch_section("安全与设备")
-    expect(page.get_by_role("button", name="退出当前会话")).to_be_visible()
-    expect(page.get_by_text("密码登录", exact=True)).to_be_visible()
+    expect(page.get_by_role("button", name="退出登录")).to_be_visible()
+    expect(page.get_by_text("密码登录", exact=False)).to_be_visible()
     capture("security")
-    page.get_by_text("其他有效会话", exact=False).first.click()
+    page.get_by_role("button",name="退出登录").click()
+    expect(page.get_by_role("button",name="确认退出")).to_be_visible()
+    page.get_by_role("button",name="取消",exact=True).click()
+    expect(page.get_by_role("button",name="退出登录")).to_be_focused()
+    page.get_by_role("button", name="查看", exact=True).click()
     expect(page.get_by_text("上次活动", exact=True)).to_be_visible()
     switch_section("用量与费用")
     expect(page.get_by_role("heading", name="用量与费用")).to_be_visible()
     expect(page.get_by_text("今日费用", exact=True)).to_be_visible()
     expect(page.get_by_text("本月费用", exact=True)).to_be_visible()
     summary = page.get_by_role("region", name="用量与费用")
-    expect(summary.get_by_text("待对账 0 笔", exact=True)).to_be_visible()
+    expect(summary.get_by_text("待对账 0 笔", exact=True)).to_have_count(0)
+    expect(page.get_by_label("费用日期范围")).to_have_value("今天")
+    page.get_by_label("费用日期范围").select_option(label="近 7 天")
+    expect(page.get_by_label("费用日期范围")).to_have_value("近 7 天")
+    purpose = page.get_by_role("button", name=re.compile("语音转写.*1 笔"))
+    purpose.click()
+    entry = page.locator("summary").filter(has_text="测试博主 · 盘后复盘")
+    entry.click()
+    expect(page.get_by_text("计价版本 · asr-202612", exact=True)).to_be_visible()
+    assert usage_queries[-1].get("purpose") == ["business"]
+    assert usage_queries[-1].get("state") == ["settled"]
+    assert usage_queries[-1].get("currency") == ["CNY"]
+    capture("billing-purpose")
+    purpose.click()
     expect(summary.get_by_text("已结算 · 2026/12/22", exact=True)).to_be_visible()
     assert summary.evaluate("el => el.scrollWidth <= el.clientWidth")
     capture("billing-overview")
     summary.get_by_role("button", name="查看精确值").click()
     expect(summary.get_by_text("¥0.04854824", exact=True)).to_have_count(2)
     summary.get_by_role("button", name="简洁显示").click()
-    summary.get_by_text("费用提醒线", exact=True).click()
+    summary.get_by_role("button", name="费用提醒", exact=True).click()
     day_line = summary.get_by_label("今日提醒线（CNY）")
     day_line.fill("0.04854825")
-    apply_line = summary.get_by_role("button", name="应用提醒")
+    apply_line = summary.get_by_role("button", name="保存提醒")
     apply_line.click()
     alert_link = page.get_by_role("link", name=re.compile("费用提醒 · 今日 CNY"))
     expect(alert_link).to_have_count(0)
+    summary.get_by_role("button", name="费用提醒", exact=True).click()
     day_line.fill("0.04854824")
     apply_line.click()
     expect(alert_link).to_be_visible()
     assert summary.evaluate("el => el.scrollWidth <= el.clientWidth")
     page.reload()
     expect(alert_link).to_be_visible()
-    summary.get_by_text("费用提醒线", exact=True).click()
+    summary.get_by_role("button", name="费用提醒", exact=True).click()
     expect(day_line).to_have_value("0.04854824")
     day_line.fill("")
     apply_line.click()
     expect(alert_link).to_have_count(0)
-    summary.get_by_text("费用提醒线", exact=True).click()
-    page.get_by_role("button", name="待核实费用", exact=True).click()
+    expect(summary.get_by_role("button",name="查看待核实费用")).to_have_count(0)
+    page.goto("https://settings.invalid/settings/billing?tab=unknown")
     expect(page.get_by_text("暂无待核实费用。")).to_be_visible()
     expect(page.get_by_label("结算状态")).to_have_count(0)
     assert usage_queries[-1].get("state") == ["unknown"]

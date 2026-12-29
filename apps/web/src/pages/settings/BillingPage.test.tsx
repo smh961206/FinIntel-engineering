@@ -975,13 +975,14 @@ it("汇总按入账日期和币种分列，明细按调用日分组，待对账�
   expect(summary.getByText("待对账 1 笔")).toBeVisible();
   expect(summary.getByText("在途 2 笔")).toBeVisible();
   expect(summary.getByText(/1.23/)).toBeVisible();
+  await user.click(screen.getByText("更多统计"));
   const breakdown = within(await screen.findByRole("region", { name: "费用构成" }));
   expect(await breakdown.findByText(/共 11 笔 · 已结算 10 笔/)).toBeVisible();
   expect(breakdown.getByText(/缓存命中 7 · 未命中 3/)).toBeVisible();
-  await user.click(summary.getByText("费用提醒线"));
+  await user.click(summary.getByRole("button", { name: "费用提醒" }));
   const daily = summary.getByLabelText("今日提醒线（CNY）");
   const month = summary.getByLabelText("本月提醒线（USD）");
-  const apply = summary.getByRole("button", { name: "应用提醒" });
+  const apply = summary.getByRole("button", { name: "保存提醒" });
   await user.type(daily, "0");
   expect(apply).toBeDisabled();
   await user.type(daily, ".00670001");
@@ -993,10 +994,11 @@ it("汇总按入账日期和币种分列，明细按调用日分组，待对账�
   });
   expect(alert).toHaveAttribute("href", "/settings/billing");
   expect(summary.queryByText(/今日 CNY 已达到/)).toBeNull();
-  await user.clear(daily);
-  await user.clear(month);
+  await user.click(summary.getByRole("button", { name: "费用提醒" }));
+  await user.clear(summary.getByLabelText("今日提醒线（CNY）"));
+  await user.clear(summary.getByLabelText("本月提醒线（USD）"));
   await user.click(summary.getByRole("switch", { name: "有待对账时提醒" }));
-  await user.click(apply);
+  await user.click(summary.getByRole("button", { name: "保存提醒" }));
   expect(screen.queryByRole("link", { name: /费用提醒 ·/ })).toBeNull();
   const grouping = breakdown.getByLabelText("费用分组");
   await user.selectOptions(grouping, "attempt");
@@ -1062,6 +1064,7 @@ it("按场次分组展示整场有效音频小时，只对有依据的业务费�
   );
   window.history.replaceState({}, "", "/settings/billing");
   render(<App />);
+  await user.click(await screen.findByText("更多统计"));
   const grouping = await screen.findByLabelText("费用分组");
   await user.selectOptions(grouping, "content");
   expect(
@@ -1135,6 +1138,7 @@ it("概览按日趋势使用全范围汇总，缺金额与已结算零分开，�
   );
   window.history.replaceState({}, "", "/settings/billing");
   render(<App />);
+  await user.click(await screen.findByText("更多统计"));
   const analysis = within(await screen.findByRole("region", { name: "费用构成" }));
   await user.selectOptions(analysis.getByLabelText("费用分组"), "day");
   expect(await analysis.findByText("2026-12-28 · 评测调用 · USD")).toBeVisible();
@@ -1144,4 +1148,65 @@ it("概览按日趋势使用全范围汇总，缺金额与已结算零分开，�
   expect(analysis.getByText("2026-12-27 · 业务调用 · CNY").parentElement).toHaveTextContent("¥0");
   expect(analysis.getByText(/仅展示最近 30 组/)).toBeVisible();
   expect(group).toBe("day");
+});
+
+it("按北京时间日期展开用途，只显示所属币种与业务阶段，切换日期不残留旧账单", async () => {
+  const user = userEvent.setup();
+  const calls: URLSearchParams[] = [];
+  const item = {
+    ...usageRow,
+    task_stage: "live_segment.asr",
+    purpose: "business",
+    price_versions: ["单价版本甲"],
+  };
+  const total = {
+    purpose: "business",
+    currency: "CNY",
+    calls: 1,
+    settled: 1,
+    pending: 0,
+    unknown: 0,
+    amount: "0.0067",
+    tokens: 0,
+    audio_seconds: "61.125",
+    cost_sources: [],
+  };
+  let wrong = false;
+  server.use(
+    http.get("*/api/v1/external-services", () =>
+      HttpResponse.json({ ...externalServicesFixture, as_of: "2026-12-20T16:01:00Z" }),
+    ),
+    http.get("*/api/v1/external-services/usage", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      calls.push(params);
+      return HttpResponse.json({
+        items: [wrong ? { ...item, currency: "USD" } : item],
+        total_count: 1,
+        next_cursor: null,
+        totals: [total],
+        groups: [{ ...total, group_id: "live_segment.asr", group_name: "live_segment.asr" }],
+      });
+    }),
+  );
+  window.history.replaceState({}, "", "/settings/billing");
+  render(<App />);
+  const row = () => screen.findByRole("button", { name: /语音转写.*1 笔/ });
+  await user.click(await row());
+  await user.click(await screen.findByText("测试博主 · 盘后复盘"));
+  expect(screen.getByText(/计价版本 · 单价版本甲/)).toBeVisible();
+  expect(Object.fromEntries(calls.at(-1) ?? [])).toMatchObject({
+    purpose: "business",
+    stage: "live_segment.asr",
+    state: "settled",
+    currency: "CNY",
+    date_from: "2026-12-21",
+    date_to: "2026-12-21",
+  });
+  wrong = true;
+  await user.selectOptions(screen.getByLabelText("费用日期范围"), "近 7 天");
+  expect(screen.queryByText(/计价版本 · 单价版本甲/)).toBeNull();
+  await user.click(await row());
+  expect(await screen.findByText(/明细范围不一致/)).toBeVisible();
+  expect(screen.queryByText("测试博主 · 盘后复盘")).toBeNull();
+  expect(calls.at(-1)?.get("date_from")).toBe("2026-12-15");
 });

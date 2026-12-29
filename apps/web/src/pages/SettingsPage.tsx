@@ -3,8 +3,10 @@ import { Fragment, useId, useRef, useState } from "react";
 import { Navigate, NavLink, useParams } from "react-router-dom";
 
 import { settingsSections as sections } from "../components/settingsNavigation";
-import { PageHeader } from "../components/PageHeader";
+import { useLocation, Link } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import { cn } from "../lib/utils";
+import { RuntimePage } from "./settings/RuntimePage";
 import { PlatformPage } from "./settings/PlatformPage";
 import { HealthPage } from "./settings/HealthPage";
 import { StoragePage } from "./settings/StoragePage";
@@ -16,7 +18,7 @@ import { ExternalServicesPage } from "./settings/ExternalServicesPage";
 const sectionPages = {
   status: <ConfigStatusPage />,
   providers: <ExternalServicesPage />,
-  runtime: <ExternalServicesPage section="runtime" />,
+  runtime: <RuntimePage />,
   platforms: <PlatformPage />,
   health: <HealthPage />,
   billing: <BillingPage />,
@@ -28,11 +30,11 @@ function SettingsNavigation({ current }: { current: (typeof sections)[number] | 
   const [expanded, setExpanded] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const listId = useId();
-  const CurrentIcon = expanded ? Settings : (current?.icon ?? Settings);
+  const CurrentIcon = current?.icon ?? Settings;
   return (
     <nav
       aria-label="设置分区"
-      className="surface-panel w-full min-w-0 max-w-52 justify-self-end self-start @4xl:sticky @4xl:top-4 @4xl:p-2"
+      className="min-w-0 self-start @max-2xl:rounded-control @2xl:sticky @2xl:top-4 @2xl:p-2.5"
       onKeyDown={(event) => {
         if (expanded && event.key === "Escape") {
           setExpanded(false);
@@ -45,11 +47,11 @@ function SettingsNavigation({ current }: { current: (typeof sections)[number] | 
         type="button"
         aria-expanded={expanded}
         aria-controls={listId}
-        className="flex min-h-11 w-full items-center gap-2 rounded-md px-2.5 text-sm font-medium focus-visible:outline-accent @4xl:hidden"
+        className="flex min-h-11 w-full items-center gap-2 rounded-md px-2.5 text-sm font-medium focus-visible:outline-accent @2xl:hidden"
         onClick={() => setExpanded(!expanded)}
       >
         <CurrentIcon aria-hidden className="size-4 shrink-0 text-accent" />
-        {expanded ? "切换分区" : (current?.title ?? "选择设置分区")}
+        切换分区
         <ChevronDown
           aria-hidden
           className={cn("ml-auto size-4 text-secondary", expanded && "rotate-180")}
@@ -58,7 +60,7 @@ function SettingsNavigation({ current }: { current: (typeof sections)[number] | 
       <div
         id={listId}
         className={cn(
-          "app-scrollbar max-h-[58dvh] flex-col gap-1 overflow-y-auto overscroll-contain @4xl:flex @4xl:max-h-[calc(100dvh-12rem)]",
+          "app-scrollbar max-h-[58dvh] flex-col gap-1 overflow-y-auto overscroll-contain @2xl:flex @2xl:max-h-[calc(100dvh-11rem)]",
           expanded ? "flex" : "hidden",
         )}
       >
@@ -75,7 +77,7 @@ function SettingsNavigation({ current }: { current: (typeof sections)[number] | 
                 if (expanded) toggle.current?.focus();
                 setExpanded(false);
               }}
-              className="flex min-h-11 @4xl:min-h-10 pointer-coarse:min-h-11 shrink-0 items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-secondary transition-colors hover:bg-surface-muted hover:text-ink focus-visible:outline-accent aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent"
+              className="flex min-h-11 @2xl:min-h-10 pointer-coarse:min-h-11 shrink-0 items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-secondary transition-colors hover:bg-surface-muted hover:text-ink focus-visible:outline-accent aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent"
             >
               <Icon aria-hidden className="size-4 shrink-0" />
               {title}
@@ -91,14 +93,39 @@ export function SettingsPage() {
   const { section } = useParams();
   const current = sections.find(({ key }) => key === section);
   if (!current) return <Navigate to="/settings/status" replace />;
+  return <SettingsLayout section={current} />;
+}
+
+function SettingsLayout({ section }: { section: (typeof sections)[number] }) {
+  const source: unknown = useLocation().state;
+  const back =
+    source && typeof source === "object" && "settingsFrom" in source
+      ? sections.find((x) => x.key === source.settingsFrom && x.key !== section.key)
+      : undefined;
   return (
     <div className="@container mx-auto max-w-6xl">
-      <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-3 @4xl:grid-cols-[12rem_minmax(0,1fr)] @4xl:gap-x-5 @4xl:gap-y-4">
-        <div className="flex min-h-11 items-center @4xl:col-span-2 @max-4xl:[&_.page-header>p]:sr-only @max-4xl:[&_h1]:text-xl">
-          <PageHeader description={current.description} />
+      <div className="surface-panel grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center @2xl:grid-cols-[12rem_minmax(0,1fr)] @2xl:items-stretch">
+        <header className="page-header flex min-h-14 items-center gap-2 px-4 @2xl:col-span-2 @2xl:border-b @2xl:border-border">
+          <h1 className="flex items-center gap-2 text-base font-semibold text-ink">
+            <Settings aria-hidden className="size-4 shrink-0 text-accent" />
+            系统设置
+          </h1>
+        </header>
+        <div className="min-w-0 px-1 @max-2xl:justify-self-end @max-2xl:has-[button[aria-expanded=true]]:col-span-2 @max-2xl:has-[button[aria-expanded=true]]:w-full @2xl:rounded-bl-panel @2xl:border-r @2xl:border-border @2xl:bg-surface-muted/60 @2xl:px-0">
+          <SettingsNavigation current={section} />
         </div>
-        <SettingsNavigation current={current} />
-        <div className="col-span-2 min-w-0 @4xl:col-span-1">{sectionPages[current.key]}</div>
+        <div className="@container col-span-2 min-w-0 border-t border-border p-4 sm:p-5 @2xl:col-span-1 @2xl:border-t-0 @2xl:p-6">
+          {back && (
+            <Link
+              className="mb-3 inline-flex min-h-8 items-center gap-1 text-sm text-accent hover:underline"
+              to={"/settings/" + back.key}
+            >
+              <ArrowLeft className="size-4" aria-hidden />
+              返回{back.title}
+            </Link>
+          )}
+          {sectionPages[section.key]}
+        </div>
       </div>
     </div>
   );

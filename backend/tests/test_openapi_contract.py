@@ -104,6 +104,8 @@ def test_formal_openapi_311_is_valid_and_matches_implemented_operations(tmp_path
         ("/notifications/{id}/read", "post"): ("readNotification", "200"),
         ("/notifications/{id}/unread", "post"): ("unreadNotification", "200"),
         ("/external-services/usage", "get"): ("listExternalServiceUsage", "200"),
+        ("/system/runtime-settings", "get"): ("getRuntimeSettings", "200"),
+        ("/system/runtime-settings", "post"): ("publishRuntimeSetting", "200"),
         ("/tasks", "get"): ("listTasks", "200"),
         ("/tasks/{id}", "get"): ("getTasksItem", "200"),
         ("/tasks/{id}", "delete"): ("deleteTaskRecord", "204"),

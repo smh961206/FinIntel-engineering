@@ -607,6 +607,21 @@ async def scenario() -> None:
             assert page["next_cursor"] is None
             assert found == sorted(ids, reverse=True)
             del params["cursor"]
+            by_stage = await client.get(url, params={**params, "group_by": "stage"})
+            (group,) = by_stage.json()["groups"]
+            exact = {
+                "stage": group["group_id"],
+                "purpose": group["purpose"],
+                "currency": group["currency"],
+            }
+            assert (await client.get(url, params={**params, **exact})).json()["total_count"] == 53
+            for other in (
+                {"stage": "live.summary"},
+                {"purpose": "evaluation"},
+                {"currency": "EUR"},
+            ):
+                checked = await client.get(url, params={**params, **exact, **other})
+                assert checked.json()["total_count"] == 0
             trend = await client.get(url, params={**params, "group_by": "day"})
             (midnight,) = trend.json()["groups"]
             assert midnight["group_id"] == midnight["group_name"] == "2037-02-02"
@@ -637,6 +652,9 @@ async def scenario() -> None:
             for patch in (
                 {"cursor": "bad"},
                 {"group_by": "sql"},
+                {"stage": ""},
+                {"purpose": "fake"},
+                {"currency": "cny"},
                 {"task_id": "bad"},
                 {"limit": "101"},
                 {"date_to": "2037-01-01"},
@@ -880,6 +898,12 @@ async def check_charge_sources(
         assert item["live_started_at"] is None
         assert item["attempt_no"] is None
         assert item["state"] == "unknown"
+    for stage, count in [("unassigned", 1), ("live_segment.correct", 0)]:
+        scoped = await client.get(
+            "/external-services/usage",
+            params={"reservation_id": str(second), "stage": stage},
+        )
+        assert scoped.json()["total_count"] == count
     hidden = (
         await client.get(
             "/external-services/usage",

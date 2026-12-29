@@ -2525,6 +2525,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/runtime-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取运行设置、可调范围和最近八次变更 */
+        get: operations["getRuntimeSettings"];
+        put?: never;
+        /** 基于当前版本仅变更一个运行参数，恢复原值也生成新版本 */
+        post: operations["publishRuntimeSetting"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/access": {
         parameters: {
             query?: never;
@@ -5567,6 +5585,33 @@ export interface components {
             total_count: number;
             next_cursor: string | null;
         };
+        /** @enum {string} */
+        RuntimeSettingKey: "poll_seconds" | "asr_per_session" | "ai_retries";
+        RuntimeSettingWrite: {
+            key: components["schemas"]["RuntimeSettingKey"];
+            value: number;
+            base_revision: number;
+        } & (unknown & unknown & unknown);
+        RuntimeSetting: {
+            key: components["schemas"]["RuntimeSettingKey"];
+            value: number;
+            default_value: number;
+            minimum: number;
+            maximum: number;
+        };
+        RuntimeSettingChange: {
+            revision: number;
+            key: components["schemas"]["RuntimeSettingKey"];
+            previous: number;
+            value: number;
+            /** Format: date-time */
+            changed_at: string;
+        };
+        RuntimeSettings: {
+            revision: number;
+            rules: components["schemas"]["RuntimeSetting"][];
+            history: components["schemas"]["RuntimeSettingChange"][];
+        };
         /** @description 当前 API 已读取的队列和媒体规则及备份目标。不能据此确认其他进程加载、清理执行或备份成功。 */
         SystemLimits: {
             recordings: number;
@@ -5629,7 +5674,7 @@ export interface components {
         };
         ConfigurationChange: {
             /** @enum {string} */
-            operation: "external_services.policy_published" | "external_services.runtime_published" | "external_services.deepseek_credential_published" | "external_services.financial_credential_published" | "external_services.policy_rolled_back" | "glossary.published" | "glossary.rolled_back";
+            operation: "system.runtime_published" | "external_services.policy_published" | "external_services.runtime_published" | "external_services.deepseek_credential_published" | "external_services.financial_credential_published" | "external_services.policy_rolled_back" | "glossary.published" | "glossary.rolled_back";
             /** Format: date-time */
             created_at: string;
         };
@@ -11708,6 +11753,66 @@ export interface operations {
             503: components["responses"]["HTTP503"];
         };
     };
+    getRuntimeSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已保存的运行规则，非服务加载回执 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeSettings"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    publishRuntimeSetting: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuntimeSettingWrite"];
+            };
+        };
+        responses: {
+            /** @description 保存后的运行设置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeSettings"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            409: components["responses"]["HTTP409"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
     getSystemAccess: {
         parameters: {
             query?: never;
@@ -11798,6 +11903,10 @@ export interface operations {
                 date_to?: string;
                 /** @description 单个用户可见任务类型，或逗号分隔的多个类型。与任务中心分组筛选使用同一套直播处理阶段。 */
                 task_kind?: string;
+                /** @description 按界面可见的阶段分组值精确筛选，unassigned 仅匹配无可见阶段的记录 */
+                stage?: string;
+                purpose?: "business" | "evaluation" | "unclassified";
+                currency?: string;
                 provider?: string;
                 state?: "reserved" | "submitted" | "unknown" | "settled" | "released";
                 q?: string;

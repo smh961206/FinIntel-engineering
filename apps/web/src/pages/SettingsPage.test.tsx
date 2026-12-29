@@ -17,7 +17,7 @@ it("主题统一在顶栏切换，旧外观链接跳转且保留浏览状态", a
   const nav = within(await screen.findByRole("navigation", { name: "设置分区" }));
   expect(nav.queryByRole("link", { name: "外观" })).toBeNull();
   expect(nav.getByRole("link", { name: "系统概况" })).toHaveAttribute("href", "/settings/status");
-  expect(nav.getByRole("link", { name: "密钥与服务" })).toHaveAttribute(
+  expect(nav.getByRole("link", { name: "服务与密钥" })).toHaveAttribute(
     "href",
     "/settings/providers",
   );
@@ -27,10 +27,10 @@ it("主题统一在顶栏切换，旧外观链接跳转且保留浏览状态", a
   );
   expect(nav.getAllByRole("link").map((a) => a.textContent)).toEqual([
     "系统概况",
-    "密钥与服务",
-    "运行配置",
+    "服务与密钥",
+    "运行设置",
     "平台授权",
-    "运行健康",
+    "异常与诊断",
     "用量与费用",
     "存储与备份",
     "安全与设备",

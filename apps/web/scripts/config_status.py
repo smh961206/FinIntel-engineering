@@ -1,6 +1,16 @@
 """合成浏览器验收共用的系统概况和配置接口响应。"""
 
 CONFIG_STATUS_API: dict[str, object] = {
+    "/api/v1/system/runtime-settings": {
+        "revision": 0,
+        "history": [],
+        "rules": [
+            {"key": key, "value": value, "default_value": value, "minimum": low, "maximum": high}
+            for key, value, low, high in (
+                ("poll_seconds", 5, 5, 60), ("asr_per_session", 2, 1, 6), ("ai_retries", 2, 0, 2)
+            )
+        ],
+    },
     "/api/v1/system/overview": {
         "limits": {
             "recordings": 4,

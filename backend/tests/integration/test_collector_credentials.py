@@ -1511,6 +1511,81 @@ def test_monitor_cooldown_rechecks_waiters_across_accounts(
 
 @pytest.mark.usefixtures("collector_env")
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_runtime_interval_only_applies_to_idle_accounts(platform: Platform) -> None:
+    from sqlalchemy import delete, select
+
+    from finintel.collection.live_poll import LivePoll
+    from finintel.collection.rooms import Observation
+    from finintel.db.models import Creator, MonitorCursor, Setting
+    from finintel.runtime_settings import STORAGE_KEY
+
+    async def exercise() -> None:
+        context = await RuntimeContext.build(Role.COLLECTOR)
+        try:
+            sessions = await context.platform_sessions(FixtureAdapter())
+            owner = Creator(id=uuid4(), name=f"离线间隔 {platform}")
+            account = PlatformAccount(
+                id=uuid4(),
+                creator_id=owner.id,
+                platform=platform,
+                external_uid=str(uuid4().int),
+                room_id="333" if platform == "bilibili" else None,
+                web_rid="222" if platform == "douyin" else None,
+                platform_user_id=str(uuid4().int) if platform == "douyin" else None,
+                room_binding_state="VERIFIED",
+                live_enabled=True,
+            )
+            async with context.database.session_factory.begin() as db:
+                db.add(owner)
+                await db.flush()
+                db.add(account)
+                db.add(Setting(key=STORAGE_KEY, value={"values": {"poll_seconds": 45}}))
+
+            poll = LivePoll(context.database, sessions, Profiles(), platform)
+            old = await sessions.store.active(platform)
+            assert await sessions.store.save_verified(platform, b"interval-fixture", expected=old)
+            lease = await sessions.acquire(platform)
+            credential = await sessions.store.active(platform)
+            assert credential
+            binding = "333" if platform == "bilibili" else "222"
+            offline = Observation("OFFLINE", binding=binding)
+            live = Observation("LIVE", "111" if platform == "douyin" else None, binding)
+            for result, reason, delay, expected in [
+                (offline, None, None, 45),
+                (Observation(), "ERROR", None, 5),
+                (live, None, None, 5),
+                (offline, None, None, 5),
+                (Observation(), "LIMITED", 120, 120),
+            ]:
+                await poll.save(
+                    account,
+                    result,
+                    reason,
+                    delay,
+                    verified=(lease, credential),
+                    diagnostic="NO_RESPONSE" if reason == "ERROR" else None,
+                )
+                async with context.database.session_factory.begin() as db:
+                    cursor = await db.scalar(
+                        select(MonitorCursor).where(MonitorCursor.account_id == account.id)
+                    )
+                    assert cursor
+                    assert cursor.next_poll_at
+                    assert cursor.next_poll_at - datetime.fromisoformat(
+                        str(cursor.cursor_data["checked"])
+                    ) == timedelta(seconds=expected)
+                    if reason == "LIMITED":
+                        cursor.next_poll_at = datetime.now(UTC) - timedelta(seconds=1)
+        finally:
+            async with context.database.session_factory.begin() as db:
+                await db.execute(delete(Setting).where(Setting.key == STORAGE_KEY))
+            await context.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.usefixtures("collector_env")
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
 def test_transient_poll_failure_persists_shared_fast_retry_and_respects_rate_limit(
     platform: Platform,
 ) -> None:

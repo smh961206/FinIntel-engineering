@@ -57,6 +57,7 @@ from finintel.ai.service_usage import (
     service_activity,
     usage_totals,
 )
+from finintel.api_receipt import write_receipt
 from finintel.auth.platform_sessions import installation_id
 from finintel.db.models import (
     AgentRun,
@@ -306,6 +307,9 @@ class UsageFilters(BaseModel):
     date_to: date | None = None
     provider: str | None = Field(None, max_length=128)
     task_kind: str | None = Field(None, max_length=512)
+    stage: str | None = Field(None, min_length=1, max_length=128)
+    purpose: UsagePurpose | None = None
+    currency: str | None = Field(None, pattern=r"^[A-Z]{3}$")
     state: Literal["reserved", "submitted", "unknown", "settled", "released"] | None = None
     q: str | None = Field(None, max_length=120)
     cursor: str | None = Field(None, max_length=128)
@@ -371,6 +375,7 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         else_=ProviderConfig.model_id,
     )
     attempt = case((can_open, TaskAttempt.attempt_no))
+    stage = case((can_open, task_stage_expr()))
     query = (
         select(
             UsageReservation.id.label("reservation_id"),
@@ -388,7 +393,7 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
             ).label("runtime_revision"),
             case((can_open, Task.id)).label("task_id"),
             case((can_open, Task.kind)).label("task_kind"),
-            case((can_open, task_stage_expr())).label("task_stage"),
+            stage.label("task_stage"),
             title.label("content_title"),
             creator.label("creator_name"),
             UsageReservation.state,
@@ -436,6 +441,14 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         query = query.where(UsageReservation.created_at < end)
     if filters.provider:
         query = query.where(ProviderConfig.provider == filters.provider)
+    if filters.stage:
+        query = query.where(
+            stage.is_(None) if filters.stage == "unassigned" else stage == filters.stage
+        )
+    if filters.currency:
+        query = query.where(BudgetPeriod.currency == filters.currency)
+    if filters.purpose:
+        query = query.where(purpose == filters.purpose)
     if filters.state:
         query = query.where(UsageReservation.state == filters.state)
     if filters.task_kind:
@@ -492,7 +505,7 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
                 "creator": (case((can_show, cast(Creator.id, Text))), creator),
                 "content": (case((can_show, cast(Content.id, Text))), title),
                 "model": (ProviderConfig.provider, model),
-                "stage": (case((can_open, task_stage_expr())), case((can_open, task_stage_expr()))),
+                "stage": (stage, stage),
                 "attempt": (retry, retry),
             }[filters.group_by]
             grouped = query.add_columns(group_id.label("group_id"), name.label("group_name"))
@@ -532,26 +545,6 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         groups=groups[:GROUP_LIMIT],
         groups_truncated=len(groups) > GROUP_LIMIT,
     )
-
-
-async def credential_receipt(
-    db: AsyncSession, identity: tuple[str, str, str], request_digest: str
-) -> ApiIdempotency:
-    await db.execute(
-        insert(ApiIdempotency)
-        .values(
-            actor_scope=identity[0],
-            operation_id=identity[1],
-            idempotency_key=identity[2],
-            request_digest=request_digest,
-            expires_at=datetime.now(UTC) + timedelta(days=7),
-        )
-        .on_conflict_do_nothing()
-    )
-    receipt = await db.get(ApiIdempotency, identity, with_for_update=True)
-    if receipt is None or receipt.request_digest != request_digest:
-        raise HTTPException(409, "幂等键已用于其他请求")
-    return receipt
 
 
 def build_service_admin_router(
@@ -642,7 +635,7 @@ def build_service_admin_router(
         )
         request_digest = digest(f"{body.provider}:{body.base_revision}:".encode() + body.payload())
         async with database.session_factory.begin() as db:
-            receipt = await credential_receipt(db, identity, request_digest)
+            receipt = await write_receipt(db, identity, request_digest)
             if receipt.response_body is not None:
                 return FinancialCredentialState.model_validate(receipt.response_body)
             try:
@@ -680,7 +673,7 @@ def build_service_admin_router(
             + digest(body.api_key.get_secret_value().encode()).encode()
         )
         async with database.session_factory.begin() as db:
-            receipt = await credential_receipt(db, identity, request_digest)
+            receipt = await write_receipt(db, identity, request_digest)
             if receipt.response_body is not None:
                 return SharedCredentialState.model_validate(receipt.response_body)
             try:

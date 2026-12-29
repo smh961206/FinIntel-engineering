@@ -242,7 +242,13 @@ def create_app(
                 prefix="/api/v1",
             )
             application.include_router(
-                build_system_router(active.database, active.settings, _require_session_dependency),
+                build_system_router(
+                    active.database,
+                    active.settings,
+                    _require_session_dependency,
+                    _require_csrf_dependency,
+                    active.require_session_service().auth_request_digest,
+                ),
                 prefix="/api/v1",
             )
             application.include_router(

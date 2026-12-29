@@ -11,6 +11,7 @@
 | 直播回放、归档 HLS | [playback.py](../../backend/src/finintel/recording/playback.py) |
 | 任务、诊断、快照与 SSE | [runtime/api.py](../../backend/src/finintel/runtime/api.py) |
 | 提示词、词库、外部服务 | [prompt_admin.py](../../backend/src/finintel/ai/prompt_admin.py)、[glossary_api.py](../../backend/src/finintel/transcription/glossary_api.py)、[service_admin.py](../../backend/src/finintel/ai/service_admin.py) |
+| 系统概况、存储与备份、运行设置 | [system_api.py](../../backend/src/finintel/system_api.py) 注册读取和单项保存 `/system/runtime-settings`，生效规则见 [ADR-336](../adr/ADR-336.md) |
 | 站内通知与巡检状态 | [notice_api.py](../../backend/src/finintel/notice_api.py) |
 
 例如，直播整场总结读取 `GET /contents/{content_id}/live-summary`。研究消息、周期报告、导出和通用媒体等接口需另查对应任务的实施范围。已有路径也可能只实现部分参数，逐字稿历史版本参数目前返回 501。

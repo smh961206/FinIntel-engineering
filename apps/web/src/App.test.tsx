@@ -320,7 +320,7 @@ describe("application shell", () => {
     await user.click(await screen.findByRole("button", { name: "系统正常" }));
     const components = screen.getByRole("dialog", { name: "系统状态" });
     expect(components).toBeVisible();
-    expect(within(components).getByRole("link", { name: "查看运行健康" })).toHaveAttribute(
+    expect(within(components).getByRole("link", { name: "查看异常与诊断" })).toHaveAttribute(
       "href",
       "/settings/health",
     );

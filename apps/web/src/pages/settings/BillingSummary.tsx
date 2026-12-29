@@ -1,9 +1,8 @@
 import { cacheUsage, usagePurposes } from "./billUsage";
 import { BillingAlerts } from "./BillingAlerts";
-import { Wallet } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
 import type { ExternalServicesState, UsageQuery } from "../../api/externalServices";
-import { PanelTitle } from "../../components/PanelHeader";
+import { SectionTitle } from "./SettingsUi";
 import { StatusBadge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Select } from "../../components/ui/select";
@@ -18,6 +17,7 @@ export type Grouping = NonNullable<UsageQuery["group_by"]> | "";
 export function BillingSummary({
   data,
   showUnknown,
+  showCalls,
   fresh,
   precision,
   onToggle,
@@ -26,55 +26,74 @@ export function BillingSummary({
   onToggle: () => void;
   data: ExternalServicesState;
   fresh: boolean;
-  showUnknown?: (() => void) | undefined;
+  showUnknown: () => void;
+  showCalls: () => void;
 }) {
   const unknown = data.unknown_calls;
   return (
-    <section aria-label="用量与费用" className="surface-panel overflow-clip">
-      <PanelTitle
-        icon={Wallet}
-        title="用量与费用"
-        summary={
-          <Button
-            title="切换金额精度和计价来源"
-            size="compact"
-            variant="ghost"
-            aria-pressed={precision === "exact"}
-            onClick={onToggle}
-          >
-            {precision === "exact" ? "简洁显示" : "查看精确值"}
-          </Button>
-        }
-      />
-      <p className="px-4 pt-3 text-xs text-secondary">
-        {data.as_of
-          ? "截至 " + formatBeijingTime(data.as_of, precision) + "（北京时间）"
-          : "统计时间未返回"}
-      </p>
-      <UsageTotals
-        precision={precision}
-        foldSources
-        budget={data.budget}
-        settlements={data.settlements}
-        asOf={data.as_of}
-      />
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-4 py-3">
-        <span className="text-xs text-secondary">全部日期</span>
-        <StatusBadge tone={unknown ? "warning" : "neutral"}>
-          {unknown == null ? "待对账笔数未知" : "待对账 " + String(unknown) + " 笔"}
-        </StatusBadge>
-        <span className="text-xs text-secondary">
-          {data.pending_calls == null
-            ? "在途笔数未知"
-            : "在途 " + String(data.pending_calls) + " 笔"}
-        </span>
-        {!!unknown && showUnknown && (
-          <Button size="compact" className="ml-auto" onClick={showUnknown}>
-            查看待核实费用
-          </Button>
+    <section aria-label="用量与费用" className="space-y-4">
+      {data.settlements && data.as_of ? (
+        <BillingAlerts data={data} fresh={fresh} />
+      ) : (
+        <SectionTitle title="用量与费用" />
+      )}
+      <div className="surface-panel overflow-clip">
+        <UsageTotals
+          precision={precision}
+          foldSources
+          budget={data.budget}
+          settlements={data.settlements}
+          asOf={data.as_of}
+        />
+        {(unknown !== 0 || data.pending_calls !== 0) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-4 py-3">
+            {unknown !== 0 && (
+              <StatusBadge tone={unknown ? "warning" : "neutral"}>
+                {unknown == null ? "待对账笔数未知" : "待对账 " + String(unknown) + " 笔"}
+              </StatusBadge>
+            )}
+            {data.pending_calls !== 0 && (
+              <span className="text-xs text-secondary">
+                {data.pending_calls == null
+                  ? "在途笔数未知"
+                  : "在途 " + String(data.pending_calls) + " 笔"}
+              </span>
+            )}
+            <span className="text-xs text-secondary">全部日期，未计入已结算金额</span>
+            {!!unknown && (
+              <Button
+                size="compact"
+                variant="ghost"
+                className="ml-auto text-accent"
+                onClick={showUnknown}
+              >
+                查看待核实费用
+              </Button>
+            )}
+          </div>
         )}
+        <div className="flex flex-wrap items-center justify-between gap-1 border-t border-border px-3 py-2">
+          <span className="pl-1 text-xs text-secondary">
+            {data.as_of
+              ? "截至 " + formatBeijingTime(data.as_of, precision) + "（北京时间）"
+              : "统计时间未返回"}
+          </span>
+          <div className="ml-auto flex items-center gap-1">
+            <Button
+              title="切换金额精度和计价来源"
+              size="compact"
+              variant="ghost"
+              aria-pressed={precision === "exact"}
+              onClick={onToggle}
+            >
+              {precision === "exact" ? "简洁显示" : "查看精确值"}
+            </Button>
+            <Button size="compact" variant="ghost" className="text-accent" onClick={showCalls}>
+              调用明细
+            </Button>
+          </div>
+        </div>
       </div>
-      {data.settlements && data.as_of && <BillingAlerts data={data} fresh={fresh} />}
     </section>
   );
 }

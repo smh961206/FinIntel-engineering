@@ -1,219 +1,236 @@
-import { Activity, ChevronDown, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import type { Notice } from "../../api/notifications";
 import { Pagination } from "../../components/Pagination";
-import { PanelHeading } from "../../components/PanelHeader";
 import { ReadFailure } from "../../components/ReadFailure";
 import { ServiceComponents } from "../../components/ServiceDetails";
-import { StatusBadge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { systemStatus } from "../../lib/systemStatus";
 import { useNotificationHealth } from "../../lib/useNotificationHealth";
 import { cursorPageItems, useCursorPagination } from "../../lib/usePagination";
-import { formatBeijingTime } from "../../lib/utils";
+import { formatBeijingTime, formatBytes } from "../../lib/utils";
 import { useSseCoordinator } from "../../sse/SseCoordinator";
 import { sseLabels } from "../../sse/labels";
-import { useTabState } from "../../stores/tabState";
-import { NoticeSource } from "../NotificationsPage";
 import { useNoticeList, noticePageSize } from "../useNoticeList";
-import { useServiceHealth, useSystemSnapshot } from "./systemQueries";
+import { useServiceHealth, useSystemSnapshot, useOverview } from "./systemQueries";
+import {
+  Disclosure,
+  SectionTitle,
+  SettingGroup,
+  SettingRow,
+  StateText,
+  StatusMessage,
+} from "./SettingsUi";
+import { IssueAction } from "./ConfigStatusPage";
 
-function area(item: Notice) {
-  if (item.reason.startsWith("MEDIA_SPACE_")) return "存储与数据";
-  if (item.target === "auth" || item.target === "monitors") return "平台访问";
-  if (item.target === "billing") return "用量与费用";
-  if (item.reason.startsWith("RECORDING_") || item.reason === "PIPELINE_AUDIO_INPUT_FAILED")
-    return "直播录制";
-  if (item.target === "live") return "转写分析";
-  return item.target === "task" ? "AI 与任务" : "基础服务";
+function Records({ resolved = false }: { resolved?: boolean }) {
+  const filter = resolved ? "resolved" : "active";
+  const list = useNoticeList(filter);
+  const pagination = useCursorPagination(
+    "settings.health.page." + filter,
+    filter,
+    list,
+    noticePageSize,
+  );
+  const records = cursorPageItems(list.data?.pages ?? [], pagination.page);
+  if ((list.isError && !list.isFetchNextPageError) || list.isPaused)
+    return (
+      <ReadFailure name="异常记录" retry={() => void list.refetch()} retrying={list.isFetching} />
+    );
+  if (!list.data)
+    return (
+      <p role="status" className="text-sm text-secondary">
+        读取巡检记录…
+      </p>
+    );
+  return (
+    <div className="space-y-3">
+      {records.length ? (
+        records.map((item) =>
+          resolved ? (
+            <article key={item.id} className="space-y-1 border-b border-border py-3">
+              <h3 className="font-medium">{item.title}</h3>
+              <p className="text-xs text-secondary">
+                {item.resolution || "已解除"} ·{" "}
+                {item.resolved_at && formatBeijingTime(item.resolved_at)}
+              </p>
+              <IssueAction item={item} from="health" />
+            </article>
+          ) : (
+            <StatusMessage
+              key={item.id}
+              title={item.title}
+              description={
+                <>
+                  {item.body}
+                  <p className="mt-1 text-xs">
+                    首次 {formatBeijingTime(item.created_at)} · 最近{" "}
+                    {formatBeijingTime(item.last_seen_at)}
+                  </p>
+                </>
+              }
+              action={<IssueAction item={item} from="health" />}
+            />
+          ),
+        )
+      ) : (
+        <p className="text-sm text-secondary">
+          {resolved ? "暂无已解除记录。" : "巡检结果与记录尚未同步，请稍后重新检查。"}
+        </p>
+      )}
+      {((pagination.controls.count ?? 1) > 1 || pagination.controls.canNext) && (
+        <Pagination {...pagination.controls} />
+      )}
+      <Link
+        to={"/notifications?filter=" + filter}
+        className="inline-flex min-h-8 items-center text-xs text-accent hover:underline"
+      >
+        通知中心
+      </Link>
+    </div>
+  );
 }
 
 export function HealthPage() {
   const { service, health } = useServiceHealth();
   const { state, stats, lastCheck, query } = useNotificationHealth();
-  const { label, tone } = systemStatus(service, state, stats);
+  const status = systemStatus(service, state, stats);
   const { query: snapshotQuery, snapshot } = useSystemSnapshot();
+  const overview = useOverview();
+  const space = overview.isSuccess && !overview.isPaused ? overview.data.space : null;
   const sse = useSseCoordinator();
-  const [filter, setFilter] = useTabState<"active" | "resolved">(
-    "settings.health.filter",
-    "active",
-  );
-  const list = useNoticeList(filter);
-  const pagination = useCursorPagination("settings.health.page", filter, list, noticePageSize);
-  const records = cursorPageItems(list.data?.pages ?? [], pagination.page);
-  const refreshing =
-    health.isFetching || query.isFetching || list.isFetching || snapshotQuery.isFetching;
-  const components = service !== "error" ? health.data : undefined;
-  function check() {
-    void health.refetch();
-    void query.refetch();
-    void list.refetch();
-    void snapshotQuery.refetch();
+  const [history, setHistory] = useState(false);
+  const [checked, setChecked] = useState("");
+  const list = useNoticeList("active", false);
+  const queries = [
+    health,
+    query,
+    snapshotQuery,
+    overview,
+    ...(state === "attention" || state === "unknown" ? [list] : []),
+  ];
+  const refreshing = queries.some((q) => q.isFetching);
+  async function check() {
+    setChecked("");
+    const results = await Promise.all(queries.map((q) => q.refetch()));
+    setChecked(
+      results.some((r) => r.isError || r.isPaused)
+        ? "部分本机检查未完成，请重试。"
+        : "本机自检完成 · " + formatBeijingTime(new Date().toISOString()) + "，未访问外部平台。",
+    );
   }
+  const recorded = snapshot?.live_sessions.filter((row) => row.recording_state === "RECORDING");
+  const impaired = recorded?.some((row) => row.recording_input_stalled);
   return (
-    <div className="space-y-4">
-      <section className="surface-panel">
-        <div className="flex flex-wrap items-center gap-2 px-4 pt-4">
-          <PanelHeading icon={Activity}>运行健康</PanelHeading>
-          <StatusBadge
-            tone={tone === "unknown" ? "warning" : tone === "pending" ? "neutral" : tone}
-          >
-            {tone === "success" ? "巡检正常" : label}
-          </StatusBadge>
-          <Button
-            size="compact"
-            className="ml-auto pointer-coarse:min-h-11"
-            disabled={refreshing}
-            loading={refreshing}
-            onClick={check}
-          >
-            <RefreshCw aria-hidden />
-            本机自检
-          </Button>
-        </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 pt-2 pb-4 text-xs text-secondary">
-          <span>自动巡检 · {lastCheck}</span>
-          {state === "unknown" && <span className="text-warning">结果缺失或已过期</span>}
-          <span>自检只读本机状态，不访问外部平台。</span>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-border px-3 py-2">
-          <ContentTabs aria-label="异常记录">
-            <ContentTab
-              className="pointer-coarse:min-h-11"
-              active={filter === "active"}
-              onClick={() => setFilter("active")}
+    <div className="space-y-5">
+      <SectionTitle title="异常与诊断" sub={"自动巡检 · " + lastCheck}>
+        <Button size="compact" loading={refreshing} onClick={() => void check()}>
+          <RefreshCw aria-hidden />
+          本机自检
+        </Button>
+      </SectionTitle>
+      {checked && (
+        <p className="text-xs text-secondary" role="status">
+          {checked}
+        </p>
+      )}
+      {status.tone === "success" &&
+      !!space &&
+      space.pressure === "normal" &&
+      !!recorded &&
+      !impaired ? (
+        <StatusMessage ok title="系统运行正常" description="当前巡检未发现待处理异常。" />
+      ) : (
+        state !== "attention" &&
+        status.tone !== "success" && (
+          <StatusMessage
+            title={status.label}
+            description={
+              state === "unknown" ? "结果缺失或已过期，请重新检查。" : "正在核对服务和巡检记录。"
+            }
+          />
+        )
+      )}
+      {(state === "attention" || state === "unknown") && <Records />}
+      <SettingGroup title="巡检结果">
+        <SettingRow
+          title="基础服务"
+          description={
+            health.data?.at && service !== "error"
+              ? formatBeijingTime(health.data.at, "exact")
+              : undefined
+          }
+          value={
+            <StateText
+              tone={service === "ok" ? "success" : service === "degraded" ? "danger" : "neutral"}
             >
-              未解除
-            </ContentTab>
-            <ContentTab
-              className="pointer-coarse:min-h-11"
-              active={filter === "resolved"}
-              onClick={() => setFilter("resolved")}
+              {{ ok: "正常", degraded: "异常", error: "未知", pending: "检查中" }[service]}
+            </StateText>
+          }
+        />
+        <SettingRow
+          title="直播录制"
+          description={
+            recorded && recorded.length > 0 ? String(recorded.length) + " 场录制中" : undefined
+          }
+          value={
+            <StateText tone={impaired ? "warning" : recorded?.length ? "success" : "neutral"}>
+              {!recorded
+                ? "未核实"
+                : impaired
+                  ? "输入停滞"
+                  : recorded.length
+                    ? "录制中"
+                    : "当前无录制"}
+            </StateText>
+          }
+        />
+        <SettingRow
+          title="本机存储"
+          description={space ? "剩余 " + formatBytes(space.free) : undefined}
+          value={
+            <StateText
+              tone={!space ? "neutral" : space.pressure === "normal" ? "success" : "warning"}
             >
-              已解除
-            </ContentTab>
-          </ContentTabs>
-          <Link
-            to={"/notifications?filter=" + filter}
-            className="inline-flex items-center pr-1 text-xs text-accent hover:underline pointer-coarse:min-h-11"
-          >
-            通知中心
-          </Link>
-        </div>
-        {(list.isError && !list.isFetchNextPageError) || list.isPaused ? (
-          <div className="p-4">
-            <ReadFailure
-              name="异常记录"
-              retry={() => void list.refetch()}
-              retrying={list.isFetching}
-            />
-          </div>
-        ) : list.isLoading ? (
-          <p className="p-4 text-sm text-secondary" role="status">
-            读取巡检记录…
-          </p>
-        ) : records.length ? (
-          <div className="divide-y divide-border">
-            {records.map((item) => (
-              <article
-                key={item.id}
-                className="flex min-w-0 flex-wrap items-center gap-3 px-4 py-3"
-              >
-                <div className="min-w-0 flex-1 basis-64 space-y-1 wrap-anywhere">
-                  <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                    <StatusBadge
-                      tone={
-                        item.resolved_at
-                          ? "neutral"
-                          : item.severity === "critical"
-                            ? "danger"
-                            : "warning"
-                      }
-                    >
-                      {area(item)}
-                    </StatusBadge>
-                    <h3>{item.title}</h3>
-                  </div>
-                  <p className="text-xs leading-5 text-secondary">
-                    {item.resolved_at ? item.resolution || "已解除" : item.body}
-                  </p>
-                  <p className="text-xs text-muted">
-                    首次 {formatBeijingTime(item.created_at)} ·{" "}
-                    {item.resolved_at
-                      ? "解除 " + formatBeijingTime(item.resolved_at)
-                      : "最近 " + formatBeijingTime(item.last_seen_at)}
-                  </p>
-                </div>
-                {(item.target !== "system" || item.reason.startsWith("MEDIA_SPACE_")) && (
-                  <NoticeSource item={item} />
-                )}
-              </article>
-            ))}
-          </div>
-        ) : (
-          <p className="p-4 text-sm text-secondary">
-            {filter === "resolved"
-              ? "暂无已解除记录。"
-              : state === "ok"
-                ? "当前巡检未发现待处理异常。"
-                : "暂无未解除记录，当前健康状态仍待核实。"}
-          </p>
-        )}
-        {((pagination.controls.count ?? 1) > 1 || pagination.controls.canNext) && (
-          <Pagination {...pagination.controls} />
-        )}
-      </section>
-      <section className="surface-panel divide-y divide-border text-sm">
-        <details className="group px-4" open={service === "degraded" || service === "error"}>
-          <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-2 py-3 font-medium">
-            基础服务
-            <span className="ml-auto text-xs font-normal text-secondary">
-              {components?.at ? formatBeijingTime(components.at, "exact") : ""} ·{" "}
-              {service === "ok"
-                ? "正常"
-                : service === "pending"
-                  ? "检查中"
-                  : service === "degraded"
-                    ? "异常"
-                    : "未知"}
-            </span>
-            <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
-          </summary>
-          {components ? (
-            <ServiceComponents items={components.components} health={components} />
+              {!space
+                ? "未核实"
+                : space.pressure === "normal"
+                  ? "正常"
+                  : space.pressure === "critical"
+                    ? "空间紧急"
+                    : "空间预警"}
+            </StateText>
+          }
+        />
+        <SettingRow title="实时连接" value={sseLabels[sse.status]} />
+      </SettingGroup>
+      <div>
+        <Disclosure title="已恢复记录" open={history} onToggle={setHistory}>
+          {history && <Records resolved />}
+        </Disclosure>
+        <Disclosure title="技术诊断" open={service === "degraded" || service === "error"}>
+          {service !== "error" && health.data ? (
+            <ServiceComponents items={health.data.components} health={health.data} />
           ) : (
-            service === "error" && (
-              <div className="pb-4">
-                <ReadFailure
-                  name="基础服务"
-                  retry={() => void health.refetch()}
-                  retrying={health.isFetching}
-                />
-              </div>
-            )
+            <ReadFailure
+              name="基础服务"
+              retry={() => void health.refetch()}
+              retrying={health.isFetching}
+            />
           )}
-        </details>
-        <div className="flex flex-wrap justify-between gap-2 px-4 py-3">
-          <span>实时连接</span>
-          <span className="text-secondary">{sseLabels[sse.status]}</span>
-        </div>
-        <div className="flex flex-wrap justify-between gap-2 px-4 py-3">
-          <span>运行快照</span>
-          {snapshot ? (
-            <div className="flex flex-wrap gap-3">
-              <Link className="text-accent hover:underline" to="/live">
+          {snapshot && (
+            <div className="mt-2 flex flex-wrap gap-4">
+              <Link className="text-accent" to="/live">
                 未结束直播 {snapshot.live_sessions.length}
               </Link>
-              <Link className="text-accent hover:underline" to="/tasks">
+              <Link className="text-accent" to="/tasks">
                 活跃任务 {snapshot.active_tasks.length}
               </Link>
             </div>
-          ) : (
-            <span className="text-secondary">暂不可用</span>
           )}
-        </div>
-      </section>
+          <p className="mt-2 text-xs text-secondary">自检只读本机状态，不访问外部平台。</p>
+        </Disclosure>
+      </div>
     </div>
   );
 }
