@@ -1014,11 +1014,23 @@ class AnalysisHandler:
             context.lease.check()
             if not isinstance(spec, dict):
                 raise ValueError("任务类型错误")
-            plan = await self.plan(
-                live=spec.get("code") == "PT-003",
-                selected=UUID(str(spec.get("session_id"))),
-                expected=spec,
-            )
+            if spec.get("code") == "PT-010" and (
+                "quality_batch" in spec or "quality_batch" in context.manifest
+            ):
+                from .quality_summary import plan_quality_summary
+
+                batch_scope = spec.get("quality_batch")
+                if not isinstance(batch_scope, dict) or batch_scope != context.manifest.get(
+                    "quality_batch"
+                ):
+                    raise ValueError("整场重算身份不符")
+                plan = await plan_quality_summary(self, batch_scope)
+            else:
+                plan = await self.plan(
+                    live=spec.get("code") == "PT-003",
+                    selected=UUID(str(spec.get("session_id"))),
+                    expected=spec,
+                )
             if plan and plan.batch:
                 batch = plan.batch
                 async with self.stack.runtime.database.session() as db:

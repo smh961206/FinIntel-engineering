@@ -527,6 +527,15 @@ class SummaryStage:
         self.width = config.queues.queues["batch_analysis"].concurrency if config else 1
 
     async def _check_chapter_base(self, db: AsyncSession, *, lock: bool = False) -> None:
+        if "quality_batch" in self.plan.draft.semantic_inputs:
+            from .quality_summary import check_summary_base
+
+            batch = self.plan.draft.semantic_inputs["quality_batch"]
+            if not isinstance(batch, dict) or batch != self.context.manifest.get("quality_batch"):
+                raise ValueError("整场重算身份不符")
+            if await check_summary_base(db, batch, self.plan.content, lock=lock) != self.plan.base:
+                raise ValueError("整场重算基线已变化")
+            return
         _, head = await current(db, self.coverage.session_id, self.plan.content, lock=lock)
         if (head.id if head else None) != self.plan.base:
             raise ValueError("分章报告基线已变化")
@@ -1033,7 +1042,7 @@ class SummaryStage:
                 or await ready_coverage(db, self.coverage.session_id, lock=True) != self.coverage
             ):
                 raise ValueError("总结发布基线已变化")
-            if self.chapter_plan is not None:
+            if self.chapter_plan is not None or "quality_batch" in self.plan.draft.semantic_inputs:
                 await self._check_chapter_base(db, lock=True)
             result: dict[str, object] = {
                 "workflows": {WORKFLOW: {"steps": self.saved, "inflight": []}}
