@@ -28,10 +28,11 @@ export function pendingDrafts(view?: TabViewState) {
       return false;
     }
   });
-  const scenes = Object.keys(view?.values ?? {}).filter((key) => {
-    if (!key.startsWith("prompt-scene-route-")) return false;
+  const parameters = Object.keys(view?.values ?? {}).filter((key) => {
+    if (!key.startsWith("prompt-scene-route-") && !key.startsWith("service-runtime-draft:"))
+      return false;
     const raw = view?.values[key];
     return !!raw && raw !== "null";
   });
-  return [...registered, ...glossaryCopies, ...scenes];
+  return [...registered, ...glossaryCopies, ...parameters];
 }

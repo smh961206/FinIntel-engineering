@@ -19,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { billingCall } from "./billingNavigation";
+import { billingCall, useBillReturn } from "./billingNavigation";
 import { Link, useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 
 import { PageHeader } from "../components/PageHeader";
@@ -853,6 +853,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     retry: false,
   });
   const state: unknown = useLocation().state;
+  const billReturn = useBillReturn(state, taskId);
   const [requestedCall, setRequestedCall] = useState(() => billingCall(state, taskId));
   const [openSlice, setOpenSlice] = useState(() => !requestedCall && reopenSlice(state, taskId));
   const [moreOpen, setMoreOpen] = useState(!!requestedCall || openSlice);
@@ -922,6 +923,14 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
         <DetailPageHeader
           actions={
             <>
+              {billReturn && (
+                <Button asChild size="compact" variant="secondary">
+                  <Link to={billReturn.path} state={billReturn.state}>
+                    <ArrowLeft aria-hidden />
+                    返回账单
+                  </Link>
+                </Button>
+              )}
               {reviewReturn && !reviewReturn.unavailable && (
                 <Button asChild size="compact" variant="secondary">
                   <Link to={reviewReturn.path}>

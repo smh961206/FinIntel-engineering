@@ -1,35 +1,60 @@
+import type { ServiceTarget } from "../../components/settingsNavigation";
 import { useQuery } from "@tanstack/react-query";
 import {
   loadDeepSeekCredential,
   loadExternalServices,
   loadFinancialCredentials,
   loadRuntimeConfig,
+  type ExternalServicesState,
   type FinancialCredentialState,
   type SharedCredentialState,
   type RuntimeServiceState,
 } from "../../api/externalServices";
 
 type Result = "未配置" | "已保存，待生效" | "已生效" | "配置异常" | "状态待确认";
-type Item = { title: string; status: Result; detail: string };
+export type ReadinessItem = {
+  target: ServiceTarget;
+  title: string;
+  status: Result;
+  detail: string;
+  unavailable?: boolean;
+  publishedAt?: string | null | undefined;
+};
 
-export function financialReady(
-  items: FinancialCredentialState[] | undefined,
-  provider: FinancialCredentialState["provider"],
-) {
-  return (items?.find((item) => item.provider === provider)?.revision ?? 0) > 0;
+export function readinessTone(status: Result) {
+  if (status === "配置异常") return "danger";
+  if (status === "已生效") return "success";
+  return "warning";
 }
 
+export const readinessOrder: Record<Result, number> = {
+  配置异常: 0,
+  未配置: 1,
+  "已保存，待生效": 2,
+  状态待确认: 3,
+  已生效: 4,
+};
+
 export function versionStatus(published: number | null, loaded: number | null): Result {
-  if (published === null) return "状态待确认";
+  if (!published || published < 1) return "状态待确认";
+  if (loaded !== null && loaded < 1) return "配置异常";
   if (loaded !== null && loaded > published) return "配置异常";
   return loaded === published ? "已生效" : "已保存，待生效";
 }
 
-function versionItem(title: string, published: number | null, loaded: number | null): Item {
+function versionItem(
+  target: ServiceTarget,
+  title: string,
+  published: number | null,
+  loaded: number | null,
+  publishedAt?: string | null,
+): ReadinessItem {
   const status = versionStatus(published, loaded);
   const current = loaded ? "后台使用 V" + String(loaded) : "等待后台加载";
   return {
+    target,
     title,
+    publishedAt,
     status,
     detail: published ? "已发布 V" + String(published) + " · " + current : "尚未取得发布版本",
   };
@@ -40,11 +65,23 @@ export function configurationItems(
   key: SharedCredentialState,
   financial: FinancialCredentialState[],
   runtime: RuntimeServiceState[] | undefined,
-): Item[] {
-  const items: Item[] = [
+  catalog?: ExternalServicesState["catalog"],
+): ReadinessItem[] {
+  const items: ReadinessItem[] = [
     key.credential_configured
-      ? versionItem("DeepSeek 密钥", key.published_revision, key.loaded_revision)
-      : { title: "DeepSeek 密钥", status: "未配置", detail: "尚未配置共享密钥" },
+      ? versionItem(
+          "deepseek",
+          "DeepSeek 密钥",
+          key.published_revision,
+          key.loaded_revision,
+          key.published_at,
+        )
+      : {
+          target: "deepseek",
+          title: "DeepSeek 密钥",
+          status: "未配置",
+          detail: "尚未配置共享密钥",
+        },
   ];
   if (key.credential_configured) {
     for (const name of ["deepseek.asr", "deepseek.flash", "deepseek.pro"] as const) {
@@ -54,17 +91,38 @@ export function configurationItems(
         "deepseek.flash": "DeepSeek Flash",
         "deepseek.pro": "DeepSeek Pro",
       }[name];
+      const registration = catalog?.find((row) => row.key === name && row.provider === "deepseek");
       if (!service) {
-        if (name !== "deepseek.pro")
-          items.push({ title, status: "状态待确认", detail: "未取得运行配置" });
+        if (name !== "deepseek.pro" || registration?.registered_active)
+          items.push({
+            target: name,
+            title,
+            status: "状态待确认",
+            detail: "未取得运行配置",
+            unavailable: !registration,
+          });
         continue;
       }
-      const item = versionItem(title, service.published.revision, service.loaded_revision);
+      const item = versionItem(
+        name,
+        title,
+        service.published.revision,
+        service.loaded_revision,
+        service.published.published_at,
+      );
+      item.unavailable = !registration;
       if (!service.published.credential_configured || service.published.key !== service.key) {
         item.status = "配置异常";
         item.detail = "请核对服务与密钥配置";
-      } else if (item.status === "已生效" && items[0]?.status !== "已生效") {
-        item.status = items[0]?.status ?? "状态待确认";
+      } else if (registration && !registration.registered_active) {
+        item.status = "配置异常";
+        item.detail += " · 当前没有启用的服务登记";
+      } else if (!registration && item.status === "已生效") {
+        item.status = "状态待确认";
+        item.detail += " · 未取得服务登记";
+      } else if (items[0] && items[0].status !== "已生效" && item.status !== "配置异常") {
+        if (item.status === "已生效" || items[0].status === "配置异常")
+          item.status = items[0].status;
         item.detail += " · 请核对共享密钥";
       }
       items.push(item);
@@ -79,12 +137,21 @@ export function configurationItems(
           : "Longbridge";
     const record = financial.find((item) => item.provider === provider);
     items.push({
+      target: provider,
+      unavailable:
+        !record ||
+        !catalog?.some(
+          (entry) =>
+            entry.provider === provider &&
+            (provider !== "longbridge" || entry.key === "longbridge.financial"),
+        ),
+      publishedAt: record?.published_at,
       title: provider === "longbridge" ? name : "A 股数据源",
       status: record?.revision === 0 ? "未配置" : "状态待确认",
       detail: !record
         ? name + " 未取得凭据状态"
         : record.revision
-          ? name + " 凭据已保存，暂无后台加载证据"
+          ? name + " 凭据已保存 V" + String(record.revision) + "，暂无后台加载证据"
           : name + " 尚未配置凭据",
     });
   }
@@ -125,6 +192,7 @@ export function useReadiness(enabled = true) {
           deepseek.data,
           financial.data,
           runtime.data,
+          services.data.catalog,
         )
       : [];
   const has = (status: Result) => items.some((item) => item.status === status);
@@ -147,6 +215,8 @@ export function useReadiness(enabled = true) {
                   : "配置已生效";
   return {
     items,
+    data: items.length ? services.data : undefined,
+    billing: enabled && services.isSuccess && !services.isPaused ? services.data : undefined,
     label,
     loading: label === "检查配置中",
     retrying: queries.some((q) => q.isFetching),

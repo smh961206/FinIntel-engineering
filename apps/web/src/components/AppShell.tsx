@@ -1118,7 +1118,7 @@ function StatusBar({
       </div>
       <div className="ml-auto flex shrink-0 items-center">
         {serviceReady && !fakeMode && session?.authenticated && <DouyinVerification />}
-        <ConfigReadinessStatus serviceReady={serviceReady} />
+        <ConfigReadinessStatus serviceReady={healthState === "ok"} />
         <PlatformAuthStatus serviceReady={serviceReady} fakeMode={fakeMode} />
       </div>
     </footer>

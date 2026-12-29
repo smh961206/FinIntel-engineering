@@ -5,6 +5,8 @@ import { expect, it } from "vitest";
 import { App } from "../../App";
 import type { ApiSchemas } from "../../api/client";
 import { server } from "../../test/server";
+import { sessionFixture } from "../../test/fixtures";
+import { useLayoutStore } from "../../stores/layoutStore";
 
 const id = "00000000-0000-4000-8000-000000000091";
 
@@ -338,7 +340,7 @@ it("统一配置密钥，保存后展开服务，点击保存设置立即发布"
   );
   window.history.replaceState({}, "", "/settings/providers");
   render(<App />);
-  await screen.findByRole("region", { name: "密钥与服务" });
+  await screen.findByRole("region", { name: "密钥与服务" }, { timeout: 5000 });
   const settings = screen.getByRole("navigation", { name: "设置分区" });
   expect(within(settings).getByRole("link", { name: "密钥与服务" })).toHaveAttribute(
     "aria-current",
@@ -362,6 +364,14 @@ it("统一配置密钥，保存后展开服务，点击保存设置立即发布"
   const rate = await screen.findByRole("textbox", { name: "每小时价格（元）" });
   await user.clear(rate);
   await user.type(rate, "1.2");
+  expect(screen.getByText("每小时价格（元） · 0.8 → 1.2")).toBeVisible();
+  const asrHistory = screen.getAllByRole("combobox", { name: "历史运行配置" })[0];
+  if (!asrHistory) throw new Error("缺少运行历史");
+  await user.selectOptions(asrHistory, "1");
+  expect(screen.getByText(/载入 V1 会覆盖未发布的参数/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "保留修改" }));
+  expect(rate).toHaveValue("1.2");
+  expect(screen.getByText("有未发布参数")).toBeVisible();
   const asrPublish = screen.getAllByRole("button", { name: "发布运行配置" })[0];
   if (!asrPublish) throw new Error("缺少 ASR 发布按钮");
   await user.click(asrPublish);
@@ -369,6 +379,8 @@ it("统一配置密钥，保存后展开服务，点击保存设置立即发布"
   if (!asrConfirm) throw new Error("缺少 ASR 发布确认");
   await user.click(asrConfirm);
   await screen.findByText("V2 已发布，等待后台切换到新配置。");
+  expect(screen.queryByText("有未发布参数")).toBeNull();
+  expect(screen.getByText("仍在使用 V1 · 新版本待生效")).toBeVisible();
   const serviceDetails = screen.getAllByText("接口与运行配置");
   if (!serviceDetails[1]) throw new Error("缺少 Flash 接口与运行配置");
   await user.click(serviceDetails[1]);
@@ -392,15 +404,15 @@ it("统一配置密钥，保存后展开服务，点击保存设置立即发布"
   expect(screen.getAllByText("同花顺 Financial-API").length).toBeGreaterThan(0);
   expect(screen.getAllByText("免费，不计费").length).toBeGreaterThan(0);
   expect(screen.getByText("配置密钥后可查看接口和运行配置。")).toBeVisible();
-  await user.click(await screen.findByRole("button", { name: "Tushare 配置凭据" }));
+  await user.click(await screen.findByRole("button", { name: "Tushare 管理密钥" }));
   await user.type(screen.getByLabelText("Pro Token"), "fake-test-token");
   await user.click(screen.getByRole("button", { name: "保存凭据" }));
   await user.click(screen.getByRole("button", { name: "确认保存" }));
   await user.click(screen.getByRole("radio", { name: "Tushare" }));
   expect(screen.getByText("未保存修改")).toBeVisible();
-  expect(screen.getByText("当前有未保存修改，保存后立即用于新请求。")).toBeVisible();
+  expect(screen.getByText("已修改 A 股来源。保存并发布后用于新请求。")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "保存设置" }));
-  await screen.findByText("设置已保存");
+  await screen.findByText("设置已保存并发布为 V1，已有调用记录保留。");
   expect(draftCount).toBe(1);
   expect(publishedCount).toBe(1);
   expect(screen.queryByRole("dialog", { name: /发布设置/ })).not.toBeInTheDocument();
@@ -432,7 +444,9 @@ it("统一配置密钥，保存后展开服务，点击保存设置立即发布"
   expect(
     await screen.findByRole("button", { name: "打开版本历史，当前为已发布 V2" }),
   ).toBeVisible();
-  expect(await screen.findByText("已回滚至 V0")).toBeVisible();
+  expect(
+    await screen.findByText("已按 V0 回滚并发布为 V2，凭据和历史账单保持不变。"),
+  ).toBeVisible();
 });
 
 function renderPolicyDrafts({ count = 1, failFirst = false } = {}) {
@@ -680,9 +694,15 @@ it("配置状态页提示缺项，并说明录制仍可使用", async () => {
   );
   window.history.replaceState({}, "", "/settings/status");
   render(<App />);
+  expect(await screen.findByText("尚未配置共享密钥", {}, { timeout: 5000 })).toBeVisible();
   expect((await screen.findAllByText("配置未齐")).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("link", { name: "A 股数据源 · 管理密钥" })).toBeNull();
+  expect(screen.getAllByText("目录或凭据状态不完整，请重新核对")).toHaveLength(2);
   expect(screen.getAllByText(/录制和已有内容仍可使用/).length).toBeGreaterThan(0);
-  expect(screen.getByText("尚未配置共享密钥")).toBeVisible();
+  expect(screen.getByRole("link", { name: "DeepSeek 密钥 · 管理密钥" })).toHaveAttribute(
+    "href",
+    "/settings/providers?service=deepseek",
+  );
   await waitFor(() =>
     expect(screen.getByTestId("config-readiness-trigger")).toHaveAttribute(
       "href",
@@ -723,3 +743,74 @@ it.each(["discarded", "denied", "updated"])(
     if (mode !== "updated") expect(screen.getByRole("button", { name: "保存设置" })).toBeDisabled();
   },
 );
+
+it("配置状态直达密钥并还焦，轮换时会话变化则清空输入且不写入", async () => {
+  const user = userEvent.setup();
+  window.history.replaceState({}, "", "/settings/status");
+  render(<App />);
+  const source = "DeepSeek 密钥 · 管理密钥";
+  await user.click(await screen.findByRole("link", { name: source }));
+  const target = await screen.findByRole("button", { name: "管理密钥" });
+  expect(target).toHaveFocus();
+  expect(window.location.search).toBe("?service=deepseek");
+  await user.click(target);
+  const dialog = within(await screen.findByRole("dialog", { name: "设置 DeepSeek 密钥" }));
+  const input = dialog.getByLabelText("DeepSeek API Key");
+  expect(input).toHaveAttribute("type", "password");
+  expect(input).toHaveValue("");
+  const dummy = "fixture-only-change-session";
+  await user.type(input, dummy);
+  await user.click(dialog.getByRole("button", { name: "保存密钥" }));
+  expect(JSON.stringify(useLayoutStore.getState().viewStates)).not.toContain(dummy);
+  let writes = 0;
+  server.use(
+    http.get(
+      "*/api/v1/session",
+      () => HttpResponse.json({ ...sessionFixture, csrf_token: "changed-session" }),
+      { once: true },
+    ),
+    http.post("*/api/v1/external-services/deepseek-credential", () => {
+      writes++;
+      return new HttpResponse(null, { status: 409 });
+    }),
+  );
+  await user.click(dialog.getByRole("button", { name: "确认保存密钥" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent("未提交凭据");
+  expect(input).toHaveValue("");
+  expect(writes).toBe(0);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(target).toHaveFocus());
+  await user.click(screen.getByRole("link", { name: "返回配置状态" }));
+  expect(await screen.findByRole("link", { name: source })).toHaveFocus();
+  expect(JSON.stringify(useLayoutStore.getState())).not.toContain(dummy);
+});
+
+it("拒绝带重复参数的服务定位，绝不自动打开凭据输入", async () => {
+  window.history.replaceState({}, "", "/settings/providers?service=deepseek&service=tushare");
+  render(<App />);
+  expect(await screen.findByText(/无法定位该服务/)).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByLabelText("DeepSeek API Key")).toBeNull();
+});
+
+it("本机健康状态异常时页面和底栏同时撤下结论，复查通过再恢复", async () => {
+  let failed = true;
+  server.use(
+    http.get("*/api/v1/health", () =>
+      HttpResponse.json({
+        status: failed ? "degraded" : "ok",
+        components: [],
+        at: "2026-12-21T00:00:00Z",
+      }),
+    ),
+  );
+  window.history.replaceState({}, "", "/settings/status");
+  render(<App />);
+  expect(await screen.findByText(/本机服务未就绪，暂时无法判断/)).toBeVisible();
+  expect(screen.getByTestId("config-readiness-trigger")).toHaveAccessibleName("等待服务");
+  expect(screen.queryByText("尚未配置共享密钥")).toBeNull();
+  failed = false;
+  await userEvent.click(screen.getByRole("button", { name: "重试本机服务" }));
+  expect(await screen.findByText("尚未配置共享密钥")).toBeVisible();
+  expect(screen.getByTestId("config-readiness-trigger")).toHaveAccessibleName("配置未齐");
+});

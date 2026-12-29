@@ -1,19 +1,21 @@
+import { CredentialDialog } from "./CredentialDialog";
+import { CredentialImpact } from "./ServiceDetails";
+import { credentialFailure, verifyCredentialSession } from "./credentialSession";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound } from "lucide-react";
 import { useState } from "react";
 import {
   loadFinancialCredentials,
   publishFinancialCredential,
+  type ExternalServicesState,
   type FinancialCredentialState,
   type ServiceCatalogEntry,
 } from "../../api/externalServices";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import {
-  Dialog,
   DialogBody,
   DialogClose,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -25,15 +27,17 @@ import { useSession } from "../../session/SessionProvider";
 const queryKey = ["external-services", "financial-credentials"] as const;
 
 function Editor({
+  data,
   service,
   state,
   finish,
 }: {
+  data: ExternalServicesState;
   service: ServiceCatalogEntry;
   state: FinancialCredentialState;
   finish: () => void;
 }) {
-  const { csrfToken } = useSession();
+  const { csrfToken, isCurrentSession } = useSession();
   const client = useQueryClient();
   const [base] = useState(state.revision);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -44,14 +48,21 @@ function Editor({
     service.credential_fields.length > 0 &&
     service.credential_fields.every((name) => /^\S+$/u.test(fields[name] ?? ""));
   const mutation = useMutation({
-    mutationFn: () =>
-      publishFinancialCredential(
+    mutationKey: ["service-credential", state.provider],
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
+    mutationFn: async () => {
+      await verifyCredentialSession(csrfToken, isCurrentSession);
+      return publishFinancialCredential(
         { provider: state.provider, base_revision: base, fields },
         csrfToken,
         key,
-      ),
+      );
+    },
     onSuccess: (next) => {
       setFields({});
+      if (!isCurrentSession()) return;
       client.setQueryData<FinancialCredentialState[]>(queryKey, (items) =>
         items?.map((item) =>
           item.provider === next.provider && item.revision < next.revision ? next : item,
@@ -61,7 +72,9 @@ function Editor({
       void client.invalidateQueries({ queryKey });
     },
     onError: () => {
-      void client.invalidateQueries({ queryKey });
+      setFields({});
+      setConfirm(false);
+      if (isCurrentSession()) void client.invalidateQueries({ queryKey });
     },
   });
   return (
@@ -73,6 +86,7 @@ function Editor({
         <DialogDescription>
           凭据单独加密保存，保存后不回显。不会切换数据源、启用服务或发起请求。
         </DialogDescription>
+        <CredentialImpact data={data} provider={state.provider} />
         <div className="mt-4 space-y-4">
           {service.credential_fields.map((name) => (
             <label key={name} className="block space-y-1.5 text-sm font-medium">
@@ -108,7 +122,7 @@ function Editor({
         )}
         {mutation.error && (
           <p role="alert" className="mt-3 text-sm text-danger">
-            {mutation.error.message}
+            {credentialFailure(mutation.error)}
           </p>
         )}
         {confirm && (
@@ -135,8 +149,13 @@ function Editor({
   );
 }
 
-export function FinancialCredential({ service }: { service: ServiceCatalogEntry }) {
-  const [open, setOpen] = useState(false);
+export function FinancialCredential({
+  data,
+  service,
+}: {
+  data: ExternalServicesState;
+  service: ServiceCatalogEntry;
+}) {
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => loadFinancialCredentials(signal),
@@ -154,23 +173,14 @@ export function FinancialCredential({ service }: { service: ServiceCatalogEntry 
         凭据状态不可用，重试
       </Button>
     );
-  const action = state.revision ? "更换凭据" : "配置凭据";
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span role="status" className="text-xs text-secondary">
         {state.revision ? `已加密保存 V${state.revision} · 生效待确认` : "未配置凭据"}
       </span>
-      <Button size="compact" aria-label={service.name + " " + action} onClick={() => setOpen(true)}>
-        <KeyRound aria-hidden />
-        {action}
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        {open && (
-          <DialogContent variant="form" onInteractOutside={(event) => event.preventDefault()}>
-            <Editor state={state} service={service} finish={() => setOpen(false)} />
-          </DialogContent>
-        )}
-      </Dialog>
+      <CredentialDialog target={service.provider} name={service.name}>
+        {(finish) => <Editor data={data} state={state} service={service} finish={finish} />}
+      </CredentialDialog>
     </div>
   );
 }

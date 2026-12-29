@@ -46,6 +46,31 @@ def verify(browser: Browser, width: int, height: int) -> None:
     history = [published]
     next_revision = 1
     state = {
+        "as_of": "2026-12-21T16:10:00Z",
+        "pending_calls": 0,
+        "unknown_calls": 0,
+        "activity": [
+            {
+                "registration_id": MODEL_ID,
+                "pending": 0,
+                "unknown": 0,
+                "last_success_at": "2026-12-21T00:01:00Z",
+            }
+        ],
+        "settlements": [
+            {
+                "period": period,
+                "currency": "CNY",
+                "amount": "0.04854824",
+                "tokens": 18189,
+                "audio_seconds": "31.125",
+                "cost_sources": [
+                    {"source": "estimated", "amount": "0.008"},
+                    {"source": "reported", "amount": "0.04054824"},
+                ],
+            }
+            for period in ("day", "month")
+        ],
         "a_share_provider": "hithink",
         "catalog": [
             {
@@ -149,6 +174,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "task_id": "00000000-0000-4000-8000-000000000101",
         "task_kind": "live_segment.asr",
         "content_title": "盘后复盘",
+        "purpose": "business",
+        "attempt_no": 2,
+        "runtime_revision": 7,
+        "price_versions": ["asr-202612"],
+        "live_session_id": "12341234-0000-4000-8000-000000000001",
+        "live_started_at": "2026-12-20T23:55:00Z",
+        "settled_at": "2026-12-21T16:00:00Z",
+        "cost_sources": [{"source": "estimated", "amount": "0.008"}],
         "creator_name": "测试博主",
         "state": "settled",
         "estimated_amount": "0.01",
@@ -162,6 +195,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "reservation_id": "fe010a71-0000-4000-8000-000000000093",
         "task_id": "eb910010-0000-4000-8000-000000000102",
         "task_kind": "prompt.test.summary",
+        "purpose": "evaluation",
+        "price_versions": ["flash-202612"],
+        "cache_hit_tokens": 3200,
+        "cache_miss_tokens": 6800,
         "content_title": "盘中观察与行业回顾",
         "model_id": "deepseek-flash",
         "tokens": 18189,
@@ -346,9 +383,34 @@ def verify(browser: Browser, width: int, height: int) -> None:
             rows = [] if empty else [usage_row]
             if not empty and not params.get("q") and not params.get("task_kind"):
                 rows.append(review_row)
+            totals = [
+                {
+                    "currency": "CNY",
+                    "purpose": row["purpose"],
+                    "calls": 1,
+                    "settled": 1,
+                    "pending": 0,
+                    "unknown": 0,
+                    "amount": row["actual_amount"],
+                    "tokens": row.get("tokens"),
+                    "audio_seconds": row["audio_seconds"],
+                    "cost_sources": row["cost_sources"],
+                    "cache_hit_tokens": row.get("cache_hit_tokens"),
+                    "cache_miss_tokens": row.get("cache_miss_tokens"),
+                }
+                for row in rows
+            ]
             route.fulfill(
                 json={
                     "items": rows,
+                    "totals": totals,
+                    "groups": [
+                        {**total, "group_id": "deepseek", "group_name": row["model_id"]}
+                        for total, row in zip(totals, rows, strict=True)
+                    ]
+                    if params.get("group_by") == ["model"]
+                    else [],
+                    "groups_truncated": False,
                     "total_count": len(rows),
                     "next_cursor": None,
                 }
@@ -475,6 +537,27 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_text("接口与运行配置").first.click()
     expect(page.get_by_role("heading", name="运行配置")).to_be_visible()
     expect(page.get_by_text("后台已使用 V1")).to_be_visible()
+    asr = page.locator('summary[data-service-target="deepseek.asr"]')
+    expect(page.get_by_text("最近真实成功", exact=True).first).to_be_visible()
+    expect(page.get_by_text("历史调用", exact=False).first).to_be_visible()
+    rate = page.get_by_label("每小时价格（元）", exact=True)
+    previous_rate = rate.input_value()
+    rate.fill("1.2")
+    expect(page.get_by_text("有未发布参数", exact=True)).to_be_visible()
+    asr.click()
+    page.reload()
+    expect(page.get_by_text("有未发布参数", exact=True)).to_be_visible()
+    asr.click()
+    expect(rate).to_have_value("1.2")
+    page.get_by_role("button", name="重置参数").click()
+    expect(rate).to_have_value(previous_rate)
+    expect(page.get_by_text("有未发布参数", exact=True)).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
+        asr.locator("..").screenshot(
+            path=Path(output) / f"service-details-{width}.png", animations="disabled"
+        )
+    asr.click()
     dialog = page.get_by_role("dialog")
 
     def check_size(desktop_width: int, fullscreen: bool = False) -> None:
@@ -487,7 +570,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
             assert actual[0] == min(width - 24, desktop_width), actual
             assert actual[1] <= height - 24, actual
 
-    page.get_by_role("button", name="更换密钥").click()
+    page.get_by_role("button", name="管理密钥", exact=True).click()
     expect(page.get_by_label("DeepSeek API Key")).to_have_attribute("type", "password")
     expect(page.get_by_label("DeepSeek API Key")).to_have_value("")
     check_size(480)
@@ -497,7 +580,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(source.locator('svg[aria-hidden="true"]')).to_be_visible()
     expect(page.get_by_role("radio", name="同花顺 Financial-API")).to_be_checked()
     expect(page.get_by_text("配置密钥后可查看接口和运行配置。")).to_be_visible()
-    page.get_by_role("button", name="Longbridge（长桥） 配置凭据").click()
+    page.get_by_role("button", name="Longbridge（长桥） 管理密钥").click()
     for field in ("App Key", "App Secret", "Access Token"):
         expect(dialog.get_by_label(field, exact=True)).to_have_attribute(
             "type", "password"
@@ -515,7 +598,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         )
         dialog.get_by_role("button", name="取消").click()
         page.set_viewport_size({"width": width, "height": height})
-        page.get_by_role("button", name="Longbridge（长桥） 配置凭据").click()
+        page.get_by_role("button", name="Longbridge（长桥） 管理密钥").click()
         expect(secret).to_have_value("")
     expect(dialog.get_by_role("button", name="保存凭据")).to_be_disabled()
     assert dialog.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
@@ -622,15 +705,78 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(
         page.get_by_text("缺少密钥的直播转写、分析和财经查询会等待配置。", exact=False)
     ).to_be_visible()
+    expect(page.get_by_role("region", name="需关注的配置")).to_be_visible()
+    expect(page.get_by_role("region", name="已生效的配置")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
+        page.screenshot(
+            path=Path(output) / f"status-{width}.png", animations="disabled"
+        )
+    jump = page.get_by_role("link", name="语音转写 · 查看配置")
+    jump.click()
+    expect(asr).to_be_focused()
+    expect(asr).to_be_in_viewport()
+    expect(rate).to_be_visible()
+    page.get_by_role("link", name="返回配置状态").click()
+    expect(jump).to_be_focused()
+    manage = page.get_by_role("link", name="DeepSeek 密钥 · 管理密钥")
+    manage.click()
+    target = page.get_by_role("button", name="管理密钥", exact=True)
+    expect(target).to_be_focused()
+    expect(dialog).to_have_count(0)
+    page.get_by_role("link", name="返回配置状态").click()
+    expect(manage).to_be_focused()
     if width < 900:
         toggle.click()
     nav.get_by_role("link", name="用量与费用").click()
     expect(page.get_by_role("heading", name="用量与费用")).to_be_visible()
     expect(page.get_by_text("今日费用", exact=True)).to_be_visible()
     expect(page.get_by_text("本月费用", exact=True)).to_be_visible()
+    summary = page.get_by_role("region", name="用量与费用")
+    expect(summary.get_by_text("待对账 0 笔", exact=True)).to_be_visible()
+    expect(summary.get_by_text("已结算 · 2026/12/22", exact=True)).to_be_visible()
+    assert summary.evaluate("el => el.scrollWidth <= el.clientWidth")
+    summary.get_by_text("费用提醒线", exact=True).click()
+    day_line = summary.get_by_label("今日提醒线（CNY）")
+    day_line.fill("0.04854825")
+    apply_line = summary.get_by_role("button", name="应用提醒")
+    apply_line.click()
+    alert_link = page.get_by_role("link", name=re.compile("费用提醒 · 今日 CNY"))
+    expect(alert_link).to_have_count(0)
+    day_line.fill("0.04854824")
+    apply_line.click()
+    expect(alert_link).to_be_visible()
+    assert summary.evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.reload()
+    expect(alert_link).to_be_visible()
+    summary.get_by_text("费用提醒线", exact=True).click()
+    expect(day_line).to_have_value("0.04854824")
+    day_line.fill("")
+    apply_line.click()
+    expect(alert_link).to_have_count(0)
+    summary.get_by_text("费用提醒线", exact=True).click()
     records = page.get_by_role("region", name="调用记录")
-    expect(records.get_by_text("¥0.008", exact=False)).to_be_visible()
-    expect(records.get_by_text("音频 31.1 秒", exact=False)).to_be_visible()
+    table = records.get_by_role("table", name="调用记录")
+    breakdown = records.get_by_role("region", name="费用构成")
+    expect(breakdown.get_by_text("评测调用 · CNY", exact=True)).to_be_visible()
+    expect(breakdown.get_by_text("缓存命中 3,200", exact=False)).to_be_visible()
+    grouping = breakdown.get_by_label("费用分组")
+    grouping.select_option("model")
+    expect(
+        breakdown.get_by_text("deepseek · deepseek-tools-asr", exact=False)
+    ).to_be_visible()
+    assert breakdown.evaluate("el => el.scrollWidth <= el.clientWidth")
+    grouping.select_option("")
+    expect(
+        breakdown.get_by_text("deepseek · deepseek-tools-asr", exact=False)
+    ).to_have_count(0)
+    if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
+        page.screenshot(
+            path=Path(output) / f"settlements-{width}.png", animations="disabled"
+        )
+
+    expect(table.get_by_text("¥0.008", exact=True)).to_be_visible()
+    expect(table.get_by_text("音频 31.1 秒", exact=False)).to_be_visible()
     expect(records.get_by_text("¥0.01", exact=True)).to_have_count(0)
     task_record = records.get_by_role("link", name="盘后复盘")
     expect(task_record).to_have_attribute(
@@ -644,7 +790,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(review.get_by_text("¥0.0405", exact=True)).to_be_visible()
     page.get_by_role("button", name="查看精确值").click()
     expect(review.get_by_text("¥0.04054824", exact=True)).to_be_visible()
-    expect(records.get_by_text("音频 31.125 秒", exact=False)).to_be_visible()
+    expect(table.get_by_text("音频 31.125 秒", exact=False)).to_be_visible()
+    expect(summary.get_by_text("¥0.04854824", exact=True)).to_have_count(2)
+    expect(breakdown.get_by_text("¥0.04054824", exact=True)).to_be_visible()
     assert records.evaluate("el => el.scrollWidth <= el.clientWidth")
     page.get_by_role("button", name="简洁显示").click()
     expect(review.get_by_text("¥0.0405", exact=True)).to_be_visible()
@@ -672,6 +820,28 @@ def verify(browser: Browser, width: int, height: int) -> None:
         )
     if width >= 1440:
         check_columns(records.locator("thead"))
+    theme.get_by_role("button", name="浅色主题").click()
+    detail = (
+        table.get_by_role("row")
+        .filter(has_text="盘后复盘")
+        .get_by_role("button", name=re.compile("计价明细"))
+    )
+    detail.click()
+    evidence = page.get_by_role("dialog", name="计价明细")
+    expect(evidence.get_by_text("asr-202612", exact=True)).to_be_visible()
+    expect(evidence.get_by_text("未取得扣款凭证", exact=False)).to_be_visible()
+    expect(evidence.get_by_role("button", name="复制场次编号")).to_be_visible()
+    assert evidence.evaluate("el => el.scrollWidth <= el.clientWidth")
+    if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
+        page.screenshot(
+            path=Path(output) / f"bill-evidence-{width}.png", animations="disabled"
+        )
+    page.keyboard.press("Escape")
+    expect(detail).to_be_focused()
+    task_record.click()
+    page.get_by_role("link", name="返回账单").click()
+    expect(task_record).to_be_focused()
+    expect(task_record).to_be_in_viewport()
     records.get_by_role("button", name="调用日期").click()
     calendar = page.get_by_label("调用日期（北京时间）")
     calendar.get_by_label("开始日期").fill("2026-12-01")
@@ -685,7 +855,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     records.get_by_label("结算状态").select_option("unknown")
     expect(records.get_by_text("没有匹配的调用记录")).to_be_visible()
     records.get_by_role("button", name="清除筛选").first.click()
-    expect(records.get_by_text("¥0.008", exact=False)).to_be_visible()
+    expect(table.get_by_text("¥0.008", exact=True)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
         page.screenshot(
@@ -699,8 +869,11 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(records.get_by_text("没有匹配的调用记录")).to_be_visible()
     expect(remove).to_be_visible()
     records.get_by_role("button", name="清除筛选").first.click()
-    expect(records.get_by_text("¥0.008", exact=False)).to_be_visible()
-    assert usage_queries and all(item.get("q") == [task_id] for item in usage_queries)
+    expect(table.get_by_text("¥0.008", exact=True)).to_be_visible()
+    assert usage_queries and all(
+        item.get("q") == [task_id] and item.get("task_id") == [task_id]
+        for item in usage_queries
+    )
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
         page.screenshot(

@@ -59,3 +59,51 @@ export function useTaskHref(taskId: string | null | undefined, requireOpen: bool
   }
   return path;
 }
+
+// 返回入口只复用仍打开的账单标签，不执行浏览记录传入的任意地址。
+export function useBillReturn(origin: unknown, taskId: string) {
+  const path = useLayoutStore(
+    (state) =>
+      state.tabs.find(
+        (tab) => tab.path === "/settings/billing" || tab.path.startsWith("/settings/billing?"),
+      )?.path,
+  );
+  if (!path) return null;
+  const title =
+    origin &&
+    typeof origin === "object" &&
+    Object.keys(origin).length === 1 &&
+    "billingRow" in origin
+      ? billingCall(origin.billingRow, taskId)
+      : null;
+  const reservation = title ?? billingCall(origin, taskId);
+  if (!reservation) return null;
+  const params = new URLSearchParams(path.split("?")[1]);
+  if (
+    params.size &&
+    !(
+      params.size === 1 &&
+      (params.get("task")?.toLowerCase() === taskId.toLowerCase() ||
+        params.get("reservation")?.toLowerCase() === reservation.toLowerCase())
+    )
+  )
+    return null;
+  return {
+    path,
+    state: { ...reservationOrigin(taskId, reservation), billFocus: title ? "task" : "call" },
+  };
+}
+
+export function billFocus(origin: unknown) {
+  if (
+    !origin ||
+    typeof origin !== "object" ||
+    !("billFocus" in origin) ||
+    !("billingReservationId" in origin) ||
+    !isBillingId(origin.billingReservationId) ||
+    (origin.billFocus !== "task" && origin.billFocus !== "call")
+  )
+    return null;
+  const task = reservationTask(origin, origin.billingReservationId);
+  return task ? { task, reservation: origin.billingReservationId, link: origin.billFocus } : null;
+}

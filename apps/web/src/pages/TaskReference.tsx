@@ -26,6 +26,7 @@ export function TaskReference({
   creatorName,
   className,
   onClick,
+  state,
 }: {
   taskId: string | null | undefined;
   kind?: string | null;
@@ -33,6 +34,7 @@ export function TaskReference({
   contentTitle?: string | null;
   creatorName?: string | null;
   className?: string;
+  state?: unknown;
   onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const kindLabel = kind ? taskTitle(kind, stage) : "任务";
@@ -53,6 +55,7 @@ export function TaskReference({
     <Link
       to={href}
       title={[summary, taskId].join(" · ")}
+      state={state}
       onClick={onClick}
       className={cn(
         "block min-w-0 rounded-sm hover:underline focus-visible:outline-accent",

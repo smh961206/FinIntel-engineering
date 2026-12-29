@@ -289,7 +289,9 @@ it.each([true, false])(
     await user.click(await dialog.findByRole("link", { name: label }));
     const records = within(await screen.findByRole("table", { name: "调用记录" }));
     expect(location.pathname + location.search).toBe("/settings/billing?" + field + "=" + id);
-    expect(queries.map((p) => Object.fromEntries(p))).toEqual([{ limit: "10", q: id }]);
+    expect(queries.map((p) => Object.fromEntries(p))).toEqual([
+      { limit: "10", q: id, [hasReservation ? "reservation_id" : "task_id"]: id },
+    ]);
     const back = records.getByRole("link", { name: /收盘回顾/ });
     expect(back).toHaveAttribute("href", taskPath);
     await user.click(back);
@@ -297,6 +299,11 @@ it.each([true, false])(
     expect(detail.getByText("已恢复")).toBeVisible();
     expect(detail.queryByRole("link", { name: "返回直播" })).toBeNull();
     expect(detail.getByTitle("打开对应直播详情")).toHaveAttribute("href", "/live/" + session);
+    const returnBill = detail.getByRole("link", { name: "返回账单" });
+    expect(returnBill).toHaveAttribute("href", "/settings/billing?" + field + "=" + id);
+    await user.click(returnBill);
+    const restored = within(await screen.findByRole("table", { name: "调用记录" }));
+    await waitFor(() => expect(restored.getByRole("link", { name: /收盘回顾/ })).toHaveFocus());
   },
 );
 

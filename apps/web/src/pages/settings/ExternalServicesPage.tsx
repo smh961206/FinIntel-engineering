@@ -14,15 +14,15 @@ import {
   TriangleAlert,
   Bot,
   ChartCandlestick,
-  CodeXml,
+  ArrowLeft,
   Database,
   CircleAlert,
   History,
   Save,
   Check,
 } from "lucide-react";
-import { useRef, useState } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import {
   loadDeepSeekCredential,
   loadExternalServices,
@@ -35,8 +35,7 @@ import {
   type ExternalServicesState,
   type PolicyVersion,
   type ServicePolicy,
-  type ServiceCatalogEntry,
-  type ServiceRegistration,
+  loadRuntimeConfig,
 } from "../../api/externalServices";
 import { ReadFailure } from "../../components/ReadFailure";
 import { Button } from "../../components/ui/button";
@@ -52,23 +51,17 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { PanelLoading } from "../../components/Loading";
-import { formatBeijingTime, formatMoney, newIdempotencyKey } from "../../lib/utils";
+import { formatBeijingTime, newIdempotencyKey } from "../../lib/utils";
 import { useSession } from "../../session/SessionProvider";
 import { useTabState } from "../../stores/tabState";
-import { ServiceRuntimeConfig } from "./ServiceRuntimeConfig";
+import { ServiceDetails } from "./ServiceDetails";
+import { readServiceTarget } from "../../components/settingsNavigation";
+import { useVisibleRecords } from "../useCallLookup";
 import { FinancialCredential } from "./FinancialCredential";
 import { DeepSeekCredentialCard } from "./DeepSeekCredentialCard";
-import { financialReady } from "./configReadiness";
+import { configurationItems } from "./configReadiness";
 
 const root = ["external-services"] as const;
-const pricingNames: Record<string, string> = {
-  price_version: "价格版本",
-  rate_per_hour: "每小时",
-  input_per_million: "百万输入 Token",
-  output_per_million: "百万输出 Token",
-  currency: "币种",
-};
-const runtimeKeys = new Set(["deepseek.asr", "deepseek.flash", "deepseek.pro"]);
 type DiscardRequest = { revision: number; key: string };
 type Draft = {
   base: number;
@@ -103,85 +96,6 @@ function billingNote(provider: string) {
   if (provider === "tushare") return "包年，不计费";
   if (provider === "longbridge") return "不计费";
   return null;
-}
-
-function ServiceDetails({
-  service,
-  registrations,
-}: {
-  service: ServiceCatalogEntry;
-  registrations: ServiceRegistration[];
-}) {
-  const moneyKeys = new Set(["rate_per_hour", "input_per_million", "output_per_million"]);
-  const prices = registrations.flatMap((row) =>
-    Object.entries(row.pricing)
-      .filter(([key]) => pricingNames[key])
-      .map(
-        ([key, value]) =>
-          [
-            key,
-            moneyKeys.has(key) && value
-              ? formatMoney(value, row.pricing.currency || "CNY", "exact")
-              : value,
-          ] as const,
-      ),
-  );
-  return (
-    <div className="space-y-3 px-4 py-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h4 className="text-sm font-medium">{service.name}</h4>
-        <StatusBadge tone={service.registered_active ? "success" : "neutral"}>
-          {service.registered_active ? "已接入" : "待接入"}
-        </StatusBadge>
-        {billingNote(service.provider) && <Badge>{billingNote(service.provider)}</Badge>}
-      </div>
-      <p className="text-xs text-secondary">{service.purpose}</p>
-      <details className="rounded-lg border border-border px-3 text-sm">
-        <summary className="cursor-pointer py-3 font-medium">
-          <PanelHeading as="span" icon={CodeXml} className="inline-flex align-middle">
-            接口与运行配置
-          </PanelHeading>
-        </summary>
-        <dl className="mb-3 grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-lg bg-surface-muted/60 p-3 text-sm sm:grid-cols-[6rem_minmax(0,1fr)] sm:p-4 [&_dd]:break-words">
-          <dt className="text-secondary">接口地址</dt>
-          <dd className="break-all">{service.endpoint}</dd>
-          {service.model_ids.length > 0 && (
-            <>
-              <dt className="text-secondary">模型</dt>
-              <dd>{service.model_ids.join("、")}</dd>
-            </>
-          )}
-          {service.poc && (
-            <>
-              <dt className="text-secondary">接入验证</dt>
-              <dd>{service.poc}</dd>
-            </>
-          )}
-        </dl>
-        {service.provider === "deepseek" && (
-          <div className="mb-3 space-y-1 text-xs text-secondary">
-            {prices.length ? (
-              prices.map(([key, value]) => (
-                <p key={key}>
-                  <span className="text-muted">{pricingNames[key]} </span>
-                  {value}
-                </p>
-              ))
-            ) : (
-              <p>暂无计费单价</p>
-            )}
-          </div>
-        )}
-        {runtimeKeys.has(service.key) ? (
-          <ServiceRuntimeConfig
-            serviceKey={service.key as "deepseek.asr" | "deepseek.flash" | "deepseek.pro"}
-          />
-        ) : (
-          <p className="text-xs text-secondary">运行配置沿用系统登记的接口和模型。</p>
-        )}
-      </details>
-    </div>
-  );
 }
 
 function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
@@ -243,6 +157,59 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
     queryKey: ["external-services", "deepseek-credential"],
     queryFn: ({ signal }) => loadDeepSeekCredential(signal),
   });
+  const shared = deepseek.isSuccess && !deepseek.isPaused ? deepseek.data : undefined;
+  const financial = credentials.isSuccess && !credentials.isPaused ? credentials.data : undefined;
+  const runtime = useQuery({
+    queryKey: [...root, "runtime-config"],
+    queryFn: ({ signal }) => loadRuntimeConfig(signal),
+    enabled: !!shared?.credential_configured,
+  });
+  const readiness =
+    shared && runtime.isSuccess && !runtime.isPaused
+      ? configurationItems(
+          data.a_share_provider,
+          shared,
+          financial ?? [],
+          runtime.data,
+          data.catalog,
+        )
+      : [];
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const serviceTarget = readServiceTarget(searchParams);
+  const from: unknown = location.state;
+  const fromStatus =
+    !!from && typeof from === "object" && "from" in from && from.from === "config-status";
+  const workspace = useRef<HTMLDivElement>(null);
+  const visited = useRef<string | null>(null);
+  const targetLoading = serviceTarget?.startsWith("deepseek")
+    ? deepseek.isPending
+    : credentials.isPending;
+  const [missed, setMissed] = useState("");
+  useEffect(() => {
+    if (!serviceTarget || visited.current === location.key) return;
+    const stop = () => {
+      visited.current = location.key;
+    };
+    if (targetLoading || (restore && !confirmed)) {
+      const events = new AbortController();
+      for (const name of ["keydown", "pointerdown", "wheel", "touchstart", "focusin"]) {
+        window.addEventListener(name, stop, { capture: true, signal: events.signal });
+      }
+      return () => events.abort();
+    }
+    stop();
+    const target = workspace.current?.querySelector<HTMLElement>(
+      '[data-service-target="' + serviceTarget + '"]',
+    );
+    if (!target || target.matches(":disabled")) {
+      setMissed(location.key);
+      return;
+    }
+    if (target.parentElement instanceof HTMLDetailsElement) target.parentElement.open = true;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "center" });
+  }, [serviceTarget, location.key, targetLoading, restore, confirmed]);
   const historyItems = (history.data?.items ?? []).filter((item) =>
     archivedHistory ? item.state === "discarded" : item.state !== "discarded",
   );
@@ -291,7 +258,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
       );
       setPreview(null);
       setDraft(null);
-      setNotice("设置已保存");
+      setNotice("设置已保存并发布为 V" + String(version.revision) + "，已有调用记录保留。");
       await client.invalidateQueries({ queryKey: root });
     },
   });
@@ -381,7 +348,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   async function rollbackVersion(reason: string, key: string) {
     if (!preview) throw new Error("历史策略版本不存在");
     const target = preview;
-    await rollbackExternalPolicy(
+    const rolledBack = await rollbackExternalPolicy(
       target.revision,
       { expected_published_revision: published.revision, reason },
       csrfToken,
@@ -390,7 +357,9 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
     if (!isCurrentSession()) return;
     setPreview(null);
     setDraft(null);
-    setNotice(`已回滚至 V${target.revision}`);
+    setNotice(
+      `已按 V${target.revision} 回滚并发布为 V${rolledBack.revision}，凭据和历史账单保持不变。`,
+    );
     await client.invalidateQueries({ queryKey: root });
   }
   if (restore && !confirmed) {
@@ -404,9 +373,10 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
     );
   }
   const deepseekServices = data.catalog.filter((service) => service.provider === "deepseek");
+  const bridgeRevision = financial?.find((item) => item.provider === "longbridge")?.revision;
   const longbridge = data.catalog.find((service) => service.key === "longbridge.financial");
   return (
-    <div className="@container space-y-4">
+    <div ref={workspace} className="@container space-y-4">
       <section ref={measureEditor} className="editor-toolbar surface-panel p-4">
         <VersionedEditorHeader
           icon={History}
@@ -437,24 +407,23 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
               {working?.dirty && <Badge className="text-warning">未保存修改</Badge>}
             </>
           }
-          description={working?.dirty ? undefined : "保存后立即用于新请求，已有调用记录保留。"}
+          description={
+            working?.dirty ? undefined : "保存设置时同时发布 A 股来源，密钥和运行参数单独管理。"
+          }
           status={
             <div className="flex flex-wrap items-center gap-2">
               {working?.dirty ? (
                 <p role="status" className="text-xs text-warning">
-                  当前有未保存修改，保存后立即用于新请求。
+                  已修改 A 股来源。保存并发布后用于新请求。
                 </p>
               ) : preview?.state === "retired" ? (
                 <p className="text-xs text-secondary">当前为历史版本 V{preview.revision}。</p>
               ) : saved ? (
                 <p role="status" className="text-xs text-secondary">
-                  草稿 V{saved.revision} 已保存，点击保存设置后立即发布。
+                  草稿 V{saved.revision} 已保存，当前仍使用已发布 V{published.revision}
+                  。点击保存设置可重试发布。
                 </p>
-              ) : (
-                <p className="text-xs text-secondary">
-                  当前编辑基线为已发布 V{published.revision}。
-                </p>
-              )}
+              ) : null}
               {preview?.state === "retired" && (
                 <VersionRollbackButton
                   targetRevision={preview.revision}
@@ -468,6 +437,14 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
           }
           actions={
             <>
+              {fromStatus && serviceTarget && (
+                <Button asChild variant="ghost" size="compact">
+                  <Link to="/settings/status" state={{ configTarget: serviceTarget }}>
+                    <ArrowLeft aria-hidden />
+                    返回配置状态
+                  </Link>
+                </Button>
+              )}
               {working?.dirty && (
                 <Button
                   disabled={pending}
@@ -511,35 +488,44 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
         )}
         {(saving.error || publishing.error) && (
           <p role="alert" className="mt-2 text-sm text-danger">
+            {publishing.error ? "发布未确认，请核对最新版本。" : "草稿未保存。"}
             {(saving.error ?? publishing.error)?.message}
           </p>
         )}
       </section>
+      {((searchParams.has("service") && !serviceTarget) || missed === location.key) && (
+        <p role="alert" className="text-sm text-warning">
+          无法定位该服务，请核对目录和凭据状态。
+        </p>
+      )}
       <section aria-label="密钥与服务" className="surface-panel overflow-clip">
         <div className="border-b border-border px-4 py-3">
           <PanelHeading icon={Bot}>DeepSeek</PanelHeading>
-          <p className="mt-1 text-xs text-secondary">
-            所有 DeepSeek 服务共用一个密钥。配置后可查看各服务接口、计费和运行配置。
-          </p>
         </div>
         <div className="px-4">
-          <DeepSeekCredentialCard />
+          <DeepSeekCredentialCard data={data} />
         </div>
-        {deepseek.data?.credential_configured ? (
+        {shared?.credential_configured ? (
           <div className="divide-y divide-border border-t border-border">
             {deepseekServices.map((service) => (
               <ServiceDetails
                 key={service.key}
                 service={service}
-                registrations={data.providers.filter((row) =>
-                  service.registration_ids.includes(row.id),
-                )}
+                data={data}
+                credential={
+                  shared.published_revision
+                    ? "共享密钥 V" + String(shared.published_revision)
+                    : "版本待确认"
+                }
+                readiness={readiness.find((item) => item.target === service.key)}
               />
             ))}
           </div>
         ) : (
           <p className="border-t border-border px-4 py-3 text-xs text-secondary">
-            配置 DeepSeek 密钥后，可展开查看各项服务。
+            {shared
+              ? "配置 DeepSeek 密钥后，可展开查看各项服务。"
+              : "凭据状态尚未确认，暂不显示服务配置。"}
           </p>
         )}
       </section>
@@ -561,7 +547,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
             {(["hithink", "tushare"] as const).map((source) => {
               const service = data.catalog.find((entry) => entry.provider === source);
               if (!service) return null;
-              const configured = financialReady(credentials.data, source);
+              const configured = financial?.find((item) => item.provider === source)?.revision;
               return (
                 <div
                   key={source}
@@ -587,15 +573,14 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
                     </span>
                   </label>
                   <div className="border-t border-border py-2.5">
-                    <FinancialCredential service={service} />
+                    <FinancialCredential data={data} service={service} />
                   </div>
-                  {configured && (
+                  {!!configured && (
                     <div className="border-t border-border">
                       <ServiceDetails
                         service={service}
-                        registrations={data.providers.filter((row) =>
-                          service.registration_ids.includes(row.id),
-                        )}
+                        data={data}
+                        credential={"已保存 V" + String(configured)}
                       />
                     </div>
                   )}
@@ -612,19 +597,20 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
             </div>
             <p className="mt-1 text-xs text-secondary">{longbridge.purpose}</p>
             <div className="mt-3">
-              <FinancialCredential service={longbridge} />
+              <FinancialCredential data={data} service={longbridge} />
             </div>
-            {financialReady(credentials.data, "longbridge") ? (
-              <div className="mt-3 rounded-lg border border-border">
+            {bridgeRevision ? (
+              <div className="mt-3 border-t border-border">
                 <ServiceDetails
                   service={longbridge}
-                  registrations={data.providers.filter((row) =>
-                    longbridge.registration_ids.includes(row.id),
-                  )}
+                  data={data}
+                  credential={"已保存 V" + String(bridgeRevision)}
                 />
               </div>
             ) : (
-              <p className="mt-3 text-xs text-secondary">配置密钥后可查看接口和运行配置。</p>
+              bridgeRevision === 0 && (
+                <p className="mt-3 text-xs text-secondary">配置密钥后可查看接口和运行配置。</p>
+              )
             )}
           </div>
         )}
@@ -788,9 +774,10 @@ export function ExternalServicesPage() {
     queryFn: ({ signal }) => loadExternalServices(signal),
     refetchInterval: 30000,
   });
+  const data = useVisibleRecords(query);
   if (location.hash === "#usage-bills") return <Navigate to="/settings/billing" replace />;
   if (query.isPending) return <PanelLoading label="读取外部服务" />;
-  if (!query.data)
+  if (!data)
     return (
       <section className="surface-panel p-4">
         <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
@@ -799,7 +786,7 @@ export function ExternalServicesPage() {
         </h2>
         <ReadFailure
           name="外部服务"
-          message={query.error.message}
+          message={query.error?.message}
           retry={() => {
             void query.refetch();
           }}
@@ -807,5 +794,17 @@ export function ExternalServicesPage() {
         />
       </section>
     );
-  return <PolicyWorkspace data={query.data} />;
+  return (
+    <>
+      {(query.isError || query.isPaused) && (
+        <ReadFailure
+          name="外部服务"
+          stale
+          retry={() => void query.refetch()}
+          retrying={query.isFetching}
+        />
+      )}
+      <PolicyWorkspace data={data} />
+    </>
+  );
 }

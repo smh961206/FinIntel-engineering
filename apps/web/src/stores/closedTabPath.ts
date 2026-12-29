@@ -1,5 +1,6 @@
 import { readUsageScope, usageKeys, usageReturn } from "../pages/promptUsage";
 import { readTaskFilters, taskFilterKeys } from "../pages/taskFilters";
+import { readServiceTarget } from "../components/settingsNavigation";
 import { navigationItems } from "../components/navigation";
 import { taskStateLabels } from "../components/taskStatus";
 import { readOverviewRange } from "../pages/live/overviewRange";
@@ -55,6 +56,7 @@ export function canReopenTab(path: string): boolean {
     return (
       params.size === 1 && ["all", "unread", "active", "resolved"].includes(get("filter") ?? "")
     );
+  if (page === "/settings/providers") return !!readServiceTarget(params);
   if (page === "/settings/billing")
     return params.size === 1 && (uuid(get("task")) || uuid(get("reservation")));
   if (page === "/live")

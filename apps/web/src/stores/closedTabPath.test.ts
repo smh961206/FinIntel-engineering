@@ -72,6 +72,7 @@ describe("关闭记录", () => {
     "/live?monitor=all",
     "/notifications?filter=active",
     "/settings/billing?reservation=" + uuid,
+    "/settings/providers?service=deepseek.flash",
     "/tasks?from=overview&state=active",
     "/tasks?from=overview&state=active&kind=live.summary&search=1",
     "/tasks?state=failed&kind=live.summary&unrecovered=1&live_session_id=" + uuid + "&sequence=0",
@@ -81,6 +82,9 @@ describe("关闭记录", () => {
   ])("保留已登记范围 %s", (path) => expect(canReopenTab(path)).toBe(true));
 
   it.each([
+    "/settings/providers?service=external",
+    "/settings/providers?service=deepseek&service=tushare",
+    "/settings/providers?service=deepseek&key=fixture",
     "/",
     "//tasks",
     "/unknown",

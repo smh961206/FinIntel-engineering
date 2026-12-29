@@ -5,13 +5,14 @@ import { SearchInput } from "../../components/ui/search-input";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { EmptyState } from "../../components/states";
 import { PanelTitle } from "../../components/PanelHeader";
-import { UsageTotals } from "../../components/UsageTotals";
+import { BillingSummary, UsageBreakdown, type Grouping } from "./BillingSummary";
+import { BillEvidence } from "./BillEvidence";
 import { formatUsage } from "../../lib/usage";
 import { measureToolbar } from "../../lib/stickyOffset";
 import { Pagination } from "../../components/Pagination";
 import { useCursorPagination } from "../../lib/usePagination";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, RefreshCw, Wallet, X } from "lucide-react";
+import { Activity, RefreshCw, X } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   externalServicesQueryKey,
@@ -32,7 +33,13 @@ import { useTabState } from "../../stores/tabState";
 import { billableTaskKindGroups, taskKinds } from "../taskPresentation";
 import { TaskReference, TaskReturn } from "../TaskReference";
 import { useVisibleRecords } from "../useCallLookup";
-import { isBillingId, reservationTask, reservationOrigin, useTaskHref } from "../billingNavigation";
+import {
+  billFocus,
+  isBillingId,
+  reservationTask,
+  reservationOrigin,
+  useTaskHref,
+} from "../billingNavigation";
 import { costSourceLabels } from "../taskBill";
 
 const root = externalServicesQueryKey;
@@ -63,36 +70,6 @@ function hasUsageFilters({ dates, search, provider, kind, state }: typeof initia
   return !!(search || dates.from || dates.to || provider || kind || state);
 }
 
-function UsageSummary({
-  budget,
-  precision,
-  onToggle,
-}: {
-  budget: ExternalServicesState["budget"];
-  precision: DisplayPrecision;
-  onToggle: () => void;
-}) {
-  return (
-    <section aria-label="用量与费用" className="surface-panel overflow-clip">
-      <PanelTitle
-        icon={Wallet}
-        title="用量与费用"
-        summary={
-          <Button
-            size="compact"
-            variant="ghost"
-            aria-pressed={precision === "exact"}
-            onClick={onToggle}
-          >
-            {precision === "exact" ? "简洁显示" : "查看精确值"}
-          </Button>
-        }
-      />
-      <UsageTotals budget={budget} precision={precision} />
-    </section>
-  );
-}
-
 function Reservation({ item }: { item: ServiceUsage }) {
   const href = useTaskHref(item.task_id, false);
   const origin = reservationOrigin(item.task_id ?? undefined, item.reservation_id);
@@ -116,6 +93,7 @@ function Reservation({ item }: { item: ServiceUsage }) {
 function TaskCell({ item }: { item: ServiceUsage }) {
   return (
     <TaskReference
+      state={{ billingRow: reservationOrigin(item.task_id ?? undefined, item.reservation_id) }}
       taskId={item.task_id}
       kind={item.task_kind}
       stage={item.task_stage}
@@ -125,14 +103,9 @@ function TaskCell({ item }: { item: ServiceUsage }) {
   );
 }
 
-function UsageRecords({
-  data,
-  precision,
-}: {
-  data: ExternalServicesState;
-  precision: DisplayPrecision;
-}) {
+function UsageRecords({ data, fresh }: { data: ExternalServicesState; fresh: boolean }) {
   const client = useQueryClient();
+  const [precision, setPrecision] = useState<DisplayPrecision>("compact");
   const [saved, saveFilters] = useTabState("services.usage.filters", initialUsageFilters);
   const [ordinaryPage] = useTabState(ordinaryPageKey, { page: 0 });
   const [scoped, saveScoped] = useTabState("services.usage.scope", {
@@ -143,6 +116,9 @@ function UsageRecords({
   const location = useLocation();
   const visit = location.key;
   const origin: unknown = location.state;
+  const focus = billFocus(origin);
+  const [notFound, setNotFound] = useState("");
+  const [grouping, setGrouping] = useTabState<Grouping>("services.usage.grouping", "");
   const reservation = url.get("reservation");
   const source = (reservation ?? url.get("task"))?.toLowerCase() ?? null;
   const scopeKey =
@@ -177,6 +153,8 @@ function UsageRecords({
   const q = [source, keyword].filter(Boolean).join(" ");
   const params: UsageQuery = {
     ...(q && { q }),
+    ...(source && (reservation !== null ? { reservation_id: source } : { task_id: source })),
+    ...(grouping && { group_by: grouping }),
     ...(dates.from && { date_from: dates.from }),
     ...(dates.to && { date_to: dates.to }),
     ...(provider && { provider }),
@@ -221,11 +199,12 @@ function UsageRecords({
   const rows = records?.pages[pagination.page]?.items ?? [];
   // 只在首次进入指定范围时显示明细。慢请求和定时刷新不能打断用户筛选。
   const results = useRef<HTMLDivElement>(null);
+  const stateFilter = useRef<HTMLSelectElement>(null);
   const handled = useRef<string | null>(null);
   const loading = usage.isFetching || usage.isPending;
   const single = reservation !== null && rows.length === 1 && records?.pages[0]?.total_count === 1;
   useEffect(() => {
-    if (!source || !validSource || handled.current === visit) return;
+    if ((!source && !focus) || !validSource || handled.current === visit) return;
     const stop = () => {
       handled.current = visit;
     };
@@ -235,14 +214,37 @@ function UsageRecords({
         window.addEventListener(event, stop, { capture: true, signal: controller.signal });
       return () => controller.abort();
     }
-    stop();
     const body = results.current;
     if (!body || usage.isError) return;
+    if (focus) {
+      const page = records?.pages.findIndex((p) =>
+        p.items.some(
+          (item) => item.reservation_id === focus.reservation && item.task_id === focus.task,
+        ),
+      );
+      if (page != null && page >= 0 && page !== pagination.page) {
+        pagination.goToLoadedPage(page);
+        return;
+      }
+      stop();
+      const row = body.querySelector<HTMLElement>('[data-reservation="' + focus.reservation + '"]');
+      const link = row?.querySelector<HTMLAnchorElement>(
+        focus.link === "task" ? "[data-task-cell] a" : "[data-billing-call]",
+      );
+      if (page == null || page < 0 || !link) {
+        setNotFound(visit);
+        return;
+      }
+      link.focus({ preventScroll: true });
+      link.scrollIntoView({ block: "center" });
+      return;
+    }
+    stop();
     // 只有单笔预留可直接聚焦「定位调用」。任务范围只滚到明细。
     const link = single ? body.querySelector<HTMLAnchorElement>("[data-billing-call]") : null;
     link?.focus({ preventScroll: true });
     (link ?? body.querySelector("tbody tr") ?? body).scrollIntoView({ block: "center" });
-  }, [visit, source, validSource, loading, usage.isError, single]);
+  }, [visit, source, validSource, loading, usage.isError, single, focus, records, pagination]);
   if (!validSource)
     return (
       <section aria-label="调用记录" className="surface-panel">
@@ -261,281 +263,323 @@ function UsageRecords({
     ...new Set([...data.providers.map((item) => item.provider), ...(provider ? [provider] : [])]),
   ];
   return (
-    <section aria-label="调用记录" className="surface-panel relative overflow-clip">
-      <PanelTitle
-        icon={Activity}
-        title="调用记录"
-        summary={
-          records ? (
-            <span className="text-xs tabular-nums text-secondary">
-              共 {records.pages[0]?.total_count ?? 0} 笔
-            </span>
-          ) : null
+    <>
+      <BillingSummary
+        precision={precision}
+        onToggle={() => setPrecision(precision === "exact" ? "compact" : "exact")}
+        data={data}
+        fresh={fresh}
+        showUnknown={
+          state === "unknown"
+            ? undefined
+            : () => {
+                setFilters({ ...filters, state: "unknown" });
+                stateFilter.current?.focus();
+              }
         }
       />
-      <div ref={measureToolbar} className="list-toolbar grid gap-2">
-        {source && (
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Button
-              variant="ghost"
-              size="compact"
-              className="min-w-0 max-w-full justify-self-start bg-accent-soft text-accent hover:bg-accent/15"
-              aria-label={reservation ? "移除预留范围" : "移除任务范围"}
-              title={source}
-              onClick={() => removeSource()}
-            >
-              <span className="shrink-0">
-                {mismatch
-                  ? reservation
-                    ? "预留编号"
-                    : "任务编号"
-                  : reservation
-                    ? "已按预留编号定位"
-                    : "已按任务编号筛选"}
+      <section aria-label="调用记录" className="surface-panel relative overflow-clip">
+        <PanelTitle
+          icon={Activity}
+          title="调用记录"
+          summary={
+            records ? (
+              <span className="text-xs tabular-nums text-secondary">
+                共 {records.pages[0]?.total_count ?? 0} 笔
               </span>
-              <span className="truncate">{source}</span>
-              <X aria-hidden className="shrink-0" />
-            </Button>
-            {(hasUsageFilters(saved) || ordinaryPage.page > 0) && (
-              <Button size="compact" variant="ghost" onClick={() => removeSource(true)}>
-                恢复之前的筛选
+            ) : null
+          }
+        />
+        <div ref={measureToolbar} className="list-toolbar grid gap-2">
+          {source && (
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Button
+                variant="ghost"
+                size="compact"
+                className="min-w-0 max-w-full justify-self-start bg-accent-soft text-accent hover:bg-accent/15"
+                aria-label={reservation ? "移除预留范围" : "移除任务范围"}
+                title={source}
+                onClick={() => removeSource()}
+              >
+                <span className="shrink-0">
+                  {mismatch
+                    ? reservation
+                      ? "预留编号"
+                      : "任务编号"
+                    : reservation
+                      ? "已按预留编号定位"
+                      : "已按任务编号筛选"}
+                </span>
+                <span className="truncate">{source}</span>
+                <X aria-hidden className="shrink-0" />
               </Button>
-            )}
+              {(hasUsageFilters(saved) || ordinaryPage.page > 0) && (
+                <Button size="compact" variant="ghost" onClick={() => removeSource(true)}>
+                  恢复之前的筛选
+                </Button>
+              )}
+            </div>
+          )}
+          <div className="grid min-w-0 gap-2 @2xl:flex @2xl:items-center">
+            <SearchInput
+              key={scopeKey || "normal"}
+              label="搜索调用记录"
+              placeholder="搜索服务、模型、任务、直播标题或博主"
+              maxLength={source ? maxQueryLength - source.length - 1 : maxQueryLength}
+              value={search}
+              onChange={(value) => setFilters({ ...filters, search: value })}
+            />
+            <DateRangePicker
+              label="调用日期（北京时间）"
+              value={dates}
+              onChange={(value) => setFilters({ ...filters, dates: value })}
+            />
           </div>
-        )}
-        <div className="grid min-w-0 gap-2 @2xl:flex @2xl:items-center">
-          <SearchInput
-            key={scopeKey || "normal"}
-            label="搜索调用记录"
-            placeholder="搜索服务、模型、任务、直播标题或博主"
-            maxLength={source ? maxQueryLength - source.length - 1 : maxQueryLength}
-            value={search}
-            onChange={(value) => setFilters({ ...filters, search: value })}
-          />
-          <DateRangePicker
-            label="调用日期（北京时间）"
-            value={dates}
-            onChange={(value) => setFilters({ ...filters, dates: value })}
-          />
-        </div>
-        <div className="grid grid-cols-2 gap-2 @md:grid-cols-3 @2xl:flex @2xl:items-center [&_select]:min-w-0 [&_select]:w-full [&>span]:min-w-0 [&>span]:flex-1">
-          <Select
-            aria-label="任务类型"
-            value={kind}
-            onChange={(e) => setFilters({ ...filters, kind: e.target.value })}
-          >
-            <option value="">全部类型</option>
-            {billableTaskKindGroups.map((group) => (
-              <optgroup key={group.id} label={group.label}>
-                <option value={group.id}>全部{group.label}</option>
-                {group.kinds.map((value) => (
-                  <option key={value} value={value}>
-                    {taskKinds[value]}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </Select>
-          <Select
-            aria-label="供应商"
-            value={provider}
-            onChange={(e) => setFilters({ ...filters, provider: e.target.value })}
-          >
-            <option value="">全部供应商</option>
-            {providers.map((key) => (
-              <option key={key} value={key}>
-                {providerNames[key] ?? key}
-              </option>
-            ))}
-          </Select>
-          <Select
-            aria-label="结算状态"
-            value={state}
-            onChange={(e) => setFilters({ ...filters, state: e.target.value as typeof state })}
-          >
-            <option value="">全部状态</option>
-            {Object.entries(stateNames).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </Select>
-          <div className="col-span-2 flex items-center justify-end gap-2 @md:col-span-3">
-            {clearable && (
+          <div className="grid grid-cols-2 gap-2 @md:grid-cols-3 @2xl:flex @2xl:items-center [&_select]:min-w-0 [&_select]:w-full [&>span]:min-w-0 [&>span]:flex-1">
+            <Select
+              aria-label="任务类型"
+              value={kind}
+              onChange={(e) => setFilters({ ...filters, kind: e.target.value })}
+            >
+              <option value="">全部类型</option>
+              {billableTaskKindGroups.map((group) => (
+                <optgroup key={group.id} label={group.label}>
+                  <option value={group.id}>全部{group.label}</option>
+                  {group.kinds.map((value) => (
+                    <option key={value} value={value}>
+                      {taskKinds[value]}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </Select>
+            <Select
+              aria-label="供应商"
+              value={provider}
+              onChange={(e) => setFilters({ ...filters, provider: e.target.value })}
+            >
+              <option value="">全部供应商</option>
+              {providers.map((key) => (
+                <option key={key} value={key}>
+                  {providerNames[key] ?? key}
+                </option>
+              ))}
+            </Select>
+            <Select
+              ref={stateFilter}
+              aria-label="结算状态"
+              value={state}
+              onChange={(e) => setFilters({ ...filters, state: e.target.value as typeof state })}
+            >
+              <option value="">全部状态</option>
+              {Object.entries(stateNames).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+            <div className="col-span-2 flex items-center justify-end gap-2 @md:col-span-3">
+              {clearable && (
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  onClick={() => setFilters(initialUsageFilters)}
+                >
+                  清除筛选
+                </Button>
+              )}
               <Button
                 size="compact"
-                variant="ghost"
-                onClick={() => setFilters(initialUsageFilters)}
+                loading={usage.isRefetching}
+                disabled={usage.isFetching || searching}
+                onClick={() => void client.invalidateQueries({ queryKey: root })}
               >
-                清除筛选
+                <RefreshCw aria-hidden />
+                刷新记录
               </Button>
-            )}
-            <Button
-              size="compact"
-              loading={usage.isRefetching}
-              disabled={usage.isFetching || searching}
-              onClick={() => void client.invalidateQueries({ queryKey: root })}
-            >
-              <RefreshCw aria-hidden />
-              刷新记录
-            </Button>
+            </div>
           </div>
         </div>
-      </div>
-      <p className="px-4 pt-3 text-xs leading-5 text-secondary">
-        按北京时间的调用时间倒序显示。Token
-        为输入与输出之和，音频按时长统计。预留上限和按供应商用量计价的金额均不代表实际扣款。
-      </p>
-      {(mismatch || (usage.isError && (!records || !usage.isFetchNextPageError))) && (
-        <div className="px-4 py-3">
-          <ReadFailure
-            name="调用记录"
-            message={mismatch ? "调用记录与来源编号不匹配，请重试或移除范围。" : undefined}
-            stale={!!records}
-            retrying={usage.isFetching}
-            retry={() => void usage.refetch()}
+        <p className="px-4 pt-3 text-xs leading-5 text-secondary">
+          按北京时间的调用日期筛选，与入账日期可能不同。缓存已包含在输入 Token 中。
+        </p>
+        {notFound === visit && records && (
+          <p role="status" className="px-4 pt-3 text-sm text-warning">
+            当前已加载的账单中未找到原调用，已保留筛选条件。
+          </p>
+        )}
+        {grouping || data.settlements || records?.pages[0]?.totals?.length ? (
+          <UsageBreakdown
+            precision={precision}
+            page={searching ? undefined : records?.pages[0]}
+            grouping={grouping}
+            onChange={setGrouping}
           />
-        </div>
-      )}
-      {usage.isPending || searching ? (
-        <div className="px-4 py-6">
-          <InlineLoading label="读取调用记录" />
-        </div>
-      ) : (
-        records && (
-          <div ref={results} className="[overflow-wrap:anywhere]">
-            {rows.length ? (
-              <table
-                aria-label="调用记录"
-                className="data-table w-full table-fixed text-left @max-4xl:block"
-              >
-                <thead className="column-heading bg-surface-muted text-xs text-secondary @max-4xl:sr-only">
-                  <tr>
-                    <th className="w-44 px-4 py-3">时间</th>
-                    <th className="w-34 px-3 py-3">服务</th>
-                    <th className="px-3 py-3">任务</th>
-                    <th className="w-22 px-2 py-3">状态</th>
-                    <th className="w-34 px-2 py-3 text-right">用量</th>
-                    <th className="w-44 px-4 py-3 text-right">费用</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border @max-4xl:block [&_tr:hover]:bg-surface-muted/40">
-                  {rows.map((item) => (
-                    <tr
-                      key={item.reservation_id}
-                      className="align-top @max-4xl:grid @max-4xl:grid-cols-[auto_minmax(0,1fr)] @max-4xl:items-start @max-4xl:gap-x-3 @max-4xl:gap-y-2 @max-4xl:px-4 @max-4xl:py-3 @max-4xl:[&_td]:p-0"
-                    >
-                      <td className="py-3 pr-1 pl-4 text-xs leading-5 text-secondary @max-4xl:col-span-2 @max-4xl:flex @max-4xl:flex-wrap @max-4xl:items-center @max-4xl:justify-between @max-4xl:gap-x-2">
-                        <time
-                          dateTime={item.created_at}
-                          title={formatBeijingTime(item.created_at, "exact")}
-                        >
-                          {formatBeijingTime(item.created_at, precision)}
-                        </time>
-                        <p className="mt-0.5 text-xs">
-                          <Reservation item={item} />
-                        </p>
-                      </td>
-                      <td className="px-3 py-3 @max-4xl:col-span-2 @max-4xl:flex @max-4xl:flex-wrap @max-4xl:items-baseline @max-4xl:gap-x-2">
-                        <p className="font-medium">
-                          {providerNames[item.provider] ?? item.provider}
-                        </p>
-                        <p className="mt-0.5 text-xs text-muted">{item.model_id}</p>
-                      </td>
-                      <td className="px-3 py-3 @max-4xl:col-span-2">
-                        <span className="sr-only @4xl:hidden">任务 </span>
-                        <TaskCell item={item} />
-                      </td>
-                      <td className="px-2 py-3">
-                        <StatusBadge
-                          className="whitespace-nowrap"
-                          tone={
-                            item.state === "settled"
-                              ? "success"
-                              : item.state === "unknown"
-                                ? "warning"
-                                : "neutral"
-                          }
-                        >
-                          {stateNames[item.state] ?? item.state}
-                        </StatusBadge>
-                      </td>
-                      <td className="px-2 py-3 text-right tabular-nums">
-                        <span className="text-muted @4xl:hidden">用量 </span>
-                        {formatUsage(item.tokens, item.audio_seconds, precision)}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums @max-4xl:col-span-2">
-                        <span className="text-muted @4xl:hidden">费用 </span>
-                        {item.actual_amount !== null ? (
-                          <>
-                            <span
-                              title={formatMoney(item.actual_amount, item.currency, "exact")}
-                              className="font-medium"
-                            >
-                              {formatMoney(item.actual_amount, item.currency, precision)}
-                            </span>
-                            {item.cost_sources?.map(({ source, amount }, _, sources) => (
-                              <p key={source} className="mt-0.5 text-xs text-secondary">
-                                {costSourceLabels[source]}
-                                {sources.length > 1 && (
-                                  <span className="block">
-                                    {formatMoney(amount, item.currency, precision)}
-                                  </span>
-                                )}
-                              </p>
-                            ))}
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                        {["reserved", "submitted", "unknown"].includes(item.state) && (
-                          <p className="mt-0.5 text-xs text-muted">
-                            预留上限 {formatMoney(item.estimated_amount, item.currency, precision)}
-                          </p>
-                        )}
-                        {item.state === "unknown" && (
-                          <p className="mt-1 whitespace-normal text-xs text-warning">
-                            {billingCheckAdvice}
-                          </p>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <EmptyState
-                compact
-                title={source || clearable ? "没有匹配的调用记录" : "暂无真实外部服务费用记录。"}
-                action={
-                  source ? (
-                    <TaskReturn taskId={reservation ? originalTask : source} />
-                  ) : clearable ? (
-                    <Button
-                      size="compact"
-                      variant="ghost"
-                      onClick={() => setFilters(initialUsageFilters)}
-                    >
-                      清除筛选
-                    </Button>
-                  ) : undefined
-                }
-              />
-            )}
+        ) : null}
+        {(mismatch || (usage.isError && (!records || !usage.isFetchNextPageError))) && (
+          <div className="px-4 py-3">
+            <ReadFailure
+              name="调用记录"
+              message={mismatch ? "调用记录与来源编号不匹配，请重试或移除范围。" : undefined}
+              stale={!!records}
+              retrying={usage.isFetching}
+              retry={() => void usage.refetch()}
+            />
           </div>
-        )
-      )}
-      {!searching && records && (pagination.controls.count ?? 0) > 1 && (
-        <div className="border-t border-border px-4 py-3">
-          <Pagination {...pagination.controls} />
-        </div>
-      )}
-    </section>
+        )}
+        {usage.isPending || searching ? (
+          <div className="px-4 py-6">
+            <InlineLoading label="读取调用记录" />
+          </div>
+        ) : (
+          records && (
+            <div ref={results} className="[overflow-wrap:anywhere]">
+              {rows.length ? (
+                <table
+                  aria-label="调用记录"
+                  className="data-table w-full table-fixed text-left @max-4xl:block"
+                >
+                  <thead className="column-heading bg-surface-muted text-xs text-secondary @max-4xl:sr-only">
+                    <tr>
+                      <th className="w-44 px-4 py-3">时间</th>
+                      <th className="w-34 px-3 py-3">服务</th>
+                      <th className="px-3 py-3">任务</th>
+                      <th className="w-22 px-2 py-3">状态</th>
+                      <th className="w-34 px-2 py-3 text-right">用量</th>
+                      <th className="w-44 px-4 py-3 text-right">费用</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border @max-4xl:block [&_tr:hover]:bg-surface-muted/40">
+                    {rows.map((item) => (
+                      <tr
+                        key={item.reservation_id}
+                        data-reservation={item.reservation_id}
+                        className="align-top @max-4xl:grid @max-4xl:grid-cols-[auto_minmax(0,1fr)] @max-4xl:items-start @max-4xl:gap-x-3 @max-4xl:gap-y-2 @max-4xl:px-4 @max-4xl:py-3 @max-4xl:[&_td]:p-0"
+                      >
+                        <td className="py-3 pr-1 pl-4 text-xs leading-5 text-secondary @max-4xl:col-span-2 @max-4xl:flex @max-4xl:flex-wrap @max-4xl:items-center @max-4xl:justify-between @max-4xl:gap-x-2">
+                          <time
+                            dateTime={item.created_at}
+                            title={formatBeijingTime(item.created_at, "exact")}
+                          >
+                            {formatBeijingTime(item.created_at, precision)}
+                          </time>
+                          <p className="mt-0.5 text-xs">
+                            <Reservation item={item} />
+                          </p>
+                        </td>
+                        <td className="px-3 py-3 @max-4xl:col-span-2 @max-4xl:flex @max-4xl:flex-wrap @max-4xl:items-baseline @max-4xl:gap-x-2">
+                          <p className="font-medium">
+                            {providerNames[item.provider] ?? item.provider}
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted">{item.model_id}</p>
+                        </td>
+                        <td data-task-cell="" className="px-3 py-3 @max-4xl:col-span-2">
+                          <span className="sr-only @4xl:hidden">任务 </span>
+                          <TaskCell item={item} />
+                          {isBillingId(item.task_id) && item.live_started_at && (
+                            <p className="mt-1 text-xs text-secondary">
+                              开播 {formatBeijingTime(item.live_started_at, precision)}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-2 py-3">
+                          <StatusBadge
+                            className="whitespace-nowrap"
+                            tone={
+                              item.state === "settled"
+                                ? "success"
+                                : item.state === "unknown"
+                                  ? "warning"
+                                  : "neutral"
+                            }
+                          >
+                            {stateNames[item.state] ?? item.state}
+                          </StatusBadge>
+                        </td>
+                        <td className="px-2 py-3 text-right tabular-nums">
+                          <span className="text-muted @4xl:hidden">用量 </span>
+                          {formatUsage(item.tokens, item.audio_seconds, precision)}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums @max-4xl:col-span-2">
+                          <span className="text-muted @4xl:hidden">费用 </span>
+                          {item.state === "settled" && item.actual_amount !== null ? (
+                            <>
+                              <span
+                                title={formatMoney(item.actual_amount, item.currency, "exact")}
+                                className="font-medium"
+                              >
+                                {formatMoney(item.actual_amount, item.currency, precision)}
+                              </span>
+                              {item.cost_sources?.map(({ source, amount }, _, sources) => (
+                                <p key={source} className="mt-0.5 text-xs text-secondary">
+                                  {costSourceLabels[source]}
+                                  {sources.length > 1 && (
+                                    <span className="block">
+                                      {formatMoney(amount, item.currency, precision)}
+                                    </span>
+                                  )}
+                                </p>
+                              ))}
+                            </>
+                          ) : item.state === "unknown" ? (
+                            "金额未确认"
+                          ) : item.state === "released" ? (
+                            "预留已释放"
+                          ) : (
+                            "尚未结算"
+                          )}
+                          {["reserved", "submitted", "unknown"].includes(item.state) && (
+                            <p className="mt-0.5 text-xs text-muted">
+                              预留上限{" "}
+                              {formatMoney(item.estimated_amount, item.currency, precision)}
+                            </p>
+                          )}
+                          {item.state === "unknown" && (
+                            <p className="mt-1 whitespace-normal text-xs text-warning">
+                              {billingCheckAdvice}
+                            </p>
+                          )}
+                          <div>
+                            <BillEvidence item={item} />
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <EmptyState
+                  compact
+                  title={source || clearable ? "没有匹配的调用记录" : "暂无真实外部服务费用记录。"}
+                  action={
+                    source ? (
+                      <TaskReturn taskId={reservation ? originalTask : source} />
+                    ) : clearable ? (
+                      <Button
+                        size="compact"
+                        variant="ghost"
+                        onClick={() => setFilters(initialUsageFilters)}
+                      >
+                        清除筛选
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              )}
+            </div>
+          )
+        )}
+        {!searching && records && (pagination.controls.count ?? 0) > 1 && (
+          <div className="border-t border-border px-4 py-3">
+            <Pagination {...pagination.controls} />
+          </div>
+        )}
+      </section>
+    </>
   );
 }
 
 export function BillingPage() {
-  const [precision, setPrecision] = useState<DisplayPrecision>("compact");
   const query = useQuery({
     queryKey: root,
     queryFn: ({ signal }) => loadExternalServices(signal),
@@ -558,12 +602,15 @@ export function BillingPage() {
     );
   return (
     <div className="@container space-y-4">
-      <UsageSummary
-        budget={data.budget}
-        precision={precision}
-        onToggle={() => setPrecision(precision === "compact" ? "exact" : "compact")}
-      />
-      <UsageRecords data={data} precision={precision} />
+      {(query.isError || query.isPaused) && (
+        <ReadFailure
+          name="用量与费用"
+          stale
+          retry={() => void query.refetch()}
+          retrying={query.isFetching}
+        />
+      )}
+      <UsageRecords data={data} fresh={query.isSuccess && !query.isPaused} />
     </div>
   );
 }

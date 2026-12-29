@@ -1,9 +1,13 @@
+import { moneyUnits } from "./moneyUnits";
 import { PanelHeading } from "../../components/PanelHeader";
 import { Settings2 } from "lucide-react";
 import { Pagination } from "../../components/Pagination";
 import { usePagination } from "../../lib/usePagination";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { readinessTone, versionStatus } from "./configReadiness";
+import { runtimeChanges } from "./runtimeChanges";
+import { useTabState } from "../../stores/tabState";
+import { useId, useState } from "react";
 import {
   loadRuntimeConfig,
   publishRuntimeConfig,
@@ -27,11 +31,6 @@ type PriceTier = "peak" | "off_peak";
 type PriceField = keyof ChatTariff["peak"];
 const beijingOffsetMs = 8 * 60 * 60 * 1000;
 const weekdayNames = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
-
-function moneyUnits(value: string): bigint {
-  const [whole = "0", fraction = ""] = value.split(".");
-  return BigInt(whole) * 100_000_000n + BigInt(fraction.padEnd(8, "0") || "0");
-}
 
 function beijingInput(iso: string): string {
   if (!iso) return "";
@@ -135,26 +134,56 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
     tariff: null,
   };
   const client = useQueryClient();
-  const { csrfToken } = useSession();
-  const [base, setBase] = useState(revision);
-  const [values, setValues] = useState(initial);
-  const [holidayText, setHolidayText] = useState(initial.tariff?.public_holidays.join(", ") ?? "");
+  const { csrfToken, isCurrentSession } = useSession();
+  const historyId = useId();
+  const [draft, saveDraft] = useTabState<{
+    base: number;
+    values: RuntimeServiceValues;
+    holidays: string;
+    history: string;
+  } | null>("service-runtime-draft:" + key, null);
+  const base = draft?.base ?? revision;
+  const values = draft?.values ?? initial;
+  const holidayText = draft?.holidays ?? initial.tariff?.public_holidays.join(", ") ?? "";
+  const history = draft?.history ?? "";
   const [confirm, setConfirm] = useState(false);
-  const [history, setHistory] = useState("");
-  const historyPage = usePagination(versions, "services.runtime.history.page", key, 10);
+  const [replaceWith, setReplaceWith] = useState<RuntimeServiceState["published"] | null>(null);
+  const [publishKey, setPublishKey] = useState(newIdempotencyKey);
+  const historyPage = usePagination(versions, "services.runtime.history.page." + key, key, 10);
   const selectedHistory = versions.find((item) => String(item.revision) === history);
-  const [notice, setNotice] = useState("");
+  const [published, setPublished] = useState<number | null>(null);
+  const mutationKey = ["save-draft", "service-runtime-draft:" + key];
+  const saving = useIsMutating({ mutationKey }) > 0;
+  const status = versionStatus(revision, state?.loaded_revision ?? null);
   const mutation = useMutation({
+    mutationKey,
     mutationFn: (idempotencyKey: string) =>
       publishRuntimeConfig(key, { base_revision: base, values }, csrfToken, idempotencyKey),
     onSuccess: async (version) => {
-      setBase(version.revision);
-      setValues(version.values);
-      setHolidayText(version.values.tariff?.public_holidays.join(", ") ?? "");
+      if (!isCurrentSession()) return;
+      client.setQueryData<RuntimeServiceState[]>(configQuery, (previous) => {
+        if (!previous) return previous;
+        const old = previous.find((s) => s.key === key);
+        if (old && old.published.revision >= version.revision) return previous;
+        return [
+          ...previous.filter((s) => s.key !== key),
+          {
+            key,
+            published: version,
+            loaded_revision: old?.loaded_revision ?? null,
+            versions: [version, ...(old?.versions ?? [])],
+          },
+        ];
+      });
+      saveDraft(null);
       setConfirm(false);
-      setHistory("");
-      setNotice(`V${version.revision} 已发布，等待后台切换到新配置。`);
+      setPublished(version.revision);
+      setPublishKey(newIdempotencyKey());
       await client.invalidateQueries({ queryKey: ["external-services"] });
+    },
+    onError: () => {
+      setConfirm(false);
+      if (isCurrentSession()) void client.invalidateQueries({ queryKey: configQuery });
     },
   });
   const asr = key === "deepseek.asr";
@@ -170,16 +199,38 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
   const valid =
     /^[^:\s]{1,128}$/.test(values.price_version) &&
     (asr ? priceValid(values.rate_per_hour ?? "") : chatValid);
-  const dirty = JSON.stringify(values) !== JSON.stringify(initial);
+  const changes = runtimeChanges(initial, values);
   const stale = base !== revision;
+  const dirty = !!draft;
   const change = () => {
     setConfirm(false);
-    setNotice("");
+    setReplaceWith(null);
+    setPublished(null);
+    setPublishKey(newIdempotencyKey());
     mutation.reset();
+  };
+  const setValues = (next: RuntimeServiceValues, raw = holidayText) => {
+    saveDraft(
+      !stale && JSON.stringify(next) === JSON.stringify(initial) && parseHolidays(raw) !== null
+        ? null
+        : { base, values: next, holidays: raw, history },
+    );
+  };
+  const loadHistory = (version: RuntimeServiceState["published"]) => {
+    change();
+    saveDraft(
+      version.revision === revision
+        ? null
+        : {
+            base: revision,
+            values: version.values,
+            history: String(version.revision),
+            holidays: version.values.tariff?.public_holidays.join(", ") ?? "",
+          },
+    );
   };
   const activateTariff = () => {
     change();
-    setHolidayText("");
     setValues({
       ...values,
       tariff: {
@@ -231,21 +282,27 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
         </PanelHeading>
         <div className="flex flex-wrap items-center gap-2">
           <Badge>{revision ? "已发布 V" + String(revision) : "尚未定价"}</Badge>
-          <StatusBadge tone={state?.loaded_revision === revision ? "success" : "warning"}>
-            {state?.loaded_revision === revision
-              ? `后台已使用 V${state.loaded_revision}`
-              : state?.loaded_revision
-                ? `仍在使用 V${state.loaded_revision} · 新版本待生效`
-                : revision
-                  ? "等待后台切换"
-                  : "未发布"}
+          <StatusBadge tone={readinessTone(status)}>
+            {status === "配置异常"
+              ? "加载版本异常，请重新核对"
+              : state && status === "已生效"
+                ? `后台已使用 V${state.loaded_revision}`
+                : state?.loaded_revision
+                  ? `仍在使用 V${state.loaded_revision} · 新版本待生效`
+                  : revision
+                    ? "等待后台切换"
+                    : "未发布"}
           </StatusBadge>
         </div>
       </div>
       <p className="mt-2 text-xs text-secondary">
-        高峰未命中输入价和输出价用于预留上限。聊天分时与缓存价目按版本保存，发布并加载后生效。
+        {asr ? "转写按音频时长计费。" : "高峰未命中输入价和输出价用于预留上限。"}
+        发布后由后台加载，历史任务和已结算费用不重算。
       </p>
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 [&_select]:min-w-0 [&_select]:w-full">
+      <fieldset
+        disabled={saving}
+        className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2 [&_select]:min-w-0 [&_select]:w-full"
+      >
         <label className="grid min-w-0 gap-1.5 text-sm font-medium">
           <span>模型</span>
           <Input
@@ -444,8 +501,13 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
                     onChange={(event) => {
                       const raw = event.target.value;
                       const parsed = parseHolidays(raw);
-                      setHolidayText(raw);
-                      if (parsed) updateTariff({ ...tariff, public_holidays: parsed });
+                      change();
+                      setValues(
+                        parsed
+                          ? { ...values, tariff: { ...tariff, public_holidays: parsed } }
+                          : values,
+                        raw,
+                      );
                     }}
                   />
                 </label>
@@ -469,7 +531,7 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
             ? "录音声音偏小时可尝试音量增强，原录音保持不变。"
             : "只有发送到接收完整处于同一时段且缓存用量一致时才采用对应低价；跨时段、未生效或分类缺失按高峰未命中上限标记估算。未登记的节假日按工作日处理，不会少记费用。"}
         </p>
-      </div>
+      </fieldset>
       {dirty && !valid && (
         <p role="alert" className="mt-3 text-sm text-danger">
           {asr
@@ -480,21 +542,20 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
       <div className="mt-4 flex flex-wrap items-end justify-between gap-3 border-t border-border pt-4">
         {versions.length > 0 && (
           <div className="grid min-w-0 max-w-full gap-1.5 text-sm font-medium [&_select]:w-full [&_select]:min-w-0 [&_select]:truncate">
-            <label htmlFor="runtime-history">历史运行配置</label>
+            <label htmlFor={historyId}>历史运行配置</label>
             <Select
-              id="runtime-history"
+              id={historyId}
+              disabled={saving}
               aria-label="历史运行配置"
               value={history}
               onChange={(e) => {
                 const selected = e.target.value;
-                setHistory(selected);
                 const version = versions.find((item) => String(item.revision) === selected);
-                if (version) {
-                  change();
-                  setBase(revision);
-                  setValues(version.values);
-                  setHolidayText(version.values.tariff?.public_holidays.join(", ") ?? "");
-                }
+                if (!version) return;
+                if (dirty) {
+                  setConfirm(false);
+                  setReplaceWith(version);
+                } else loadHistory(version);
               }}
             >
               <option value="">载入历史参数</option>
@@ -516,13 +577,10 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
         <div className="ml-auto flex flex-wrap justify-end gap-2">
           {dirty && (
             <Button
-              disabled={mutation.isPending}
+              disabled={saving}
               onClick={() => {
                 change();
-                setValues(initial);
-                setHolidayText(initial.tariff?.public_holidays.join(", ") ?? "");
-                setBase(revision);
-                setHistory("");
+                saveDraft(null);
               }}
             >
               重置参数
@@ -530,7 +588,9 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
           )}
           <Button
             variant="primary"
-            disabled={!valid || !dirty || stale || mutation.isPending || confirm}
+            disabled={
+              !valid || !dirty || !changes.length || stale || saving || confirm || !!replaceWith
+            }
             onClick={() => setConfirm(true)}
           >
             发布运行配置
@@ -539,32 +599,61 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
       </div>
       {stale && (
         <p role="alert" className="mt-3 text-sm text-warning">
-          已有新版本，请关闭明细后重新打开。
+          当前已发布 V{revision}，编辑基线为 V{base}
+          。已保留输入，请核对差异后重置参数或重新载入历史版本。
         </p>
       )}
-      {confirm && (
+      {replaceWith && (
+        <div role="alert" className="mt-3 space-y-2 text-sm">
+          <p>载入 V{replaceWith.revision} 会覆盖未发布的参数，当前密钥不变。</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button onClick={() => setReplaceWith(null)}>保留修改</Button>
+            <Button variant="danger" onClick={() => loadHistory(replaceWith)}>
+              确认载入参数
+            </Button>
+          </div>
+        </div>
+      )}
+      {dirty && changes.length > 0 && (
+        <div className="mt-3 rounded-lg bg-surface-muted p-3 text-xs leading-5">
+          <p className="font-medium">
+            未发布修改 · 对比{revision ? "已发布 V" + String(revision) : "初始参数"}
+          </p>
+          {changes.map((change) => (
+            <p className="wrap-anywhere text-secondary" key={change.field}>
+              {change.field} · {change.from} → {change.to}
+            </p>
+          ))}
+        </div>
+      )}
+      {confirm && dirty && (
         <div className="mt-3 rounded-md border border-border bg-surface-muted p-3">
           <p className="text-sm">
-            确认发布新的运行配置？现有授权范围仍然生效，加载前保留当前运行版本。
+            确认将{values.model_id}{" "}
+            的参数发布为新版本？加载前保留原运行版本，现有授权和共享密钥不变。
           </p>
           <div className="mt-3 flex flex-wrap justify-end gap-2">
-            <Button disabled={mutation.isPending} onClick={() => setConfirm(false)}>
+            <Button disabled={saving} onClick={() => setConfirm(false)}>
               继续编辑
             </Button>
             <Button
               variant="primary"
-              loading={mutation.isPending}
-              disabled={stale || !valid}
-              onClick={() => mutation.mutate(newIdempotencyKey())}
+              loading={saving}
+              disabled={stale || !valid || saving || !changes.length}
+              onClick={() => mutation.mutate(publishKey)}
             >
               确认发布运行配置
             </Button>
           </div>
         </div>
       )}
-      {notice && (
-        <p role="status" className="mt-3 text-sm text-success">
-          {notice}
+      {published !== null && published === revision && (
+        <p role="status" className="mt-3 text-sm text-secondary">
+          {status === "配置异常"
+            ? "已发布，后台加载版本异常。"
+            : status === "已生效"
+              ? "V" + String(published) + " 已发布并加载。"
+              : "V" + String(published) + " 已发布，等待后台切换到新配置。"}
         </p>
       )}
       {mutation.error && (
@@ -582,7 +671,7 @@ export function ServiceRuntimeConfig({ serviceKey }: { serviceKey: RuntimeServic
     queryFn: ({ signal }) => loadRuntimeConfig(signal),
   });
   if (query.isPending) return <InlineLoading label="正在读取运行配置" />;
-  if (query.isError)
+  if (query.isError || query.isPaused)
     return (
       <ReadFailure
         name="运行配置"
@@ -597,6 +686,14 @@ export function ServiceRuntimeConfig({ serviceKey }: { serviceKey: RuntimeServic
       <p className="rounded-lg border border-border p-3 text-sm text-secondary">
         待迁移现有运行配置。
       </p>
+    );
+  if (state && state.published.key !== serviceKey)
+    return (
+      <ReadFailure
+        name="运行配置"
+        message="返回的服务标识与当前配置不一致。"
+        retry={() => void query.refetch()}
+      />
     );
   return <RuntimeForm state={state} />;
 }
