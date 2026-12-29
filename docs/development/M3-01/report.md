@@ -210,3 +210,13 @@ V5 详述保留首本书往事、定价与年关结算。V6 详述仅留下券�
 - 回滚无需迁移：重新通过只读门禁后，用发布目录 `previous-index.html` 原子恢复 Web 当前挂载的 `index.html`，再用 `backup-current/assets/hls-CYX9ichZ.js.map` 恢复被覆盖的原 sourcemap；本轮新增的哈希资源可保留。恢复首页 SHA-256 应回到 `707c9bf09191e8c3a8e4f14dd8fa01b2daab24595948df35fda3d5abbfca09bb`。
 
 代码、离线回归与正式 Web 发布均完成；登录后的正式页面目视核对仍未执行，后续发布或回滚继续先过只读录制门禁。
+
+## 2026-12-29 模型设置与新建 A/B 评测（UI-018）
+
+本轮从 `a94ce7ad` 核对截图中的 PT-003 和 PT-010。原抽屉把总额、来源及金额拼进同一段文字，在半宽卡片内拆行。现在按模型和币种分别列出用量、合计及对应来源金额，沿用原金额格式与来源名称。任务中心与账单页保留原来的文字格式。模型参数集中编辑，人工对照保持展开，修改和保存失败在底部提示。A/B 弹窗标明基线和候选版本，提示两次调用共用额度，离线输出并排对照，窄屏按 A、B 顺序排列。见[页面说明](../../design/ui-ux/prompts.md)。
+
+- 在 `apps/web` 运行 `pnpm typecheck`、`pnpm lint`、改动文件 `pnpm exec prettier --check`，以及仓库根目录对 `apps/web/scripts/test_prompts_browser.py` 运行 Ruff 检查和格式检查，均退出 0。
+- 使用临时构建和合成接口，在保留沙箱的 Chrome 检查 PT-003 和 PT-010。1280×850、820×600（深色、减少动效）、390×844、320×700 共 8 组通过。检查金额、来源、横向溢出、阶段键盘切换、关闭返回、离线输出聚焦及底部操作。临时截图和日志位于 `/private/tmp/finintel-prompts.3pDE8Q`。
+- `pnpm exec vitest run --maxWorkers=1` 首轮退出 1，1567/1571 通过。标签恢复、授权刷新及删除入口共 4 例失败，提示词相关测试均通过。原参数追加 `src/App.test.tsx src/components/AuthorizationActions.test.tsx src/components/DeleteRecord.test.tsx` 独立复跑 69/69 通过，退出 0。未改这三个文件，首次失败原因未确认。
+- `bash apps/web/scripts/check_ui.sh` 构建成功，首轮 13/14 组通过，退出 1。820px 减少动效场景下，测试拉长编辑器后立即测量吸顶位置出现偏差。脚本等待高度过渡结束再测，保留原断言。用同一构建执行 `PROMPTS_WEB_DIST=<临时目录>/web backend/.venv/bin/python -B -u apps/web/scripts/test_prompts_browser.py`，1440、1280、820、390、320px 全部通过，退出 0。
+- 只改 Web 展示与反馈，复用现有组件。没有修改接口、提示词、策略保存、模型调用或费用计算。未部署，未操作录制器，无迁移，回退本次 Web 改动即可。未做真机、登录后正式环境和真实模型验收。开发 Token 不可见，本轮无供应商调用。正式验收仍保留 M2-05、AI-14、AT-011 前置与授权要求。

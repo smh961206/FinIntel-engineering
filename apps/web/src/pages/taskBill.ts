@@ -9,7 +9,7 @@ export function taskUsage(task: Task) {
     .join(" / ");
 }
 
-const labels = {
+export const costSourceLabels = {
   manual_upper_bound: "人工按上限核账（估算）",
   estimated: "定价估算",
   reported: "按供应商报告用量计价",
@@ -25,7 +25,9 @@ export function billAmount(
   const total = formatMoney(amount, currency);
   if (!sources?.length) return total + (estimated ? "（含估算）" : "");
   const parts = sources.map(({ source, amount }) =>
-    sources.length === 1 ? labels[source] : `${labels[source]} ${formatMoney(amount, currency)}`,
+    sources.length === 1
+      ? costSourceLabels[source]
+      : `${costSourceLabels[source]} ${formatMoney(amount, currency)}`,
   );
   return [total, ...parts].join(" · ");
 }

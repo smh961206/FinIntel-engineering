@@ -143,16 +143,16 @@ export function PromptModelSettings({ templateKey }: { templateKey: string }) {
           <span className="hidden sm:inline">模型设置</span>
         </Button>
       </DialogTrigger>
-      <DialogContent motion="right-sheet" className="w-[min(560px,calc(100vw-16px))]">
+      <DialogContent motion="right-sheet" className="w-[min(600px,100vw)]">
         <DialogHeader>
           <DialogTitle icon={Workflow}>模型设置</DialogTitle>
           <DialogDescription>
             {prefilled
-              ? "已预填四类推荐策略。保存后新任务使用这些设置。"
-              : "按当前提示词模板分配模型和参数。保存后新任务使用新设置。"}
+              ? "已预填四个阶段的推荐值。保存后仅对新任务生效。"
+              : "保存后仅对使用此模板的新任务生效。"}
           </DialogDescription>
         </DialogHeader>
-        <DialogBody>
+        <DialogBody className="px-4 sm:px-5">
           {checking && <InlineLoading label="读取模型设置" />}
           {query.isError && (
             <ReadFailure
@@ -190,13 +190,15 @@ export function PromptModelSettings({ templateKey }: { templateKey: string }) {
               }}
             />
           )}
-          {mutation.error && (
-            <p role="alert" className="mt-3 text-sm text-danger">
+        </DialogBody>
+        <DialogFooter className="px-4 sm:px-5">
+          {mutation.error ? (
+            <p role="alert" className="w-full text-sm wrap-anywhere text-danger">
               {mutation.error.message}
             </p>
-          )}
-        </DialogBody>
-        <DialogFooter>
+          ) : editable && dirty ? (
+            <span className="mr-auto text-xs text-warning">未保存修改</span>
+          ) : null}
           <DialogClose asChild>
             <Button>关闭</Button>
           </DialogClose>

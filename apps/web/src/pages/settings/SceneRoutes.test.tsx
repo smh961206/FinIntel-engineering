@@ -90,8 +90,11 @@ it("同一模型的多币种费用分开展示，人工上限和定价估算各�
     {
       ...row,
       currency: "CNY",
-      amount: "0.012",
-      cost_sources: [{ source: "manual_upper_bound", amount: "0.012" }],
+      amount: "7.03174052",
+      cost_sources: [
+        { source: "manual_upper_bound", amount: "0.048074" },
+        { source: "reported", amount: "6.98366652" },
+      ],
     },
     {
       ...row,
@@ -101,8 +104,16 @@ it("同一模型的多币种费用分开展示，人工上限和定价估算各�
     },
   ];
   render(<SceneRouteEditor scene={scene()} data={service} policy={policy()} update={vi.fn()} />);
-  expect(screen.getByText("¥0.012 · 人工按上限核账（估算）")).toBeVisible();
-  expect(screen.getByText("0.022 USD · 定价估算")).toBeVisible();
+  const stats = within(screen.getByRole("region", { name: "模型调用统计" }));
+  expect(stats.getByText("¥7.03174052")).toBeVisible();
+  expect(stats.getByText("人工按上限核账（估算）").nextElementSibling).toHaveTextContent(
+    "¥0.048074",
+  );
+  expect(stats.getByText("按供应商报告用量计价").nextElementSibling).toHaveTextContent(
+    "¥6.98366652",
+  );
+  expect(stats.getByText("定价估算").nextElementSibling).toHaveTextContent("0.022 USD");
+  expect(stats.getByText("¥0.00")).toBeVisible();
 });
 
 it("校对只编辑模型策略，不再显示自动校对或通用推荐说明", () => {

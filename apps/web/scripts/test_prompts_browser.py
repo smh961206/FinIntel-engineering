@@ -156,6 +156,8 @@ def verify(browser: Browser, width: int, height: int) -> None:
         viewport={"width": width, "height": height},
         is_mobile=width < 700,
         has_touch=width < 700,
+        color_scheme="dark" if width == 820 else "light",
+        reduced_motion="reduce" if width == 820 else "no-preference",
     )
     errors: list[str] = []
 
@@ -351,6 +353,42 @@ def verify(browser: Browser, width: int, height: int) -> None:
             )
         elif url.path in responses:
             route.fulfill(json=responses[url.path])
+        elif url.path == "/api/v1/external-services":
+            route.fulfill(
+                json={
+                    **cast(dict[str, object], CONFIG_STATUS_API[url.path]),
+                    "scenes": [
+                        {
+                            "code": template["key"],
+                            "name": template["name"],
+                            "integration": "pilot",
+                            "vision": False,
+                            "defaults": {
+                                "model": "flash",
+                                "thinking": False,
+                                "max_tokens": 393216,
+                                "timeout_seconds": 180,
+                                "upgrade_chars": 0,
+                                "comparisons": {},
+                            },
+                        }
+                    ],
+                    "scene_spend": [
+                        {
+                            "code": template["key"],
+                            "model": "deepseek-flash",
+                            "calls": 825,
+                            "tokens": 6185496,
+                            "amount": "18.64260416",
+                            "currency": "CNY",
+                            "cost_sources": [
+                                {"source": "manual_upper_bound", "amount": "0.867176"},
+                                {"source": "reported", "amount": "17.77542816"},
+                            ],
+                        }
+                    ],
+                }
+            )
         elif url.path in CONFIG_STATUS_API:
             route.fulfill(json=CONFIG_STATUS_API[url.path])
         elif url.path.startswith("/api/v1/external-services"):
@@ -381,6 +419,31 @@ def verify(browser: Browser, width: int, height: int) -> None:
     ).to_be_visible()
     editor = page.get_by_role("textbox", name="模板正文")
     expect(editor).to_have_value(original["body"])
+    settings = page.get_by_role("button", name="模型设置", exact=True)
+    settings.click()
+    sheet = page.get_by_role("dialog", name="模型设置")
+    stats = sheet.get_by_role("region", name="模型调用统计")
+    expect(stats.get_by_text("¥18.64260416")).to_be_visible()
+    expect(stats.get_by_text("¥0.00")).to_be_visible()
+    assert stats.locator("dd").all_text_contents() == ["¥0.867176", "¥17.77542816"]
+    assert stats.evaluate("""el => [...el.querySelectorAll('dd')].every(
+        amount => amount.clientHeight <= parseFloat(getComputedStyle(amount).lineHeight)
+    )""")
+    sheet_body = sheet.locator('[data-dialog-section="body"]')
+    assert sheet_body.evaluate("el => el.scrollWidth <= el.clientWidth")
+    preview("settings")
+    save = sheet.get_by_role("button", name="保存设置")
+    expect(save).to_be_disabled()
+    thinking = sheet.get_by_label("深度思考")
+    thinking.select_option("true")
+    expect(save).to_be_enabled()
+    expect(sheet.get_by_text("未保存修改")).to_be_visible()
+    thinking.select_option("false")
+    expect(save).to_be_disabled()
+    sheet.get_by_label("Pro 输出").focus()
+    expect(save).to_be_in_viewport()
+    page.keyboard.press("Escape")
+    expect(settings).to_be_focused()
     page.get_by_role("button", name="使用记录").click()
     page.get_by_role("link", name=re.compile("^正式使用")).click()
     expect(page.get_by_text("此版本暂无正式使用记录")).to_be_visible()
@@ -405,7 +468,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         page.get_by_role("button", name="展开目录").click()
         assert editor.evaluate("el => el.clientWidth") == initial_width
     # 拉长正文后检查顶部页签仍保持吸顶。
-    bounds = page.locator(".prompt-source").evaluate("""el => {
+    bounds = page.locator(".prompt-source").evaluate("""async el => {
       const ws = document.querySelector('#app-workspace');
       const section = el.closest('section');
       const toolbar = section.querySelector('.prompt-toolbar');
@@ -413,11 +476,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
       const directory = document.querySelector('aside[aria-label="模板目录"]');
       const initial = el.style.height;
       el.style.height = '180vh';
+      // 减少动效仍有极短的尺寸过渡，待测试高度生效后再滚动。
+      await Promise.all(el.getAnimations().map(animation => animation.finished));
       ws.scrollTop += section.getBoundingClientRect().top - ws.getBoundingClientRect().top + 160;
       const result = [toolbar.getBoundingClientRect().top - ws.getBoundingClientRect().top,
         tools.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom,
         directory.getBoundingClientRect().top - ws.getBoundingClientRect().top];
       el.style.height = initial;
+      await Promise.all(el.getAnimations().map(animation => animation.finished));
       ws.scrollTop = 0;
       return result;
     }""")
@@ -659,18 +725,27 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(cost).to_have_value("")
     dialog.get_by_label("本次 A/B 共用模型").select_option("flash")
     cost.fill("0.2")
-    dialog.get_by_role("button", name="离线回放").click()
+    dialog.get_by_role("button", name="真实模型").press("ArrowRight")
+    expect(dialog.get_by_role("button", name="离线回放")).to_be_focused()
     expect(dialog.get_by_label("历史输入版本 ID")).to_be_visible()
     expect(cost).to_have_count(0)
     body = dialog.locator('[data-dialog-section="body"]')
     assert body.evaluate("el => el.scrollWidth <= el.clientWidth")
+    preview("replay")
+    candidate = dialog.get_by_label("B 候选输出 JSON")
+    candidate.focus()
+    expect(candidate).to_be_in_viewport()
+    expect(dialog.get_by_role("button", name="开始离线 A/B 校验")).to_be_in_viewport()
     dialog.get_by_role("button", name="真实模型").click()
     expect(cost).to_have_value("")
     cost.fill("0")
+    expect(cost).to_have_attribute("aria-invalid", "true")
+    expect(dialog.get_by_role("alert")).to_contain_text("请输入大于 0 的费用上限")
     expect(
         dialog.get_by_role("button", name="授权并开始真实 A/B 测试")
     ).to_be_disabled()
     cost.fill("0.1")
+    expect(dialog.get_by_role("alert")).to_have_count(0)
     assert body.evaluate("el => el.scrollWidth <= el.clientWidth")
     preview("provider")
     page.get_by_role("button", name="授权并开始真实 A/B 测试").click()

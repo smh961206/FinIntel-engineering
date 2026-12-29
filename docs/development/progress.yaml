@@ -1586,6 +1586,7 @@ tasks:
       - apps/web/src/pages/PromptsPage.test.tsx
       - apps/web/scripts/test_prompts_browser.py
   M3-01:
+    prompt_dialogs_1229: 模型费用按来源分行，模型参数与人工对照分区，A/B 评测标明版本和两次调用共用的费用上限。PT-003、PT-010 已做离线浏览器检查，未部署。见 docs/development/M3-01/report.md。
     reading_quality_329: 四模板已发布，三台 Worker 已部署。评测已结束，36 单占用 1.59601688 元，含上限核账 0.31316800 元。五场只读计划通过，实际重算另计。 见 docs/development/M3-01/quality-delivery-1229.md。
     status: in_progress
     task_center_321: 已接入当前版本的正式使用与评测任务入口，离线核对目录和模板返回。真实历史与样本侧定位待验。见 docs/development/M1-08/task-center.md。
@@ -1612,6 +1613,7 @@ tasks:
       - apps/web/src/pages/PromptsPage.test.tsx
       - apps/web/scripts/test_prompts_browser.py
       - apps/web/src/pages/PromptDiff.test.tsx
+      - apps/web/src/pages/settings/SceneRoutes.test.tsx
   M3-02:
     status: not_started
     evidence: []

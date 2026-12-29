@@ -14,7 +14,7 @@ import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
-import { FlaskConical } from "lucide-react";
+import { FlaskConical, Info, Wallet } from "lucide-react";
 import {
   listPromptSamples,
   testPrompt,
@@ -23,6 +23,7 @@ import {
 } from "../api/prompts";
 import type { ApiSchemas } from "../api/client";
 import { ReadFailure } from "../components/ReadFailure";
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
@@ -156,6 +157,8 @@ export function PromptTestDialog({
       2,
     );
   const inputErrorId = useId();
+  const costHintId = useId();
+  const referenceHintId = useId();
   const { sample, payload, phase, chapter, error } = useMemo(
     () => inspectReplay(input, taskCode),
     [input, taskCode],
@@ -205,11 +208,9 @@ export function PromptTestDialog({
     setEnvelope(JSON.stringify({ ...sample, payload: { ...payload, edition } }, null, 2));
   }
 
+  const validCost = Number.isFinite(Number(maxCost)) && Number(maxCost) > 0;
   const ready = provider
-    ? samples.isSuccess &&
-      !!selectedSample &&
-      Number.isFinite(Number(maxCost)) &&
-      Number(maxCost) > 0
+    ? samples.isSuccess && !!selectedSample && validCost
     : !error && !!(label.trim() && baselineJson && candidateJson);
   return (
     <Dialog
@@ -232,14 +233,20 @@ export function PromptTestDialog({
           新建评测
         </Button>
       </DialogTrigger>
-      <DialogContent variant="regular">
+      <DialogContent variant="regular" className="w-[720px]">
         <DialogHeader>
           <DialogTitle icon={FlaskConical}>新建 A/B 评测</DialogTitle>
-          <DialogDescription>
-            {template.name} · 基线 {baseline} 与候选 V{version.revision}
+          <DialogDescription className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="wrap-anywhere">{template.name}</span>
+            <span className="flex flex-wrap items-center gap-1.5">
+              <Badge>A 基线 {baseline}</Badge>
+              <Badge className="border-accent/20 bg-accent-soft text-accent">
+                B 候选 V{version.revision}
+              </Badge>
+            </span>
           </DialogDescription>
         </DialogHeader>
-        <DialogBody className="@container [&_span:has(>select)]:max-w-full [&_select]:min-w-0 [&_select]:truncate [&_nav]:border-0 [&_nav]:p-0">
+        <DialogBody className="@container px-4 sm:px-5 [&_label]:font-medium [&_input]:font-normal [&_textarea]:font-normal [&_select]:truncate [&_select]:font-normal [&_nav]:border-0 [&_nav]:p-0">
           <fieldset
             disabled={launch.isPending}
             className="min-w-0 space-y-4 text-sm"
@@ -280,7 +287,7 @@ export function PromptTestDialog({
             {canProvider && (
               <SegmentedControl
                 label="评测方式"
-                className="grid w-full grid-cols-2"
+                className="grid w-full grid-cols-2 [&_button]:min-h-8 @sm:[&_button]:text-sm"
                 options={[
                   ["provider", "真实模型 · 付费"],
                   ["replay", "离线回放 · 免费"],
@@ -301,9 +308,13 @@ export function PromptTestDialog({
               <InlineLoading label="读取历史样本" />
             ) : samples.data.items.length ? (
               <div className="grid grid-cols-1 gap-1.5">
-                <label htmlFor="prompt-sample">{provider ? "历史运行" : "历史运行参考"}</label>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+                  <label htmlFor="prompt-sample">{provider ? "历史运行" : "历史运行参考"}</label>
+                  <Pagination {...samplePage.controls} />
+                </div>
                 <Select
                   id="prompt-sample"
+                  aria-describedby={provider ? undefined : referenceHintId}
                   className="w-full"
                   value={provider ? sourceRun : reference}
                   onChange={(event) => {
@@ -330,11 +341,10 @@ export function PromptTestDialog({
                   ))}
                 </Select>
                 {!provider && (
-                  <p className="text-xs text-secondary">
-                    选择参考运行只会填入历史输入版本 ID。请粘贴对应的历史输入和两组输出。
+                  <p id={referenceHintId} className="text-xs text-secondary">
+                    选择参考运行只会填入版本 ID，仍需粘贴历史输入和两组输出。
                   </p>
                 )}
-                <Pagination {...samplePage.controls} />
               </div>
             ) : (
               provider && (
@@ -343,7 +353,7 @@ export function PromptTestDialog({
             )}
             {provider ? (
               <>
-                <div className="grid grid-cols-1 gap-3 @md:grid-cols-2">
+                <div className="grid grid-cols-1 items-start gap-3 @md:grid-cols-2">
                   <label className="grid grid-cols-1 gap-1.5">
                     本次 A/B 共用模型
                     <Select
@@ -363,55 +373,76 @@ export function PromptTestDialog({
                     本次费用上限（元）
                     <Input
                       aria-label="本次费用上限"
+                      aria-describedby={costHintId}
+                      aria-invalid={!!maxCost && !validCost}
                       type="number"
                       step="any"
                       min="0"
                       value={maxCost}
                       onChange={(e) => setMaxCost(e.target.value)}
-                      placeholder="输入两次调用的总上限"
+                      placeholder="两次调用合计，需大于 0"
                     />
                   </label>
                 </div>
-                <p className="rounded-md bg-surface-muted px-3 py-2 text-xs leading-5 text-secondary">
-                  仅限已授权的结束场次。基线和候选各调用一次，按本次上限计费。超限或无法精确还原样本时停止。
-                </p>
+                <div
+                  id={costHintId}
+                  className="flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2.5 text-xs leading-5 text-warning"
+                >
+                  <Wallet aria-hidden className="mt-0.5 size-4 shrink-0" />
+                  <div>
+                    {maxCost && !validCost && (
+                      <p role="alert" className="font-medium text-danger">
+                        请输入大于 0 的费用上限。
+                      </p>
+                    )}
+                    <p className="font-medium">基线和候选各调用一次，共用本次费用上限。</p>
+                    <p className="text-secondary">
+                      仅限已授权的已结束场次。费用超限或无法准确还原样本时停止。
+                    </p>
+                  </div>
+                </div>
               </>
             ) : (
               <div className="space-y-3">
-                <p className="text-xs leading-5 text-secondary">
-                  导入同一样本、同一模型配置的两组输出，仅在本地校验。
-                  {current?.integration === "pilot" && (
-                    <span className="text-warning">
-                      {canProvider
-                        ? "发布仍需真实模型评测。"
-                        : "此场景暂不支持在此发起真实模型评测，离线结果仅供审阅。"}
-                    </span>
-                  )}
-                </p>
-                <label className="block space-y-1 text-sm">
-                  <span>历史输入版本 ID（逗号分隔）</span>
-                  <Input
-                    aria-label="历史输入版本 ID"
-                    value={sampleIds}
-                    onChange={(e) => {
-                      setReference("");
-                      setSampleIds(e.target.value);
-                    }}
-                    placeholder="已登记的 DocumentVersion UUID"
-                  />
-                </label>
-                <label className="block space-y-1 text-sm">
-                  <span>模型与参数说明</span>
-                  <Input
-                    aria-label="模型与参数说明"
-                    value={label}
-                    onChange={(e) => setLabel(e.target.value)}
-                    placeholder="填写两组输出使用的同一模型和参数"
-                  />
-                </label>
+                <div className="grid grid-cols-1 gap-3 @xl:grid-cols-2">
+                  <label className="grid grid-cols-1 gap-1.5">
+                    <span>历史输入版本 ID（逗号分隔）</span>
+                    <Input
+                      aria-label="历史输入版本 ID"
+                      value={sampleIds}
+                      onChange={(e) => {
+                        setReference("");
+                        setSampleIds(e.target.value);
+                      }}
+                      placeholder="已登记的 DocumentVersion UUID"
+                    />
+                  </label>
+                  <label className="grid grid-cols-1 gap-1.5">
+                    <span>模型与参数说明</span>
+                    <Input
+                      aria-label="模型与参数说明"
+                      value={label}
+                      onChange={(e) => setLabel(e.target.value)}
+                      placeholder="填写两组输出共用的模型和参数"
+                    />
+                  </label>
+                </div>
+                <div className="flex items-start gap-2 rounded-lg bg-surface-muted px-3 py-2 text-xs leading-5 text-secondary">
+                  <Info aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
+                  <p>
+                    使用同一样本和模型配置的两组输出，仅在本地校验。
+                    {current?.integration === "pilot" && (
+                      <span className="font-medium text-warning">
+                        {canProvider
+                          ? "发布仍需真实模型评测。"
+                          : "此场景暂不支持在此发起真实模型评测，离线结果仅供审阅。"}
+                      </span>
+                    )}
+                  </p>
+                </div>
                 {taskCode === "PT-010" && (
                   <Tabs className="min-w-0 space-y-1.5" value={phase} onValueChange={changeEdition}>
-                    <p>回放阶段</p>
+                    <p className="font-medium">回放阶段</p>
                     <SummaryProfileTabs
                       replayPhase={phase}
                       disabled={!payload || !!chapter}
@@ -430,14 +461,17 @@ export function PromptTestDialog({
                     )}
                   </Tabs>
                 )}
-                <label className="block space-y-1 text-sm">
-                  <span>历史输入 envelope</span>
+                <label className="grid grid-cols-1 gap-1.5">
+                  <span>
+                    历史输入{" "}
+                    <span className="text-xs font-normal text-secondary">envelope · JSON</span>
+                  </span>
                   <Textarea
                     aria-label="历史输入 envelope"
                     aria-invalid={!!error}
                     aria-describedby={error ? inputErrorId : undefined}
                     spellCheck={false}
-                    className="font-mono text-xs leading-5"
+                    className="bg-surface-muted/40 font-mono text-xs leading-5 aria-invalid:border-danger"
                     rows={5}
                     value={input}
                     onChange={(e) => setEnvelope(e.target.value)}
@@ -448,14 +482,14 @@ export function PromptTestDialog({
                     {error}
                   </p>
                 )}
-                <div className="grid min-w-0 grid-cols-1 gap-2 @xl:grid-cols-2">
-                  <label className="space-y-1 text-sm">
+                <div className="grid min-w-0 grid-cols-1 gap-3 @xl:grid-cols-2">
+                  <label className="grid min-w-0 grid-cols-1 content-start gap-1.5">
                     <span>A 基线输出 JSON</span>
                     <Textarea
                       aria-label="A 基线输出 JSON"
                       aria-invalid={!!baselineOutput && !baselineJson}
                       spellCheck={false}
-                      className="font-mono text-xs leading-5"
+                      className="bg-surface-muted/40 font-mono text-xs leading-5 aria-invalid:border-danger"
                       rows={4}
                       value={baselineOutput}
                       onChange={(e) => setBaselineOutput(e.target.value)}
@@ -466,13 +500,13 @@ export function PromptTestDialog({
                       </span>
                     )}
                   </label>
-                  <label className="space-y-1 text-sm">
+                  <label className="grid min-w-0 grid-cols-1 content-start gap-1.5">
                     <span>B 候选输出 JSON</span>
                     <Textarea
                       aria-label="B 候选输出 JSON"
                       aria-invalid={!!candidateOutput && !candidateJson}
                       spellCheck={false}
-                      className="font-mono text-xs leading-5"
+                      className="bg-surface-muted/40 font-mono text-xs leading-5 aria-invalid:border-danger"
                       rows={4}
                       value={candidateOutput}
                       onChange={(e) => setCandidateOutput(e.target.value)}
@@ -488,7 +522,7 @@ export function PromptTestDialog({
             )}
           </fieldset>
         </DialogBody>
-        <DialogFooter>
+        <DialogFooter className="px-4 sm:px-5">
           {launch.isError && (
             <p role="alert" className="w-full text-sm text-danger break-words">
               {launch.error.message}
