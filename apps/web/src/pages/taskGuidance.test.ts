@@ -31,6 +31,15 @@ function failedTask(
   };
 }
 
+it("旧版异常分类仅用于诊断，直播不可见时不引导手动重做", () => {
+  const task = failedTask("live.summary", "INVALID_ANALYSIS");
+  task.context.exception_status = "REPROCESS";
+  task.context.live_session_id = null;
+  expect(taskGuidance(task)).toEqual({
+    advice: "直播记录不可见。可在任务详情核对来源、已有结果和用量。",
+  });
+});
+
 it.each([
   ["transcript.reading_layout", "READING_LAYOUT_FAILED", "语义分段未取得可用结果"],
   ["transcript.reading_layout", "READING_LAYOUT_INVALID", "分段结果未通过校验"],

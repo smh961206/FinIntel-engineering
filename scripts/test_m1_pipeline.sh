@@ -437,6 +437,7 @@ python -m pytest -q --tb=short -m integration \
   tests/integration/test_recording_reconcile.py \
   tests/integration/test_asr_holds.py \
   tests/integration/test_failed_asr_recovery.py \
+  tests/integration/test_live_retry_scheduler.py \
   tests/integration/test_timeline_trigger.py \
   tests/integration/test_recording_crash.py \
   tests/integration/test_timeline_windows.py \

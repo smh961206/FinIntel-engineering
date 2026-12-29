@@ -10156,9 +10156,6 @@ components:
         end_ms: {type: [integer, 'null'], minimum: 0}
         scope: {type: [string, 'null']}
         verified_start: {type: boolean, description: 本场唯一且与来源版本及范围匹配，定位仍须核对回放索引。}
-        asr_retry_available:
-          type: boolean
-          description: 已知错误发生在外部请求之前、且满足受控重试条件时为真；确认时服务端仍重新核对保护、成本和尝试。
     LiveStageHealth:
       type: object
       additionalProperties: false
@@ -11623,7 +11620,7 @@ components:
           description: 待核对细分。费用未决优先，其次区分已补交但原响应待核、交付待核和其他待核。仅供展示。
         exception_status:
           enum: [SOURCE_LOST, REVIEW_REQUIRED, REPROCESS, DELIVERED_PENDING, RECOVERED, null]
-          description: 材料已释放、待核对、可检查重做、已补齐但旧响应待核或已核实交付。
+          description: 材料已释放、待核对、尚未恢复、已补齐但旧响应待核或已核实交付。REPROCESS 是兼容旧版的异常分类，不表示可手动触发重做。
         review_tag:
           type: [string, 'null']
           description: 仅允许操作的异常提供并发校验标记。归档或撤销时原样传回。

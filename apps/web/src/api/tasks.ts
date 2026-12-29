@@ -6,7 +6,6 @@ export type Task = ApiSchemas["Task"];
 export type TaskPage = ApiSchemas["TaskPage"];
 export type Attempt = ApiSchemas["Attempt"];
 export type AttemptPage = ApiSchemas["AttemptPage"];
-export type Rerun = ApiSchemas["Rerun"];
 export type FakeTaskWrite = ApiSchemas["FakeTaskWrite"];
 export type FakeTaskAccepted = ApiSchemas["FakeTaskAccepted"];
 export type FakeAITaskWrite = ApiSchemas["FakeAITaskWrite"];
@@ -113,24 +112,6 @@ export async function cancelTask(taskId: string, csrfToken: string): Promise<voi
       header: writeHeaders(csrfToken, newIdempotencyKey()),
     },
   });
-}
-
-export async function rerunTask(
-  taskId: string,
-  csrfToken: string,
-  body: Rerun,
-): Promise<ApiSchemas["Accepted"]> {
-  const { data } = await api.POST("/tasks/{id}/rerun", {
-    params: {
-      path: { id: taskId },
-      header: writeHeaders(csrfToken, newIdempotencyKey()),
-    },
-    body,
-  });
-  if (data === undefined) {
-    throw new Error("rerun response was empty");
-  }
-  return data;
 }
 
 export type TraceSection = operations["getTaskTrace"]["parameters"]["query"]["section"];

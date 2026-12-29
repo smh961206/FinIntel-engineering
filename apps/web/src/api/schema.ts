@@ -3523,8 +3523,6 @@ export interface components {
             scope: string | null;
             /** @description 本场唯一且与来源版本及范围匹配，定位仍须核对回放索引。 */
             verified_start?: boolean;
-            /** @description 已知错误发生在外部请求之前、且满足受控重试条件时为真；确认时服务端仍重新核对保护、成本和尝试。 */
-            asr_retry_available?: boolean;
         };
         /**
          * @example {
@@ -4263,7 +4261,7 @@ export interface components {
              */
             reconciliation_kind?: "BILLING" | "DELIVERED" | "DELIVERY" | "OTHER" | null;
             /**
-             * @description 材料已释放、待核对、可检查重做、已补齐但旧响应待核或已核实交付。
+             * @description 材料已释放、待核对、尚未恢复、已补齐但旧响应待核或已核实交付。REPROCESS 是兼容旧版的异常分类，不表示可手动触发重做。
              * @enum {unknown}
              */
             exception_status?: "SOURCE_LOST" | "REVIEW_REQUIRED" | "REPROCESS" | "DELIVERED_PENDING" | "RECOVERED" | null;

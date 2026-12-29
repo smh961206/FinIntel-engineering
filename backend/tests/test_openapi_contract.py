@@ -77,6 +77,9 @@ def test_api_inventory_matches_lifespan_registrations(tmp_path: Path) -> None:
 def test_live_reprocessing_endpoints_are_retired(tmp_path: Path) -> None:
     formal = _formal_openapi()
     runtime = asyncio.run(mounted_app("fake", None, tmp_path)).openapi()
+    assert (
+        "asr_retry_available" not in formal["components"]["schemas"]["LiveStageIssue"]["properties"]
+    )
     for path in ("/live-sessions/{session_id}/reprocess", "/tasks/{id}/retry-failed-asr"):
         assert path not in formal["paths"]
         assert f"/api/v1{path}" not in runtime["paths"]
