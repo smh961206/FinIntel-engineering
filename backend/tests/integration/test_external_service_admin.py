@@ -614,7 +614,18 @@ async def scenario() -> None:
                 "purpose": group["purpose"],
                 "currency": group["currency"],
             }
-            assert (await client.get(url, params={**params, **exact})).json()["total_count"] == 53
+            scope_params = {**params, **exact, "group_by": "day"}
+            first_page = (await client.get(url, params=scope_params)).json()
+            assert first_page["total_count"] == first_page["groups"][0]["calls"] == 53
+            second_page = (
+                await client.get(url, params={**scope_params, "cursor": first_page["next_cursor"]})
+            ).json()
+            assert second_page["total_count"] == 53
+            assert not second_page["totals"]
+            assert not second_page["groups"]
+            two_pages = first_page["items"] + second_page["items"]
+            assert [UUID(x["reservation_id"]) for x in two_pages] == found[:20]
+
             for other in (
                 {"stage": "live.summary"},
                 {"purpose": "evaluation"},
@@ -1012,6 +1023,22 @@ async def check_evaluation_and_currency(
         "first",
         "retry",
     }
+    scoped = await client.get(
+        "/external-services/usage",
+        params={
+            "stage": "prompt.test.summary",
+            "purpose": "evaluation",
+            "currency": "USD",
+            "state": "settled",
+            "group_by": "attempt",
+        },
+    )
+    (detail,) = scoped.json()["items"]
+    (charge,) = scoped.json()["groups"]
+    assert detail["task_stage"] == "prompt.test.summary"
+    assert charge["group_id"] == "retry"
+    assert charge["calls"] == charge["settled"] == 1
+    assert Decimal(charge["amount"]) == Decimal(detail["actual_amount"]) == Decimal("0.49")
     summary = (await client.get("/external-services")).json()
     (registration,) = [r for r in summary["activity"] if r["registration_id"] == str(provider_id)]
     assert datetime.fromisoformat(registration["last_success_at"]) == finished

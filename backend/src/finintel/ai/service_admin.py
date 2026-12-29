@@ -4,14 +4,14 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import yaml
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Integer, Text, case, cast, func, or_, select, tuple_
+from sqlalchemy import Integer, Select, Text, case, cast, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -335,6 +335,25 @@ class UsageFilters(BaseModel):
     limit: int = Field(10, ge=1, le=100)
 
 
+def _usage_dimensions(
+    query: Select[*tuple[Any, ...]], filters: UsageFilters
+) -> Select[*tuple[Any, ...]]:
+    if not filters.stage and not filters.purpose:
+        return query
+    # 先关联账本再筛选可见阶段和用途。OFFSET 0 阻止 PostgreSQL 把两个 CASE
+    # 下推到任务关联，低估匹配数后为每一笔调用重新汇总整张账本。
+    scope = query.offset(0).subquery("usage_scope")
+    filtered = select(scope)
+    if filters.stage:
+        stage = scope.c.task_stage
+        filtered = filtered.where(
+            stage.is_(None) if filters.stage == "unassigned" else stage == filters.stage
+        )
+    if filters.purpose:
+        filtered = filtered.where(scope.c.purpose == filters.purpose)
+    return filtered
+
+
 async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalServiceUsagePage:
     if filters.date_from and filters.date_to and filters.date_from > filters.date_to:
         raise HTTPException(422, "开始日期不能晚于结束日期")
@@ -460,14 +479,8 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
         query = query.where(UsageReservation.created_at < end)
     if filters.provider:
         query = query.where(ProviderConfig.provider == filters.provider)
-    if filters.stage:
-        query = query.where(
-            stage.is_(None) if filters.stage == "unassigned" else stage == filters.stage
-        )
     if filters.currency:
         query = query.where(BudgetPeriod.currency == filters.currency)
-    if filters.purpose:
-        query = query.where(purpose == filters.purpose)
     if filters.state:
         query = query.where(UsageReservation.state == filters.state)
     if filters.task_kind:
@@ -505,11 +518,14 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
             options.append(can_open & type_clause)
         query = query.where(or_(*options))
     await page_snapshot(db)
+    base = query
+    query = _usage_dimensions(base, filters)
+    columns = query.selected_columns
     totals: list[UsageTotal] = []
     groups: list[UsageTotal] = []
     if cursor:
         total = await count_matches(db, query)
-        query = query.where(tuple_(UsageReservation.created_at, UsageReservation.id) < cursor)
+        query = query.where(tuple_(columns.created_at, columns.reservation_id) < cursor)
     else:
         totals = await usage_totals(db, query.subquery())
         total = sum(row.calls for row in totals)
@@ -527,16 +543,18 @@ async def usage_page(db: AsyncSession, filters: UsageFilters) -> ExternalService
                 "stage": (stage, stage),
                 "attempt": (retry, retry),
             }[filters.group_by]
-            grouped = query.add_columns(group_id.label("group_id"), name.label("group_name"))
-            groups = await usage_totals(db, grouped.subquery(), filters.group_by)
+            grouped = base.add_columns(group_id.label("group_id"), name.label("group_name"))
+            groups = await usage_totals(
+                db, _usage_dimensions(grouped, filters).subquery(), filters.group_by
+            )
             if filters.group_by == "content":
                 await include_audio_hourly_cost(db, groups[:GROUP_LIMIT])
     rows = (
         (
             await db.execute(
-                query.order_by(
-                    UsageReservation.created_at.desc(), UsageReservation.id.desc()
-                ).limit(filters.limit + 1)
+                query.order_by(columns.created_at.desc(), columns.reservation_id.desc()).limit(
+                    filters.limit + 1
+                )
             )
         )
         .mappings()

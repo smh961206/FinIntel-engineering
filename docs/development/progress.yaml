@@ -1435,9 +1435,9 @@ tasks:
     preview_20261228: bdc8c58c 合入，首场自然实播只读跟踪待样本，详见 docs/development/M1-05.md。
     remaining: 待 M1-02 正式通过、符合条件的双平台真实长场封装与独立重建、业务卷故障和长场资源验证、逐文件依赖与真实回放、CAP-10、DB-08、AT-014。本机只读发布已核对读取端、媒体工具和独立临时空间，后续启用回收前须重新复核。封装超限、空间不足或证据存疑时保留。真实回收仍须单独授权。
   M1-06:
-    settings_design_20261229: 按 ADR-336 落实八区交互稿，概况只读，凭据和计费集中在服务与密钥，三项运行规则逐行修改。临时 PG17 和设置四档离线回归已通过，部署和登录实测另记。见 docs/development/M1-06/settings-design-1229.md。
+    settings_design_20261229: ADR-336 八区交互稿 9d268ed2 已落地。本机 a8c74b75 分服务上线，四类录制保护清零时独立切换录制器。费用明细组合筛选超时由 cd1ddebf 修复并仅更新 API。实机 Chrome 登录后八区双宽度 16 项通过，真实配置未改动。见 docs/development/M1-06/settings-design-1229.md。
     scene_read_320: 费用场景聚合改为先投影标量再排序。原查询与候选 7 组结果一致，临时 PG17 通过。已部署，费用和排队计时已出数。见 docs/development/M1-04/progress-latency.md。
-    settings_repair_20261229: 08a47af3 已推送，本机系统概况可就地查看和修改密钥、参数、A 股来源。三家财经凭据已在 API 与 Worker 独立只读进程核对，未联网验证。Chrome 登录后八区两档 16 项通过。真实编辑保留原门槛。见 docs/development/M1-06/settings-repair-20261229.md。
+    settings_repair_20261229: 旧版 08a47af3 允许概况直接编辑。现行 ADR-336 已将编辑统一收回服务与密钥。三家财经凭据已在 API 与 Worker 独立只读进程核对，未联网验证。Chrome 登录后八区两档 16 项通过。真实编辑保留原门槛。见 docs/development/M1-06/settings-repair-20261229.md。
     system_settings_d15_20261229: D15-01～12、18～20，add74d7c、13275d32 通过临时库及 14 组 Chrome 离线回归。远端 088fb3ee 的设置 API 与 Web 于 19:42 依次在本机上线，登录后八区两档视口共 16 项通过。4 项配置生效，2 项财经凭据仅有保存记录。七个非目标实例未变。见 docs/development/M1-06/system-settings-20261229.md。
     settings_20261229: ADR-326 P1-26～28 完成三个分区的离线实现。70b819f0、7cb3dd61 已通过两组临时 PG17、全站 1583 项前端及 14 组浏览器回归。18:32～18:33 已按 7df1721e 的设置改动依次更新本机 API 和 Web，健康及静态资源核验通过。配置按发布与加载证据核对，密钥轮换前复核当前会话及影响。日月入账与筛选内调用分开统计，保留待对账、来源、历史计价和未知项。见 docs/development/M1-06/settings-20261229.md。
     web_ui_332: 调用记录为状态和用量预留列宽，费用与来源分行。已随 1554c6ce 发布本机 Web，发布记录见 docs/development/web-precision-20261229.md。见 docs/development/web-ui-332.md。
@@ -1447,9 +1447,9 @@ tasks:
     retry_evidence_20261228: 隔离 PG 复核共享凭据轮换与加载、明确拒绝和未知费用分流、人工批准依据。随后三台 Worker 已发布，真实费用待验。见 docs/development/M1-03/retry-evidence-20261228.md。
     status: in_progress
     history: docs/history/progress/M1-06.yaml
-    requirement_documents: [docs/adr/ADR-159.md, docs/adr/ADR-160.md, docs/adr/ADR-163.md, docs/adr/ADR-179.md, docs/adr/ADR-182.md, docs/adr/ADR-302.md, docs/adr/ADR-326.md, docs/product/simplification.md]
-    remaining: 八区概况版已上线。财经凭据本机可读，正式业务适配器的逐进程加载和真实调用待验，补验实账边界、来源追溯、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
-    evidence: [docs/development/M1-06/settings-repair-20261229.md, docs/development/M1-06/system-settings-20261229.md, docs/development/M1-06/settings-20261229.md, docs/development/M1-03/retry-evidence-20261228.md, docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
+    requirement_documents: [docs/adr/ADR-159.md, docs/adr/ADR-160.md, docs/adr/ADR-163.md, docs/adr/ADR-179.md, docs/adr/ADR-182.md, docs/adr/ADR-302.md, docs/adr/ADR-326.md, docs/adr/ADR-336.md, docs/product/simplification.md]
+    remaining: 八区交互稿已部署并完成登录只读验收。真实修改后的新任务和自然实播效果待验。财经凭据本机可读，正式业务适配器的逐进程加载和真实调用待验，补验实账边界、来源追溯、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
+    evidence: [docs/development/M1-06/settings-design-1229.md, docs/development/M1-06/settings-repair-20261229.md, docs/development/M1-06/system-settings-20261229.md, docs/development/M1-06/settings-20261229.md, docs/development/M1-03/retry-evidence-20261228.md, docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
     summary_recovery_334: Web 6e44e86f 恢复阅读，e758a521 复验通过。12 月 29 日 22:54 在已部署的 a2ed4373 实际打开 27 日、29 日午场，34 章和 25 章的卡片、待补全说明、搜索与复制通过，报告版本及正文未变。旧版也存在的 320 像素播放菜单遮字幕断言未通过。后端 d814bf2c 已部署，三台 Worker 通过空闲交接与合成场次验证。未新增付费调用、评测、草稿或重算。自然新场质量与真实失败接续待验。见 docs/development/M1-07-summary-recovery-1229.md。
     late_tail_20261229: 本机已上线。新增正文按原预算生成新整场版本，等待校对交接，空结果、仅覆盖变化或历史冻结不自动重算。隔离库复测两版及引用，待实播首次与迟到修订。 见 docs/development/M1-unattended-20261229.md。
