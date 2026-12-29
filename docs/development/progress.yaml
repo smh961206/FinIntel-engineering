@@ -1179,7 +1179,7 @@ tasks:
     poll_history_20261228: 本机 e0a5a509 已部署。实播关场样本 803 轮，789 次 LIVE、14 次 OFFLINE，耗时均有记录。双平台连续场次待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     status: in_progress
     history: docs/history/progress/M1-02.yaml
-    remaining: 已交六场基线，独立应录清单缺失，漏录率与真实开播延迟待验。12 月 27 日抖音 11:08 与 12 月 26 日 B 站 21:19 场的录制运行已全部退役，停止这两场的恢复补登、媒体核验与回放复验，保留历史证据。取得授权且录制保护通过后，优先复核 12 月 27 日抖音 10:54 与 12 月 26 日 B 站 18:58 场封存、双轨缺口和实际回放。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。双平台临时库已验 UNKNOWN 重计与新进程冷却，限频和验证交错修复已在本机发布，待自然样本。隔离 PG 已验同清单并发确认与关场后 7+1 片更正。作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
+    remaining: 已交六场基线，独立应录清单缺失，漏录率与真实开播延迟待验。12 月 27 日抖音 11:08 与 12 月 26 日 B 站 21:19 场的录制运行已全部退役，停止这两场的恢复补登、媒体核验与回放复验，保留历史证据。12 月 26 日 B 站 18:58 场也已退役，停止媒体复验。12 月 27 日抖音 10:54 场已核对 FINAL 登记与 1444 ms 双轨断点，断点两侧双轨解码及独立 Chrome 单片跨断点播放已验，完整封存证明、产品页拖动及跨片仍待验。见 docs/development/M1-02/closeout-audit-20261229.md。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。双平台临时库已验 UNKNOWN 重计与新进程冷却，限频和验证交错修复已在本机发布，待自然样本。隔离 PG 已验同清单并发确认与关场后 7+1 片更正。作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
     requirement_documents:
       - docs/adr/ADR-057.md
       - docs/adr/ADR-016.md
@@ -1256,6 +1256,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-03:
+    closeout_20261229: D09-03/04 已做快首批、短尾、超时及断点隔离离线对照。D09-12 正式总结已移除纯排版等待，仍须核对真实有效语音与付费时延。见 docs/development/M1-transition-20261229.md。
     integrity_20261228: 录制完整性 P0 已完成离线回归和李大霄晚场原件验证，本机六服务已发布，同类自然实播与费用待验，见 docs/development/M1-03/integrity-20261228.md。
     release_2150_20261228: 三台 Worker 已加载重试和人工核准修复，待实播和真实账单。见 docs/development/M1-14.md。
     correction_isolation_20261228: 临时 PG 双场双进程校对及实体交接 25 项通过。文档归属与锚点分页修复已在本机 API、实时 Worker 和两台批处理 Worker 上线，逐台交接复核通过，录制器未变。真实新场次及费用对账待验。
@@ -1311,6 +1312,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-04:
+    closeout_20261229: D09-04 已核两场原稿、校对及首份阅读版本落库时差。待有效语音起点至终端可读验收，候选批次未启用。见 docs/development/M1-transition-20261229.md。
     ai_progress_320:
       status: in_progress
       acceptance: IN_PROGRESS
@@ -1387,6 +1389,7 @@ tasks:
     remaining: ADR-326 P0-04 登录实测 4 项生效、2 项未配置，真实轮换和调用待验。后续核对账单含义、来源及管理入口。已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
     evidence: [docs/development/M1-03/retry-evidence-20261228.md, docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
+    closeout_20261229: D09-12 首次总结已排除纯排版，输入、缺口和发布版本复核保留。临时 PG 与模拟计费验证，未部署，真实费用待验。见 docs/development/M1-transition-20261229.md。
     branch_audit_20261229: PT-010 缺项明细与对外原因码分别验证。见 docs/development/branch-audit-20261229.md。
     integrity_20261228: 录制完整性 P0 已完成离线回归和李大霄晚场原件验证，本机六服务已发布，同类自然实播与费用待验，见 docs/development/M1-03/integrity-20261228.md。
     topic_recovery_20261228: 38817543 合入，恢复投影与进度入口已在本机独立发布。抖音本场时间轴恢复 1 次、总结恢复 2 次，均无待处理或对账项。真实双平台登录验收仍待补。
@@ -1463,6 +1466,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md, docs/adr/ADR-326.md, docs/product/simplification.md]
     evidence: [docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md, docs/development/M1-09-bulk-read.md]
   M2-01:
+    closeout_20261229: AT-046、047 离线复查已接入分 P 快照意图和逐笔回执。正式授权采集、数据库适配器、Task/Outbox 派发与并发幂等待验。见 docs/development/M1-transition-20261229.md。
     branch_audit_20261229: 新增分 P 媒体处理意图离线测试，未接入运行任务。见 docs/development/branch-audit-20261229.md。
     status: in_progress
     evidence:
@@ -1708,13 +1712,15 @@ tasks:
     completed_scope: 在途子项已合并并通过离线回归。博主账号绑定、授权入口、停用确认及监控状态文案。
     remaining: ADR-326 P0-01、02 隔离验证通过，配套录制器已在四类保护对象清零后独立发布。真实换绑和双平台停用未试。后续核对主页添加、列表及授权返回。UI-043 已有子项的离线前置满足，后续实施仍排 R3。平台请求与尝试追溯、通知、授权冲突与容量保护仍待核验，保留全部正式依赖。
   M1-13:
-    branch_audit_20261229: 仅完成尾批和排版冻结离线评估，正式工程未启动。首次总结仍等排版。见 docs/development/branch-audit-20261229.md。
+    closeout_20261229: UI-044 已启动跨模块延迟、输入量和重复计费评测。页面联验、真实质量与费用对照待验。见 docs/development/M1-transition-20261229.md。
+    branch_audit_20261229: acd189ca 当时仅有离线评估，首次总结仍等排版。见 docs/development/branch-audit-20261229.md。
     task_center_321: UI-044 提示词入口由 M3-01 与 M1-08 完成离线联查。词库及转写入口和 M1-13 工程联验仍未开始。计划见 docs/development/M1-08/task-center.md。
     requirement_documents: [docs/adr/ADR-326.md, docs/product/simplification.md]
-    status: not_started
-    evidence: []
+    status: in_progress
+    evidence: [docs/development/M1-transition-20261229.md]
     remaining: ADR-326 增量待验，核验服务、提示词与词库的主操作、评测样本及版本反馈。UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
   M1-14:
+    closeout_20261229: 47.998、476.999 和 619.230 秒复查均无积压、新单和未结费用。12 月 28 日以来本地 3678 条正扣费未见同供应商请求跨预留，真实在途接续与供应商账单待验。见 docs/development/M1-transition-20261229.md。
     unified_20261229: 0fa8acbf 三台 Worker 逐台空闲交接通过，无在途任务，真实续接和费用待验。见 docs/development/release-20261229.md。
     handoff_20261229: 追赶期间补核回退源码，三个实例双向模拟交接通过。实机回退和在途续接待验。见 docs/development/M1-14.md。
     integrity_20261228: 录制完整性 P0 已完成离线回归和李大霄晚场原件验证，本机六服务已发布，同类自然实播与费用待验，见 docs/development/M1-03/integrity-20261228.md。

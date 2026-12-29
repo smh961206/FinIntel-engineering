@@ -1,6 +1,6 @@
 # FinIntel 开发入口
 
-**下一轮按[五个方向的交付计划](docs/development/delivery-plan.md)执行。** 获准恢复后先查[73 项对照表](docs/development/delivery-map.md)目标行，核对实际状态。首选 M1-02 逐场录制基线，等样本时转 M1-14 真实任务续接与账本核对。首次交接已完成，见[本机主线发布与待验项](docs/development/release-20261229.md)。已有证据只补缺口，默认单任务，按计划控制 Token。文档排期不触发开发、定时或部署。
+**当前唯一目标是[完成 M1 并过渡到 M2](docs/development/delivery-plan.md#完成-m1-并过渡到-m2)。** 先查[73 项对照表](docs/development/delivery-map.md)目标行，核对实际状态。优先复查[本轮核销与交接](docs/development/delivery-plan.md#本轮核销与交接)。M1-02、14 等待自然样本时推进 D09 音频评测和首次总结验收。首次交接已完成，见[本机主线发布与待验项](docs/development/release-20261229.md)。已有证据只补缺口，默认单任务，按计划控制 Token。文档排期不触发开发、定时或部署。
 
 先读 [AGENTS.md](AGENTS.md) 和[架构修订表](docs/architecture/decisions.md)，再按 ID 读取[任务](docs/development/backlog.yaml)及[进度](docs/development/progress.yaml)。在仓库根目录执行以下只读命令。省略 ID 会列出进行中的任务，追加 `--full` 可读该项全部要求。
 

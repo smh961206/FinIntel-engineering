@@ -1174,7 +1174,7 @@ tasks:
   deliverable: 从原句复核转写方案、校对、词库和提示词。验证发布与加载、版本冻结、实测质量、成本和耗时，保留旧结果、费用和人工修改
   acceptance: [UI-044]
   approval: offline
-  status: not_started
+  status: in_progress
 - id: M1-14
   offline_20261228: 短时过载与停止流入已在临时库逐件核对，待长时真实积压与交接。见 docs/development/M1-14.md。
   title: Worker 安全发布与自动续接

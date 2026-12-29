@@ -47,3 +47,30 @@ Scheduler 每 30 秒最多核对一场近七天下播的样本，优先未检查
 - 北京时间 00:16:50 至 00:16:59 持发布锁从主线执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service scheduler`，切换前后均无受保护对象。以运行副本为底，仅增补验收入口、两份核验模块、既有全量录制保护依赖与音频投影。核对镜像、配置及回退后执行 Compose `up -d --no-deps --no-build --pull never --wait --wait-timeout 95 scheduler`。实例 893222c425c3 → 18832a7f5c2d，源码摘要前缀 4c4fcd493abc → f16586c8ef85，重启次数 0。其余 8 个实例含录制器指纹 e5a2b0c97bc0 保持一致。九个实例健康。证据与回退引用位于本机 `data/releases/closeout-43333ee7/`，首版候选未启用。
 - 00:17:15 复查无保护对象。实际容器按场命令 `--session 43c0548f` 读取本轮总结 READY、626 引用、冻结缺口两处，登记差 7756 毫秒。1570 笔本地预留已结，未结、同请求跨预留、同音频多笔正扣费均为 0。本次不触发转写、重发或修改原报告。
 - 00:16:55 至 00:18:57 读取新实例首轮自动输出，五场各一条，核验异常 0。832deed5、43c0548f、747c087f、697109fc、ba43894a 的当前音频缺口分别为 0、7756、17780、2705、5228 毫秒。均与上线前只读结果一致。这些数值不等于实际丢失的语音时长，不据此推定漏录比例。
+
+## 00:41 至 00:42 历史场次复核
+
+北京时间，主线 c7030e4b。每次先执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service collector`，本机 Docker 只读复查均退出 0，无保护对象。以下命令均退出 0，未访问平台、调用付费服务、切换实例或改动媒体。
+
+- `docker exec finintel-demo-scheduler-1 python -B -m finintel.recording.closeout_patrol` 仍返回 832deed5。转写、校对完成，本轮总结 READY、166 条引用，本地未结与同音频多笔扣费均为 0。属于既有历史样本，不计为新场或供应商对账。
+- `docker exec -i finintel-demo-api-1 python -B - --platform douyin --since 2026-12-27T10:54:24+08:00 --closed-preview < scripts/check_recording_evidence.py` 命中原场。AT-003 对应第 1 轮未退役，FINAL，160 段 MKV，回放索引 160 段 VIDEO、24 段 GAP。确认双轨断点 00:56:03.898 至 00:56:05.342，持续 1444 毫秒。索引间隔与双轨断点统计范围不同。预览因证据不完整跳过文件检查，可释放 0 字节。仍需核对断点两侧解码、实际回放及修复版自然重连。
+- 同命令换用 `--platform bilibili --since 2026-12-26T18:58:38+08:00` 返回 28 日 22:13 场，排除。该入口只选下限后首个可见自然场，复核历史样本必须比对平台和发现时间。API 容器只读快照按原发现秒区间关联平台、会话与运行，用 `history.visible` 和 `recording_files_retired()` 复核。26 日 18:58:38.024180 的唯一运行对应 CLOSED、不可见、已退役、非合成。保留[六场快照](session-baseline-20261228.md)，停止该场补登与媒体复验。
+
+## 00:52 至 00:55 抖音历史断点回放抽检
+
+M1-02 / AT-003，2026-12-29 北京时间，代码 c7030e4b，开发用量不可见。主线 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service collector` 在查询、两轮派生、Chrome 抽检与后端回归前均退出 0，四类对象均为空。`backend/.venv/bin/python -B scripts/check_live_samples.py --since 2026-12-28T22:36:15+08:00` 退出 0，截至 00:52:34 无新增场次，未截断。
+
+以 API 容器只读快照按抖音、发现时刻 2026-12-27T02:54:24.609465Z、可见、已关闭、非合成、已结束且未退役精确匹配唯一运行。通过 playback_index 复核 media_gaps，断点在同一段 VIDEO [3360353,3421252) 毫秒内。使用 playback._status 核对可读后由 _derive 校验该 MKV 大小和摘要并生成临时 MP4。未通过业务 HTTP 路由，未改媒体和任务。
+
+| 解码证据 | 视频 | 音频 |
+|---|---:|---:|
+| 整片解码帧数 | 1307 | 2546 |
+| 断点前 3 秒帧数 / 最后帧起点（场内毫秒） | 65 / 3363853 | 123 / 3363745 |
+| [3363898,3365342) 内帧起点数 | 0 | 0 |
+| 断点后 3 秒帧数 / 首帧起点（场内毫秒） | 66 / 3365342 | 123 / 3365487 |
+
+- 首次 FFmpeg 默认空输出报视频 DTS 重复，退出 0。用 ffprobe -show_packets 核对派生 MP4 的 1307 个视频包、2548 个音频包，各轨 DTS 非递增计数均为 0。复测 `ffmpeg -nostdin -v error -xerror -threads 1 -i clip.mp4 -map 0:v:0 -map 0:a:0 -fps_mode passthrough -enc_time_base:v 1:1000 -f null -` 无报错，退出 0。两轮 ffprobe -show_frames 按 best_effort_timestamp_time 加片起点所得结果一致。未改应用时间戳逻辑。
+- Playwright 独立临时 Chrome 保留沙箱，内存拦截测试页和片段，其余请求拒绝。静音连续播放约 7.08 秒，1088 × 1920，requestVideoFrameCallback 在断点两侧取得片内 3500 和 4989 毫秒的帧，区间内 0 帧，音频解码计数 92815 字节，媒体错误 0，断言退出 0。确认本片可跨断点继续播放，未补回缺失内容，未判断缺失语音。
+- 后端在 backend 下执行 `PYTHONPATH=src:tests:../scripts nice -n 15 .venv/bin/python -B -m pytest -q --tb=short tests/test_{media_discontinuity,playback_evidence,playback_timestamp_fallback,closeout_audit}.py`，31 通过，退出 0。前端 `pnpm --dir apps/web exec vitest run src/pages/live/Playback.archiveHls.test.tsx src/pages/live/confirmedGap.test.ts --maxWorkers=1`，37 通过，退出 0。模拟环境提示 load、pause 未实现，实际媒体解码证据仅来自上述独立抽检。
+
+AT-003 保持待验。未验证整场封存完整性、产品登录页内拖动和跨片、真实 HLS 以及修复版自然重连。没有上线、重启、外呼、付费或回收操作。等自然样本期间优先复查 M1-14 已有任务续接与账本。
