@@ -551,7 +551,7 @@ tasks:
   approval: offline
   status: in_progress
 - id: M1-07
-  summary_recovery_334: 按 ADR-334 分别验收历史章节阅读和新场综合恢复。本机 Web 的章节卡片、章数、待补全提示、搜索及复制已验两场，后端已部署，三台 Worker 以合成输入核对新旧任务分流通过。自然新场的整场综合、恢复、质量及费用待验。见 docs/development/M1-07-summary-recovery-1229.md。
+  summary_recovery_334: 按 ADR-334 分别验收历史章节阅读和新场综合恢复。本机 Web 已按用户要求恢复白底编号列表，两场章节、待补全提示、末章搜索与复制入口已验，后端已部署，三台 Worker 以合成输入核对新旧任务分流通过。自然新场的整场综合、恢复、质量及费用待验。见 docs/development/M1-07-summary-recovery-1229.md。
   finance_focus_328: 按 docs/development/M1-07-finance-focus.md 核对长场概览输入、局部摘录、财经主线、原文条件和短版展示，分开记录真实评测、费用及发布。
   task_center_321: 区分分章产物、正式发布和可读版本，提供新旧结果与引用依据。见 docs/development/M1-08/task-center.md。
   ai_progress_320: 复用本轮等待原因、正式发布及可读核验，旧稿和本轮状态并列。

@@ -21,6 +21,7 @@
 |M1-07，关联 M1-04、M1-11，Web `6e44e86f`|直播详情的总结、时间轴|两场从只显示开头恢复到下表的章节数量，末章可搜索。见 [ADR-334](../adr/ADR-334.md)|已独立部署 Web。在后续 Web `e758a521` 再次登录复核通过|
 |M1-07，新自动整场生成与接续|整场任务、报告来源和冻结引用|已验步骤保留，综合修复次数跨请求共享，缺项登记不会提前显示已恢复。见下方回归|后端 `d814bf2c` 已在本机上线，运行包的合成输入验证通过。真实新场质量待验|
 |M1-07，章节摘要排版，Web `a2ed4373`|直播详情的总结、检索与复制|复用整场专题卡片，保留待补全说明。27 日 34 章、29 日 25 章均逐章核对|主线 `2a2a9a62`，已单独部署 Web 并登录实测两场，见下方记录|
+|M1-07、M1-11、M1-06，Web `0199ffce`|章节摘要、播放选项及 ADR 索引|恢复白底编号，修复字幕避让及两条决策关系|合入 `b48a1ae0`，只更新 Web，见文末实测|
 
 ### 已发布历史内容的浏览器验收
 
@@ -115,7 +116,7 @@ tests/test_worker_charge_resume_stages.py
 
 待验项为后续符合授权的自然新场。按真实任务核对综合策略、概览和详述是否完整、失败后接续及原文引用、报告可读性、时延和费用。部署验收不计作新场质量通过。
 
-### 章节摘要排版和两场实测
+### 章节摘要排版和两场实测（历史版本，已撤回）
 
 12 月 29 日追加授权优化章节排版并部署，不修改报告、提示词或生成流程。对应 AT-005、UI-038。原有章节使用普通分节，完整总结使用专题卡片。按[直播阅读规范](../design/ui-ux/live.md)在 `summaryLayout.ts` 单独标识纯章节版，`LiveSummary.tsx` 共用专题卡片，保留章数、待补全提示和单列阅读。正常总结的专题仍按可用宽度排列。编号拆成色块后，复制整行再搜索曾漏掉结果，已在 `ReadingNavigation.tsx` 保留连续标题匹配，`LiveSummary.test.tsx` 覆盖 32 节和 42 节、检索、复制、去重及普通专题。
 
@@ -125,3 +126,14 @@ tests/test_worker_charge_resume_stages.py
 - 22:54:11 用隔离 Chrome 实际登录本机，打开上表两场。对 1440、820、390、320 像素四种视口逐章核对单列、绿橙交替编号、浅底、虚线、分点正文和横向溢出，均通过。两场末章单独搜索和带编号整行搜索均定位到正文。点击复制并在页面内存核对首末章、编号总数及待补全提示，未写系统剪贴板。业务写请求和页面错误均为 0。窄屏为浏览器模拟。
 - 22:53:27 至 22:54:27 只读复核两份 V2 版本及正文摘要未变，模型运行、账本、预留、评测、提示词版本、整场任务均无新增。本机 `data/releases/chapter-cards-a2ed4373/` 保存 `web.verified.json` 和 `article-verify.json`。无迁移。如需回退，先持锁复查门禁与当前挂载，按同目录 `web.rollback.json` 仅回退 Web，保留后续并行更新。
 - 无凭据快照的 `scripts/validate_final_design.py` 和 12 项任务上下文用例通过。合跑 `scripts/test_ui_docs.py` 与 `scripts/test_adr_relations.py` 时通过 10 项，决策关系索引测试失败 1 项。`scripts/adr_relations.py --check` 同样停在 `docs/adr/relations.md` 第 145 行。原始主线将系统设置 ADR-336 与两份既有决定的关系登记为「补充」，检查器只识别「局部修订」和「明确替代」。本次未更改该索引或校验器，保留待处理。
+
+### 12 月 29 日 23 时 20 分恢复章节原样
+
+按用户最新要求撤回 `a2ed4373` 的排版。`3172e4ae` 恢复 `LiveSummary.tsx`、对应测试、`ReadingNavigation.tsx`、`summaryLayout.ts` 和阅读说明。四个前端文件与改版前逐一比对相同。保留全部章节和普通待补全提示，正常整场总结沿用原样。`2f08025a` 修正 ADR-312、ADR-314 到 ADR-336 的两条局部修订关系，增加方向回归。`0199ffce` 修改 `PlaybackOptions.tsx`、`Playback.tsx`、`styles.css` 和 `test_live_lookup.py`。菜单向下展开会挡字幕时移至左侧，矮屏预览期间给字幕留出按钮区。三项合入本机主线 `b48a1ae0`。
+
+- 在发布锁内使用主线 `scripts/check_live_recovery.py --service web`，准备、切换前后均无受保护对象。通过 `--no-deps --no-build --pull never` 独立更新 Web，`3415bdecf7ad` → `4e936bddae1f`。核对 2235 个静态文件、52 个 HTTP 资源和 17 条路由，健康检查通过。其他八个实例不变，录制器 `4757334966c0` 的启动时间、挂载及零重启记录不变。
+- 在本机隔离 Chrome 登录后实际打开 27 日、29 日午场，1440、390 像素下均已恢复白底分节，编号分别连续到 34 和 25，末章搜索及复制入口通过。时间轴分别为 38 和 29 个入口。两份 V2 版本和正文摘要不变，模型执行、账本、预留、提示词版本、评测、整场任务计数变化均为零。凭据在本机 `data/releases/playback-restore-0199ffce/{web.verified,article-verify}.json`。无迁移，回退前重新持锁复核当前挂载与门禁，使用对应 `web.rollback.json`。
+- Web 执行 `pnpm lint`、`pnpm typecheck`、`pnpm exec vitest run --maxWorkers=1`（104 个文件、1639 项）、`pnpm docs:sync`、`pnpm api:check`、Vite 构建、改动文件格式及静态检查，均通过。合成数据下 `test_summary_brief_browser.py` 两档通过。`check_ui.sh` 首次 13 组通过，编辑器定位断言退出 1，在最终静态包独立运行 `test_prompts_browser.py` 各档通过。
+- 隔离 Chrome 读取部署包并使用合成视频，320×640 下菜单与双行字幕由重叠 24 像素变成相距 24 像素，增高到 844 后恢复下拉，相距 16 像素，再缩回重测通过。320、390、1440 的竖屏预览、字幕避让和返回断流通过。窄屏使用模拟视口，未验真机。
+- `test_live_lookup.py` 完整运行及 `--player-only` 分别退出 1。旧包和本次包在 320×640 下收起画面均从 202 降到 180 像素，未达到降幅大于 32 的断言。两包的「回看缺口」中心均命中进度条。保留原断言与这两项未通过记录，未改动收起及回看缺口布局。新场总结质量与失败恢复仍待自然样本。
+- 合并后在无凭据的源码快照执行 `scripts/adr_relations.py --check`（333 条 ADR、138 对关系）和 `scripts/validate_final_design.py`，均退出 0。合跑 `scripts/test_ui_docs.py`、`scripts/test_task_context.py`、`scripts/test_adr_relations.py`、`backend/tests/test_web_current.py`，27 项通过。
