@@ -65,9 +65,11 @@ def relevant_terms(
             cues = {item.term, *item.cues, *item.approved_aliases} - {""}
             score = sum(3 * int(cue in raw) + int(cue in nearby) for cue in cues)
             if score:
-                ranked.append((-score, item.term, item))
-        ranked.sort(key=lambda row: (row[0], row[1]))
-        return tuple(row[2] for row in ranked[:limit])
+                # 目标片里明确出现的别名优先于邻文话题，避免候选上限挤掉可验证词对。
+                hit = any(alias in raw for alias in item.approved_aliases)
+                ranked.append((not hit, -score, item.term, item))
+        ranked.sort(key=lambda row: row[:3])
+        return tuple(row[3] for row in ranked[:limit])
 
     selected = select(global_terms, 6)
     personal = select(creator_terms, 4)

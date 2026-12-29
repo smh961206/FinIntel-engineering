@@ -25,6 +25,12 @@ from finintel.ai.resources import AIResources
 from finintel.ai.strict_json import parse_strict_json
 from finintel.ai.summary_stages import compact_summary_refs, edition_sources, full_chapter_page
 from finintel.ai.tools import ToolRegistry, ToolRunContext
+from finintel.ai.upstream_evidence import (
+    ALIAS_POLICY,
+    BOUNDARY_POLICY,
+    WINDOW_POLICY,
+    unverified_terms,
+)
 from finintel.summary_focus import missing_focus
 from finintel.summary_numbers import numbers, unsupported_fields
 
@@ -129,10 +135,24 @@ class OutputValidator:
             if not issues and EVIDENCE_POLICY in context.template_body:
                 issues.extend(
                     ValidationIssue(*issue)
-                    for issue in evidence_issues(task_code, output, context.envelope)
+                    for issue in evidence_issues(
+                        task_code,
+                        output,
+                        context.envelope,
+                        strict_window=WINDOW_POLICY in context.template_body,
+                    )
                 )
         elif task_code == "PT-004":
             _validate_final_timeline(output, context.envelope, issues)
+        elif task_code == "PT-025" and ALIAS_POLICY in context.template_body:
+            for i in unverified_terms(context.envelope, output):
+                issues.append(
+                    ValidationIssue(
+                        "term_pair",
+                        f"proposals.{i}",
+                        "无唯一可见的批准别名，改为 uncertain=true 或移除该提议。",
+                    )
+                )
         elif task_code == "PT-026":
             _validate_reading_layout(output, context.envelope, issues)
         elif task_code == "PT-009":
@@ -165,7 +185,11 @@ class OutputValidator:
                 schema_path=schema_path,
             )
         if not issues and task_code == "PT-026" and CONTINUITY_POLICY in context.template_body:
-            broken = broken_sentences(context.envelope.payload, output["sentence_end_refs"])
+            broken = broken_sentences(
+                context.envelope.payload,
+                output["sentence_end_refs"],
+                spoken=BOUNDARY_POLICY in context.template_body,
+            )
             if broken:
                 issues.append(
                     ValidationIssue(
