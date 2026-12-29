@@ -226,11 +226,19 @@ export function ProgressPanel({
   const attention = rows.filter((r) => r.attention);
   // 主动选择在刷新时保持不变。新出现的异常只更新计数，避免将内容推离读者。
   const [initialOpen] = useState(() => new Set(attention.map((r) => r.kind)));
-  const source =
-    inspection?.playback?.session_id === id && !inspection.playback.media_gap_pending
-      ? inspection.playback
-      : undefined;
-  const playback = useMemo(() => source && playbackView(source), [source]);
+  const source = inspection?.playback?.session_id === id ? inspection.playback : undefined;
+  const index = useMemo(() => source && playbackView(source), [source]);
+  const playback = index?.media_gap_pending ? undefined : index;
+  // 独立恢复仍保留整场缺口待核验。仅核对原声可使用已登记的回放片段，
+  // 任务定位、主题统计和自动跳过缺口仍需整场核验通过。
+  const restoredAudio =
+    session.session_state === "CLOSED" &&
+    !!session.ended_at &&
+    session.platform_state === "OFFLINE" &&
+    session.recording_validation_state === "PARTIAL" &&
+    ["RECOVERED", "INTERRUPTED"].includes(session.recording_state) &&
+    !index?.live;
+  const audioIndex = restoredAudio ? index : playback;
   const playable = data ? playableCount(data, inspection, playback) : null;
   const headline = attention.length
     ? attention
@@ -556,7 +564,9 @@ export function ProgressPanel({
               </span>
             </button>
             <div hidden={!coverageOpen} id="coverage-body">
-              {coverageOpen && <MediaCoverage progress={p} jump={{ playback, seek }} compact />}
+              {coverageOpen && (
+                <MediaCoverage progress={p} jump={{ playback: audioIndex, seek }} compact />
+              )}
             </div>
           </section>
         ))}
