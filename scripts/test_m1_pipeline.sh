@@ -202,6 +202,7 @@ if not cases or any(case.find(tag) is not None for case in cases for tag in ("sk
     sys.exit("Worker 续接回归没有执行或存在未通过项，请核对测试报告")
 # 标记误删可能使整组用例被 -m 静默排除，pytest 仍可退出 0。
 expected = {
+    "test_worker_backlog_pg": {"test_retry_time_agrees_with_scheduler_after_restart"},
     "test_asr_persistence": {"test_persist_asr[rate_limited]", "test_persist_asr[unknown_after_send]"},
     "test_asr_lost": {"test_manual_retry_requires_text_evidence_on_same_task_and_ledger"},
     "test_asr_reschedule": {"test_reschedule"},

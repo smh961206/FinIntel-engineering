@@ -9,6 +9,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIOS = {
+    "test_worker_backlog_pg": ["test_retry_time_agrees_with_scheduler_after_restart"],
     "test_asr_persistence": [
         "test_persist_asr[rate_limited]",
         "test_persist_asr[unknown_after_send]",
@@ -182,6 +183,7 @@ def test_remote_docker_is_rejected(tmp_path: Path, key: str, mode: str) -> None:
         ({"OMIT": "test_persist_asr[unknown_after_send]"}, 1),
         ({"OMIT": "test_manual_retry_requires_text_evidence_on_same_task_and_ledger"}, 1),
         ({"OMIT": "test_reschedule"}, 1),
+        ({"OMIT": "test_retry_time_agrees_with_scheduler_after_restart"}, 1),
         ({"OMIT": "test_recheck_after_selection_and_atomic_rollback"}, 1),
     ],
 )

@@ -1,5 +1,6 @@
 """M1-14 仅合成任务与内存样本。禁止连接实际数据库、容器、模型或平台。"""
 
+import hashlib
 import json
 import os
 import sqlite3
@@ -568,3 +569,97 @@ def test_matching_totals_cannot_hide_every_original_id_missing_from_observation(
     for stage in (ASR, SUMMARY):
         assert result["stages"][stage]["old"]["missing"] == 1
         assert result["stages"][stage]["old"]["success"] == 0
+
+
+@pytest.mark.parametrize("state", ["PENDING", "QUEUED", "RETRY_WAITING", "WAITING_DEPENDENCY"])
+def test_deferred_work_stays_unfinished_until_due(state: str, tmp_path: Path) -> None:
+    deferred = task(1, state, minute=-60, available_us=T + 15 * M)
+    path = tmp_path / "before.json"
+    wb.save(path, snap(deferred))
+    before = wb.load(path)
+    assert wb.report(before) == wb.report(snap(deferred))
+    for minute in (10, 15, 24):
+        report = wb.report(snap(deferred, minute=minute), before)
+        assert report["exit_code"] == 2
+        assert report["alerts"] == []
+        assert report["old"]["unfinished"] == 1
+        old = report["stages"][ASR]["old"]
+        assert old["future_waiting"] == int(minute < 15)
+        due = int(minute >= 15 and state != "WAITING_DEPENDENCY")
+        assert old["due_waiting"] == due
+        if due:
+            assert old["oldest_due"]["due_wait_s"] == (minute - 15) * 60
+        else:
+            assert old["oldest_due"] is None
+    late = wb.report(snap(deferred, minute=25), before)
+    assert late["exit_code"] == 3
+    assert late["alerts"] == ["old_batch_not_draining", "stalled_tasks"]
+
+
+def test_due_order_and_earliest_media_are_independent_of_creation_order() -> None:
+    early = task(1, "PENDING", minute=-20, available_us=T - M)
+    later = task(2, "RETRY_WAITING", minute=-10, available_us=T - 4 * M)
+    first = task(3, minute=-30, available_us=T + M)
+    held = task(4, minute=-40, available_us=T - 40 * M, hold=True)
+    stats = wb.report(snap(first, early, later, held))["old"]
+    assert (stats["unfinished"], stats["due_waiting"], stats["future_waiting"]) == (4, 2, 1)
+    assert stats["oldest_unfinished"]["sequence_no"] == 4
+    assert stats["oldest_due"]["sequence_no"] == 2
+    assert stats["oldest_due"]["due_wait_s"] == 240
+    assert stats["earliest_position"]["sequence_no"] == 1
+
+
+def test_not_yet_due_arrivals_are_not_sustained_overload() -> None:
+    items = [task(i, "PENDING", minute=i, available_us=T + 30 * M) for i in (2, 3, 6, 7)]
+    result = wb.report(snap(*items, minute=10), snap())
+    assert result["new"]["future_waiting"] == 4
+    assert result["stages"][ASR]["backlog_delta"] == 4
+    assert result["alerts"] == []
+    assert result["exit_code"] == 2
+
+
+@pytest.mark.parametrize("change", [{"control": "paused"}, {"unknown": 1}, {"lease_error": True}])
+def test_future_schedule_never_bypasses_controls_fees_or_leases(change: wb.Json) -> None:
+    item = task(1, "RETRY_WAITING", available_us=T + 20 * M, **change)
+    report = wb.report(snap(item, minute=12), snap(item))
+    assert report["exit_code"] == 3
+    assert {"blocked", "reconciliation_required", "lease_errors"}.intersection(report["alerts"])
+    assert report["old"]["oldest_due"] is None
+
+
+def test_legacy_snapshot_without_available_time_still_blocks_stalled_work(tmp_path: Path) -> None:
+    data: wb.Json = {"version": 1, **asdict(snap(task(1)))}
+    data["tasks"][0].pop("available_us", None)
+    data["sha256"] = hashlib.sha256(wb.encode(data)).hexdigest()
+    path = tmp_path / "v1.json"
+    path.write_bytes(wb.encode(data))
+    path.chmod(0o600)
+    before = wb.load(path)
+    assert wb.report(before)["old"]["oldest_due"] is None
+    assert "stalled_tasks" in wb.report(snap(task(1), minute=11), before)["alerts"]
+
+
+def test_later_arrival_still_waits_when_a_peer_has_completed() -> None:
+    finished = task(1, "SUCCESS", minute=1)
+    delayed = task(2, "RETRY_WAITING", minute=2, available_us=T + 30 * M)
+    result = wb.report(snap(finished, delayed, minute=15), snap())
+    assert result["alerts"] == []
+    assert result["exit_code"] == 2
+    assert result["new"]["future_waiting"] == 1
+
+
+def test_delay_cannot_hide_stale_running_or_expired_peer() -> None:
+    future = task(1, "RETRY_WAITING", available_us=T + 20 * M)
+    running = task(2, "RUNNING", available_us=T + 20 * M)
+    peer = task(3, "QUEUED", available_us=T)
+    for other in (running, peer):
+        result = wb.report(snap(future, other, minute=10), snap(future, other))
+        assert result["exit_code"] == 3
+        assert result["old"]["future_waiting"] == 1
+        assert result["alerts"] == ["old_batch_not_draining", "stalled_tasks"]
+
+
+@pytest.mark.parametrize("value", [True, -1, 0, "late", 2**53])
+def test_invalid_ready_time_fails_closed(value: object) -> None:
+    with pytest.raises(wb.Invalid):
+        task(1, available_us=value)

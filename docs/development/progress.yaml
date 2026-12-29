@@ -1849,6 +1849,7 @@ tasks:
     evidence: [docs/development/M1-06/system-settings-20261229.md, docs/development/M1-06/settings-20261229.md, docs/development/M1-transition-20261229.md]
     remaining: ADR-326 服务分区待登录核验，提示词与词库的主操作、评测样本及版本反馈仍待核验。UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
   M1-14:
+    backoff_20261230: 按业务任务到期时间区分未来等待和已到候选，保留全量积压、退避和费用门禁。隔离 PG17 续接 47 项和本机离线 375 项通过，真实交接与流入待验。见 docs/development/M1-14/backoff-20261230.md。
     window_20261230: FLOW-15 隔离 PG17 完整十分钟过载验证通过。期初与新到各完成 40 件，净增 40 件触发持续增长和停滞告警，停流后 162 件各成功一次。未切换服务，真实在途和费用待验。见 docs/development/M1-14.md。
     quality_batch_331: 12 月 29 日按专项授权归档批处理 1 两笔已核账外部失败，保留原失败。实时 Worker 4e59474f 和批处理双实例 79f17b5d 已逐台交接通过。录制器未变，九个服务健康。 见 docs/development/M3-01/quality-delivery-1229.md。
     empty_gain_20261229: 增益去重三台已上线。批 1 和实时交接的五单外部评测失败按 ADR-315 专项复核单独归档，保留原失败。批 2 常规交接通过，无待交接，真实在途续接待验。 见 docs/development/M1-unattended-20261229.md。
@@ -1881,6 +1882,7 @@ tasks:
     evidence:
     - docs/development/M1-unattended-20261229.md
     - docs/development/M1-14.md
+    - docs/development/M1-14/backoff-20261230.md
     - docs/development/M1-03/retry-evidence-20261228.md
     - docs/development/M1-14-bootstrap.md
     - docs/development/M1-14-source-guard.md

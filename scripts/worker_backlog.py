@@ -82,6 +82,7 @@ class Task:
     hold: bool
     lease_error: bool
     dispatch_generation: int = 0
+    available_us: int | None = None  # 旧 v1 基线未采集，不能从创建时间推测是否到期。
 
     def __post_init__(self) -> None:
         require(isinstance(self.id, str) and str(UUID(self.id)) == self.id)
@@ -100,6 +101,15 @@ class Task:
         for pos in (self.sequence_no, self.start_ms):
             require(pos is None or (type(pos) is int and pos >= 0))
         require(0 < self.created_us <= self.updated_us)
+        at = self.available_us
+        require(at is None or (type(at) is int and 0 < at < 2**53))
+
+    @property
+    def watch_from(self) -> int:
+        # 对运行中任务仍看实际心跳。旧快照缺到期时间时保持原来的告警门槛。
+        if self.open and self.state != "RUNNING" and self.available_us is not None:
+            return max(self.created_us, self.available_us)
+        return self.created_us
 
     @property
     def open(self) -> bool:
@@ -190,6 +200,7 @@ WITH fees AS MATERIALIZED (
              ELSE 'other' END AS stage,
         t.state, t.control, t.dispatch_generation,
         (extract(epoch FROM t.created_at)*1000000)::bigint AS created_us,
+        (extract(epoch FROM t.available_at)*1000000)::bigint AS available_us,
         (extract(epoch FROM t.updated_at)*1000000)::bigint AS updated_us,
         CASE WHEN t.kind='live_segment.asr' AND t.sem->>'sequence_no' ~ '^[0-9]{1,12}$'
                  THEN (t.sem->>'sequence_no')::bigint
@@ -272,6 +283,9 @@ def encode(value: Any) -> bytes:
 
 def save(path: Path, snap: Snapshot) -> None:
     data = {"version": VERSION, **asdict(snap)}
+    for row in data["tasks"]:
+        if row["available_us"] is None:
+            del row["available_us"]
     data["sha256"] = hashlib.sha256(encode(data)).hexdigest()
     raw = encode(data)
     require(len(raw) <= MAX_BYTES, "observation_limit")
@@ -325,6 +339,21 @@ def counts(tasks: list[Task], now: int, missing: Sequence[Task] = ()) -> Json:
     states = Counter(t.state for t in tasks)
     pending = [t for t in tasks if t.open]
     oldest = min(pending, key=lambda t: (t.created_us, t.id), default=None)
+    # 仅时间到期的候选。任务锁内仍须复核依赖、容量、费用和代次。
+    due = [
+        t
+        for t in pending
+        if t.available_us is not None
+        and t.watch_from <= now
+        and t.state in {"PENDING", "RETRY_WAITING", "QUEUED"}
+        and not t.blocked
+        and not t.lease_error
+    ]
+    first = min(due, key=lambda t: (max(t.watch_from, t.updated_us), t.id), default=None)
+    oldest_due = None
+    if first is not None:
+        wait = now - max(first.watch_from, first.updated_us)
+        oldest_due = {**position(first, now), "due_wait_s": round(wait / 1e6, 3)}
     # 到达顺序可能和分片顺序相反。位置是各自素材内的相对偏移，不能相加为覆盖率。
     earliest = min(
         (t for t in pending if t.start_ms is not None or t.sequence_no is not None),
@@ -350,6 +379,9 @@ def counts(tasks: list[Task], now: int, missing: Sequence[Task] = ()) -> Json:
         },
         "lease_errors": sum(t.lease_error for t in tasks),
         "states": dict(states),
+        "future_waiting": sum(t.watch_from > now for t in pending),
+        "due_waiting": len(due),
+        "oldest_due": oldest_due,
         "oldest_unfinished": position(oldest, now) if oldest else None,
         "earliest_position": position(earliest, now) if earliest else None,
     }
@@ -411,7 +443,7 @@ def report(snap: Snapshot, base: Snapshot | None = None) -> Json:
         arrivals = [t for t in new if t.stage == stage]
         stage_old = counts(prior_batch, snap.at_us, [t for t in missing if t.stage == stage])
         stage_new = counts(arrivals, snap.at_us)
-        if stage_new["unfinished"] and not stage_new["success"]:
+        if stage_new["unfinished"] and (not stage_new["success"] or stage_new["future_waiting"]):
             catching_up = True
         successes = [
             t
@@ -423,19 +455,24 @@ def report(snap: Snapshot, base: Snapshot | None = None) -> Json:
         growth = end_open - start_open
         # 两个半窗分别核对到达和成功，避免把刚来的突发批次误报为长期过载。
         midpoint = previous.at_us + elapsed // 2
-        early_in = sum(t.created_us < midpoint for t in arrivals)
+        # 总流入、净积压仍包括未到期任务，只有已到期的流入参与持续过载判断。
+        arrived = [t for t in arrivals if t.watch_from <= snap.at_us]
+        early_in = sum(t.watch_from < midpoint for t in arrived)
         early_out = sum(t.updated_us < midpoint for t in successes)
         sustained = (
             elapsed >= WATCH_US
             and growth > 0
             and early_in > early_out
-            and len(arrivals) - early_in > len(successes) - early_out
+            and len(arrived) - early_in > len(successes) - early_out
         )
         stalled = elapsed >= WATCH_US and any(
-            t.open and t.updated_us <= snap.at_us - WATCH_US for t in prior_batch + arrivals
+            t.open and max(t.updated_us, t.watch_from) <= snap.at_us - WATCH_US
+            for t in prior_batch + arrivals
         )
         no_old_progress = (
-            elapsed >= WATCH_US and start_open > 0 and stage_old["unfinished"] == start_open
+            elapsed >= WATCH_US
+            and stage_old["unfinished"] == start_open
+            and any(t.open and t.watch_from <= snap.at_us - WATCH_US for t in prior_batch)
         )
         if no_old_progress:
             alerts.add("old_batch_not_draining")
