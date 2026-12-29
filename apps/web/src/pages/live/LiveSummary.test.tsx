@@ -191,6 +191,9 @@ it.each([false, true])(
       "一、资金",
       "1. 去向",
     ]);
+    expect(within(article).queryByText(/^共 \d+ 章$/u)).toBeNull();
+    expect(within(article).getByText("01")).toHaveClass("bg-topic-primary");
+    expect(within(article).getByText("02")).toHaveClass("bg-topic-secondary");
     await user.type(search, "长篇细节");
     expect(article.querySelector("mark")).toHaveTextContent("长篇细节");
     await user.keyboard("{Escape}");
@@ -685,9 +688,24 @@ it.each([32, 42])("汇编首段重复时仍逐章阅读、搜索和复制，原�
   const original = structuredClone(source);
   render(<LiveSummary summary={source} />);
   const article = screen.getByRole("article");
-  expect(within(article).getAllByRole("heading", { level: 3 })).toHaveLength(count);
-  expect(article).toHaveTextContent("整场总结待补全");
-  expect(article).not.toHaveTextContent(/主题摘要|越界正文|摘录正文|从心态到考试直播|原话3/);
+  const headings = within(article).getAllByRole("heading", { level: 3 });
+  expect(headings).toHaveLength(count);
+  expect(article).toHaveTextContent("共 " + String(count) + " 章");
+  expect(
+    within(article)
+      .getByText(/整场总结待补全/)
+      .closest("p"),
+  ).toHaveClass("bg-accent-soft/65");
+  expect(article).not.toHaveTextContent(
+    /核心结论|重点专题|主题摘要|越界正文|摘录正文|从心态到考试直播|原话3/,
+  );
+  for (const [i, heading] of headings.entries()) {
+    const tone = i % 2 === 0 ? "primary" : "secondary";
+    const badge = within(heading).getByText(String(i + 1).padStart(2, "0"));
+    expect(badge).toHaveClass("bg-topic-" + tone);
+    expect(heading.closest("section")).toHaveClass("bg-topic-" + tone + "/5");
+    expect(heading.closest("section")?.querySelector("li")).toBeInTheDocument();
+  }
   const last = "资金观察" + String(count - 1);
   await user.type(screen.getByRole("searchbox"), last);
   expect(article.querySelector("mark")).toHaveTextContent(last);
@@ -695,8 +713,12 @@ it.each([32, 42])("汇编首段重复时仍逐章阅读、搜索和复制，原�
   await user.click(screen.getByRole("button", { name: "复制整场总结" }));
   const text = await navigator.clipboard.readText();
   expect(text.match(/开场先说市场情绪/g)).toHaveLength(1);
-  expect(text).toContain(last);
+  expect(text).toContain("01　开场心态\n- 开场先说市场情绪。");
+  expect(text).toContain(String(count) + "　" + last);
   expect(text).not.toMatch(/原话3|越界正文|摘录正文/);
+  await user.click(screen.getByRole("searchbox"));
+  await user.paste(String(count) + "　" + last);
+  expect(article.querySelector("mark")?.textContent).toBe(String(count) + "　" + last);
   expect(source).toEqual(original);
 });
 
