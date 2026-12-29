@@ -10,13 +10,20 @@ from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from finintel.ai.scene_routing import FrozenRoute, SceneRoute, default_route, stored_route
+from finintel.ai.scene_routing import (
+    MAX_ROUTE_OUTPUT_TOKENS,
+    FrozenRoute,
+    SceneRoute,
+    default_route,
+    stored_route,
+)
 from finintel.ai.service_catalog import (
     DEEPSEEK_CREDENTIAL_LOADED_KEY,
     AShareProvider,
     ServiceKey,
 )
 from finintel.db.models import AgentRun, ProviderConfig, Setting, Task
+from finintel.live_policy import LIVE_REVIEW_KINDS
 
 POLICY_KEY = "external_services.policy"
 HISTORY_PREFIX = "external_services.policy.version."
@@ -106,11 +113,21 @@ async def freeze_task_route(db: AsyncSession, manifest: dict[str, object]) -> No
     code = {"live_correct_real": "PT-025", "transcript.reading_layout": "PT-026"}.get(handler)
     if handler == "live.analysis" and isinstance(spec, dict):
         code = str(spec.get("code"))
+    cap = None
     if handler == "prompt.review" and isinstance(spec, dict):
         request = spec.get("request")
         if isinstance(request, dict):
             code = str(request.get("task_code"))
-    if code not in ("PT-003", "PT-010", "PT-025", "PT-026"):
+            cap = request.get("max_output_tokens")
+            if cap is not None and (
+                request.get("mode") != "provider"
+                or code not in LIVE_REVIEW_KINDS
+                or manifest.get("external_side_effects") is not True
+                or type(cap) is not int
+                or not 1 <= cap <= MAX_ROUTE_OUTPUT_TOKENS
+            ):
+                raise ValueError("仅真实评测可收紧单次输出上限")
+    if cap is None and code not in ("PT-003", "PT-010", "PT-025", "PT-026"):
         return
     if code == "PT-010" and isinstance(spec, dict) and spec.get("stage_root"):
         root = await db.get(Task, UUID(str(spec["stage_root"])))
@@ -126,13 +143,25 @@ async def freeze_task_route(db: AsyncSession, manifest: dict[str, object]) -> No
             root.input_manifest["chat_policy"]
         ).model_dump(mode="json")
         return
+    assert code is not None
     version = await read_policy(db)
     route = version.policy.routes.get(code) or default_route(code)
-    manifest["chat_policy"] = FrozenRoute(
+    published = FrozenRoute(
         code=code,
         revision=version.revision,
         route=route,
-    ).model_dump(mode="json")
+    )
+    frozen = published.model_dump(mode="json")
+    if cap is not None:
+        # 任务首次落库前冻结。旧样本可能到执行时才解析画像，所有分支均只收紧输出。
+        manifest["review_only_limit"] = {
+            "authorized_max_output_tokens": cap,
+            "published_route": published.model_dump(mode="json"),
+        }
+        route_data = frozen["route"]
+        for params in (route_data, *route_data.get("profiles", {}).values()):
+            params["max_tokens"] = min(cap, params["max_tokens"])
+    manifest["chat_policy"] = frozen
 
 
 async def policies_lock(db: AsyncSession, *, publish: bool = False) -> None:
