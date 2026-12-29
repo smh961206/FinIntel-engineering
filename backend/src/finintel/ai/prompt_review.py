@@ -47,7 +47,7 @@ from finintel.db.models import (
     UsageLedger,
     UsageReservation,
 )
-from finintel.live_policy import LIVE_REVIEW_KINDS
+from finintel.live_policy import LIVE_REVIEW_KINDS, authorized_session
 from finintel.recording.retirement import session_processing_blocked
 from finintel.runtime.models import TaskReviewDetail as ReviewResult
 from finintel.runtime.models import TaskReviewSide as ReviewSide
@@ -136,6 +136,7 @@ class ReviewSpec(BaseModel):
     baseline_hashes: tuple[str, str, str]
     candidate_hashes: tuple[str, str, str]
     content_id: UUID | None = None
+    text_session_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
     summary_phase: Literal["综述", "补充", "详述", "概览", "分章分页", "中间归并"] | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
@@ -256,10 +257,25 @@ async def build_spec(
     candidate_rows[index] = candidate
     content_id = None
     phase = None
+    text_session_id = None
     if body.source_run_id:
         source_code = "PT-010" if body.task_code == "PT-027" else body.task_code
         source, task = await source_task(db, body.source_run_id, source_code)
         content_id = task.content_id
+        if source_code in {"PT-025", "PT-026"}:
+            if content_id is None:
+                raise ValueError("缺少校对或分段内容")
+            text_session_id = (
+                await db.execute(
+                    select(LiveSession.id).where(
+                        LiveSession.content_id == content_id,
+                        LiveSession.ended_at.is_not(None),
+                        LiveSession.state.in_(("CLOSED", "INTERRUPTED")),
+                    )
+                )
+            ).scalar_one_or_none()
+            if text_session_id is None:
+                raise ValueError("只能选择已结束的校对或分段场次")
         if source_code in {"PT-003", "PT-004", "PT-010"}:
             meta = task.input_manifest["semantic_inputs"]
             if (
@@ -303,6 +319,7 @@ async def build_spec(
             raise ValueError("历史样本版本不存在")
     return ReviewSpec(
         summary_phase=phase,
+        text_session_id=text_session_id,
         template_id=template.id,
         request=body,
         baseline_ids=cast(tuple[UUID, UUID, UUID], tuple(v.id for v in baseline.versions)),
@@ -574,13 +591,47 @@ class PromptReviewHandler:
         registration = self.runtime.providers.registration_for_role(role)
         if not isinstance(registration.provider, DeepSeekCorrectionProvider):
             raise ValueError("当前 Worker 未配置该场景的真实评测授权")
-        pilot = registration.provider.pilot
+        return await self.text_request(spec, registration.provider.pilot)
+
+    async def text_request(
+        self, spec: ReviewSpec, pilot: CorrectionPilot | ReadingLayoutPilot
+    ) -> AgentRequest:
+        """预检与 Worker 每次外发前均从原任务核验单场授权和输入。"""
+        body = spec.request
+        if (
+            body.mode != "provider"
+            or body.source_run_id is None
+            or body.task_code not in ("PT-025", "PT-026")
+        ):
+            raise ValueError("缺少真实校对或分段评测来源")
+        role = "live_correction" if body.task_code == "PT-025" else "live_reading_layout"
         async with self.runtime.database.session() as db:
             run, task = await source_task(db, body.source_run_id, body.task_code)
             if task.content_id != spec.content_id:
                 raise ValueError("历史样本归属已变化")
             assert task.content_id is not None
-            if isinstance(pilot.session_id, str):
+            if pilot.session_id == "account":
+                expected_kind, expected_handler = (
+                    ("live_segment.correct", "live_correct_real")
+                    if body.task_code == "PT-025"
+                    else ("transcript.reading_layout", "transcript.reading_layout")
+                )
+                if (
+                    spec.text_session_id is None
+                    or task.kind != expected_kind
+                    or task.input_manifest.get("runtime_handler") != expected_handler
+                    or run.model_snapshot.get("provider") != "deepseek"
+                ):
+                    raise ValueError("评测必须绑定单场正式文字任务")
+                authorized_id = await authorized_session(
+                    db, task.content_id, "correction" if body.task_code == "PT-025" else "reading"
+                )
+                if authorized_id != spec.text_session_id:
+                    raise ValueError("本场文字处理授权已失效")
+                pilot = pilot.model_copy(update={"session_id": authorized_id})
+            if isinstance(pilot.session_id, str) or (
+                spec.text_session_id is not None and pilot.session_id != spec.text_session_id
+            ):
                 raise ValueError("自动处理未授权历史样本评测")
             live = await db.get(LiveSession, pilot.session_id)
             if (
