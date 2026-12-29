@@ -2,7 +2,7 @@ import { TabStatus, ReadingUpdate } from "./ReadingIndicators";
 import { panelStatus } from "./readingStatus";
 import { taskVersionMessage, type TaskResultOrigin } from "./useTaskResultOrigin";
 import { TaskResultNotice } from "./TaskResultNotice";
-import { readingTopic } from "./digestText";
+import { readingTopic, timelineGroups } from "./digestText";
 import { summaryHasNoTranscript } from "./summaryState";
 import { SummaryStatus } from "./SummaryStatus";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
@@ -163,6 +163,7 @@ export function LiveWorkbench({
     () => (current?.entries ?? []).map(readingTopic).sort((a, b) => a.position - b.position),
     [current],
   );
+  const topicGroups = useMemo(() => timelineGroups(topics, gaps.topics), [topics, gaps.topics]);
   const [playerMode, setPlayerMode] = useState<PlayerMode>("normal");
   const mode = hasVideo ? playerMode : "normal";
   const topicPlayback = useMemo(() => {
@@ -1404,20 +1405,27 @@ export function LiveWorkbench({
                       )
                     )}
                     {withGaps(
-                      topics,
+                      topicGroups,
                       listGaps.topics,
-                      (topic) => {
-                        const target = topicPlayback.targets.get(topic.entry_key);
-                        return (
-                          <TimelineRow
-                            key={topic.entry_key}
-                            origin={playback?.origin_ms ?? 0}
-                            topic={topic}
-                            playing={!!playback && topic.entry_key === playingTopic}
-                            onSeek={target === undefined ? undefined : () => showPlayback(target)}
-                          />
-                        );
-                      },
+                      ({ rows }) => (
+                        <div key={rows[0]?.entry_key}>
+                          {rows.map((topic, index) => {
+                            const target = topicPlayback.targets.get(topic.entry_key);
+                            return (
+                              <TimelineRow
+                                key={topic.entry_key}
+                                origin={playback?.origin_ms ?? 0}
+                                topic={topic}
+                                aside={index > 0}
+                                playing={!!playback && topic.entry_key === playingTopic}
+                                onSeek={
+                                  target === undefined ? undefined : () => showPlayback(target)
+                                }
+                              />
+                            );
+                          })}
+                        </div>
+                      ),
                       playback?.origin_ms,
                     )}
                   </div>

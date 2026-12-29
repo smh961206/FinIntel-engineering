@@ -646,6 +646,60 @@ function block(heading: string, text: string) {
   return { heading, text, anchor_ids: ["a"] };
 }
 
+it.each([32, 42])("汇编首段重复时仍逐章阅读、搜索和复制，原始 %i 节", async (count) => {
+  const user = userEvent.setup();
+  const item = (i: number) => ({
+    heading: i === 0 ? "开场心态" : i === 1 ? "考试直播" : "资金观察" + String(i),
+    text:
+      i === 0
+        ? "开场先说市场情绪。"
+        : "第" + String(i) + "项观点，若条件变化则回撤风险仍在。".repeat(3),
+    anchor_ids: [String(i)],
+  });
+  const rows = Array.from({ length: count }, (_, i) => item(i));
+  const citations = rows.map((_, i) => ({
+    anchor_id: String(i),
+    start_ms: i * 100,
+    end_ms: i * 100 + 80,
+    raw_version_id: "r",
+    corrected_version_id: null,
+    precision: "segment",
+    text: "原话" + String(i),
+    raw_text: "原话" + String(i),
+  }));
+  const source = {
+    ...report,
+    title: "下播分章汇编",
+    partial: true,
+    citations,
+    brief: { ...item(0), heading: "核心摘要" },
+    limitations: ["概览或详述未完成，以下仅按已校验的分章和原文引用汇编。"],
+    sections: [
+      { ...item(2), heading: "分章补充 · 重复" },
+      ...rows,
+      block("无效出处", "越界正文"),
+      { ...item(2), heading: "逐字稿摘录", text: "摘录正文" },
+      { ...item(3), text: "原话3" },
+    ],
+  };
+  const original = structuredClone(source);
+  render(<LiveSummary summary={source} />);
+  const article = screen.getByRole("article");
+  expect(within(article).getAllByRole("heading", { level: 3 })).toHaveLength(count);
+  expect(article).toHaveTextContent("整场总结待补全");
+  expect(article).not.toHaveTextContent(/主题摘要|越界正文|摘录正文|从心态到考试直播|原话3/);
+  const last = "资金观察" + String(count - 1);
+  await user.type(screen.getByRole("searchbox"), last);
+  expect(article.querySelector("mark")).toHaveTextContent(last);
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  const text = await navigator.clipboard.readText();
+  expect(text.match(/开场先说市场情绪/g)).toHaveLength(1);
+  expect(text).toContain(last);
+  expect(text).not.toMatch(/原话3|越界正文|摘录正文/);
+  expect(source).toEqual(original);
+});
+
 it.each([false, true])(
   "摘要和两项结论数字待核时，独立声明不能挡住正文，部分汇编 %s",
   async (partial) => {

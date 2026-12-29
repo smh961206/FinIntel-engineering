@@ -1,6 +1,6 @@
 import type { ApiSchemas } from "../../api/client";
 import { assemblyFocus, selectFinance } from "./summaryFocus";
-import { organizeSummary } from "./summaryLayout";
+import { chapterLayout, organizeSummary, type SummaryLayout } from "./summaryLayout";
 import { railTopicLabel } from "./playbackTopicLabel";
 import {
   chapterHeading,
@@ -227,6 +227,34 @@ export function readingTopic<T extends { heading: string; summary: string }>(top
   };
 }
 
+// 只合并展示，播放、复制、检索与来源任务仍指向原条目的时间和编号。
+export function timelineGroups(
+  topics: ApiSchemas["TimelineEntry"][],
+  gaps: readonly { start_ms: number; end_ms: number | null }[],
+) {
+  const groups: { start_ms: number | null; rows: ApiSchemas["TimelineEntry"][] }[] = [];
+  for (const topic of topics) {
+    const group = groups.at(-1);
+    const prev = group?.rows.at(-1);
+    const start = topic.start_ms;
+    const end = prev?.end_ms;
+    if (
+      group &&
+      prev &&
+      topic.heading === "简短回应" &&
+      /^(?:“(?:嗯+|啊+|哦+|有一个)”|有一个[。！]?)$/u.test(topic.summary.trim()) &&
+      topic.part_no === prev.part_no &&
+      start !== null &&
+      end != null &&
+      start >= end &&
+      !gaps.some((g) => g.start_ms <= start && (g.end_ms === null || g.end_ms > end))
+    ) {
+      group.rows.push(topic);
+    } else groups.push({ start_ms: start, rows: [topic] });
+  }
+  return groups;
+}
+
 export function readingBlock<T extends { heading: string; text: string }>(item: T) {
   if (isExcerpt(item.heading, item.text)) {
     return {
@@ -352,7 +380,7 @@ const standaloneNotice =
 
 // 只从报告中选完整的摘要和要点。先排除证据，避免旧汇编拿摘录生成标题。
 // 这里不改变完整阅读数据和引用索引，原始报告仍可用于核查。
-export function summaryHighlights(source: ApiSchemas["LiveTranscriptSummary"]) {
+export function summaryHighlights(source: ApiSchemas["LiveTranscriptSummary"]): SummaryLayout {
   const rawHeading =
     /(?:^|[；;｜|·])\s*(?:原文|原稿|逐字稿|逐字稿原文|逐字稿摘录|原文摘录)(?:（主题待重建）)?\s*(?:$|[；;｜|·])/u;
   const evidenceText = new Set(
@@ -383,6 +411,46 @@ export function summaryHighlights(source: ApiSchemas["LiveTranscriptSummary"]) {
     (source.sections.map((row) => row.text).join(" ") === body ||
       source.sections.map((row) => row.heading).join("、") === body);
   const briefIsExcerpt = excerpt(source.brief);
+  const local = source.limitations.includes(
+    "概览或详述未完成，以下仅按已校验的分章和原文引用汇编。",
+  );
+  const noOverview =
+    source.title === "下播分章汇编" || (source.title === "整场总结 · 分章汇编" && local);
+  // 直接使用已核验的章节。汇编的 brief 可能只是第一章，同源重复一次也不能算整场摘要。
+  if (
+    noOverview &&
+    (local ||
+      (body &&
+        sections.some(
+          (row) =>
+            row.text.trim() === body &&
+            row.anchor_ids.length > 0 &&
+            row.anchor_ids.every((id) => source.brief.anchor_ids.includes(id)),
+        ))) &&
+    !sections.some((row) => summarySection(row.heading))
+  ) {
+    const order = new Map(source.citations.map((line, i) => [line.anchor_id, i]));
+    const valid = (row: typeof source.brief) =>
+      row.anchor_ids.length > 0 && row.anchor_ids.every((id) => order.has(id));
+    const first = (row: typeof source.brief) =>
+      Math.min(...row.anchor_ids.map((id) => order.get(id) ?? Infinity));
+    const rows = sections.filter(valid);
+    if (
+      body &&
+      !briefIsExcerpt &&
+      !assembled &&
+      !body.startsWith("本场依次谈到") &&
+      !standaloneNotice.test(body) &&
+      valid(source.brief) &&
+      !rows.some((row) => row.text.trim() === body)
+    )
+      rows.push(source.brief);
+    const disclaimer = usable.find((row) => valid(row) && standaloneNotice.test(row.text.trim()));
+    return chapterLayout(
+      rows.sort((a, b) => first(a) - first(b)).map(summaryBlock),
+      disclaimer?.text.trim() ?? "",
+    );
+  }
   const notice =
     !briefIsExcerpt && standaloneNotice.test(body)
       ? body
@@ -425,7 +493,8 @@ export function summaryHighlights(source: ApiSchemas["LiveTranscriptSummary"]) {
       ? reading.title
       : "整场总结";
   const selected = selectFinance(title, reading.brief, reading.sections, notice ?? "");
-  return organizeSummary(selected.title, selected.brief, selected.sections, selected.notice);
+  const view = organizeSummary(selected.title, selected.brief, selected.sections, selected.notice);
+  return local ? { ...view, status: "整场总结待补全，以下为已核验的内容。" } : view;
 }
 
 // 页签、正文、来源任务和进度共用同一份短稿。按响应对象缓存，避免播放每一帧都重新整理长报告。

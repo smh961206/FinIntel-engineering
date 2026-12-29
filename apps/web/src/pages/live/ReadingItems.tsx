@@ -204,11 +204,13 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
 export function TimelineRow({
   origin = 0,
   topic,
+  aside = false,
   playing,
   onSeek,
 }: {
   origin?: number;
   topic: Topic;
+  aside?: boolean;
   playing: boolean;
   onSeek: Seek;
 }) {
@@ -216,6 +218,7 @@ export function TimelineRow({
     <div
       className={cn(
         "group relative grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 rounded-xl px-2.5 py-2 text-zinc-700 hover:bg-surface-muted dark:text-zinc-300",
+        aside && "ml-3 border-l-2 border-border py-1 text-secondary",
         playing &&
           "bg-sky-100 text-blue-950 hover:bg-sky-100 dark:bg-accent-soft dark:text-blue-200 dark:hover:bg-accent-soft",
       )}
@@ -233,7 +236,13 @@ export function TimelineRow({
           if (topic.start_ms !== null) onSeek?.(topic.start_ms);
         }}
       >
-        <strong className={cn("mr-1.5 font-semibold", !playing && "text-ink")}>
+        <strong
+          className={cn(
+            "mr-1.5",
+            aside ? "text-xs font-medium" : "font-semibold",
+            !playing && !aside && "text-ink",
+          )}
+        >
           <ReadingText text={railTopicLabel(topic.heading)} />
         </strong>{" "}
         <ReadingText text={topic.summary} />

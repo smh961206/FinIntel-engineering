@@ -215,4 +215,32 @@ export function organizeSummary(title: string, brief: Block, sections: Block[], 
   };
 }
 
-export type SummaryLayout = ReturnType<typeof organizeSummary>;
+export type SummaryLayout = ReturnType<typeof organizeSummary> & { status?: string };
+
+// 未生成整场概览时，每项都是独立的章节摘要。不能套用整场短稿的篇幅或栏目上限。
+export function chapterLayout(rows: Block[], notice: string): SummaryLayout {
+  const seen = new Set<string>();
+  const chapters: Chapter[] = [];
+  for (const row of rows) {
+    const text = row.text.trim();
+    const key = JSON.stringify([text, row.anchor_ids]);
+    if (!text || seen.has(key)) continue;
+    seen.add(key);
+    const name = chapterHeading(row.heading).trim() || "章节摘要";
+    chapters.push({
+      heading: String(chapters.length + 1).padStart(2, "0") + "　" + name,
+      items: [{ heading: "", text }],
+    });
+  }
+  return {
+    title: "章节摘要",
+    status: "整场总结待补全。以下按直播顺序展示已核验的章节摘要。",
+    lead: "",
+    points: [],
+    topics: [],
+    notes: [],
+    responses: [],
+    chapters,
+    notice,
+  };
+}

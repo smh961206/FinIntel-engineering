@@ -1,5 +1,32 @@
 import { it, expect } from "vitest";
-import { digestText, readingBlock, readingTopic } from "./digestText";
+import { digestText, readingBlock, readingTopic, timelineGroups } from "./digestText";
+
+it("纯应答随前一主题显示，保留原定位，不跨分部或缺口，不吞具体观点", () => {
+  const topic = {
+    position: 0,
+    entry_key: "a",
+    anchor_ids: ["a"],
+    part_no: 1,
+    start_ms: 0,
+    end_ms: 5000,
+    heading: "市场",
+    summary: "资金变化。",
+    state: "closed",
+  };
+  const answer = {
+    ...topic,
+    position: 1,
+    entry_key: "b",
+    start_ms: 6000,
+    end_ms: 8000,
+    heading: "简短回应",
+    summary: "“嗯”",
+  };
+  expect(timelineGroups([topic, answer], [])).toEqual([{ start_ms: 0, rows: [topic, answer] }]);
+  expect(timelineGroups([topic, answer], [{ start_ms: 5300, end_ms: 5500 }])).toHaveLength(2);
+  expect(timelineGroups([topic, { ...answer, part_no: 2 }], [])).toHaveLength(2);
+  expect(timelineGroups([topic, { ...answer, summary: "有一个风险。" }], [])).toHaveLength(2);
+});
 
 it.each([
   ["按主播的看法，不应追涨。", "按博主的看法，不应追涨。"],

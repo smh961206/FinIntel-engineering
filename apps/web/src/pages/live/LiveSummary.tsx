@@ -41,6 +41,7 @@ function plainText(view: SummaryLayout, liveTitle?: string) {
   return [
     liveTitle?.trim() === title ? "" : liveTitle?.trim(),
     title,
+    view.status,
     lead && "主题摘要：" + lead,
     points.length > 0 && ["核心结论", ...points.map((point) => "- " + point)].join("\n"),
     topics.length > 0 &&
@@ -76,6 +77,11 @@ function SummaryArticle({ view }: { view: SummaryLayout }) {
         <h2 className="text-xl font-semibold leading-7 tracking-tight">
           <ReadingText text={title} />
         </h2>
+        {view.status && (
+          <p className="text-sm text-secondary">
+            <ReadingText text={view.status} />
+          </p>
+        )}
         {lead && (
           <p className="whitespace-pre-line text-secondary">
             <ReadingText text="主题摘要：" />
