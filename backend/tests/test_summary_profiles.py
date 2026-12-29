@@ -71,7 +71,14 @@ def test_overview_compiles_both_sections_only() -> None:
     assert "结论｜短标题" in overview
     assert "回应｜观众问题" in overview
     assert "详述｜大主题" not in overview
-    assert "回应｜观众问题" not in stage_body(template, "详述")
+    detail = stage_body(template, "详述")
+    assert "回应｜观众问题" not in detail
+    assert "结论｜短标题" not in detail
+    assert "详述｜大主题｜小标题" in detail
+    assert "逐节检查数值" in detail
+    assert "逐节检查数值" in overview
+    assert "章节引用逐个列出" not in detail
+    assert "章节引用逐个列出" in stage_body(template, None)
 
 
 def test_summary_replay_uses_recorded_profile_before_generated_headings() -> None:
