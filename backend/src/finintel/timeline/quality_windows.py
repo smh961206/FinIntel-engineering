@@ -17,6 +17,7 @@ from .delta import Batch
 from .final_store import REBUILD_NOTE, current_timeline
 from .live_window import WindowCandidate, select_live_window, unused_window_candidates
 from .persistence import publish
+from .quality_recheck import SOURCE, recheck_draft, reviewable
 from .recovery import topic_digest, topic_window_hash
 from .revision import read_inputs
 from .transcript_final import ready_coverage
@@ -53,7 +54,42 @@ def closed_entry(delta: dict[str, Any], ids: tuple[UUID, ...], base: str) -> dic
     return {**entry, "state": "closed"}
 
 
-async def _completed(db: AsyncSession, content: UUID, exclude: UUID | None) -> list[Task]:
+def checkpoints(rows: list[Task]) -> tuple[list[Task], Task | None]:
+    """同页只允许一份成功记录，误拒原单与复核凭据必须严格配对。"""
+    completed: list[Task] = []
+    failed: Task | None = None
+    for task in rows:
+        spec = task.input_manifest["semantic_inputs"]
+        if spec["page"] != len(completed):
+            raise ValueError("重算窗口顺序错误")
+        if not failed and reviewable(task):
+            failed = task
+            continue
+        result = task.result_manifest
+        if task.state != "SUCCESS" or not result.get("run_id"):
+            raise ValueError("重算窗口未完成")
+        if failed:
+            receipt = result.get("revalidation", {})
+            if (
+                spec.get(SOURCE) != str(failed.id)
+                or task.input_manifest["external_side_effects"] is not False
+                or {k: v for k, v in spec.items() if k != SOURCE}
+                != failed.input_manifest["semantic_inputs"]
+                or receipt.get("source") != str(failed.id)
+                or receipt.get("run") != result["run_id"]
+                or not receipt.get("response_sha256")
+            ):
+                raise ValueError("重算复核与原单不一致")
+            failed = None
+        elif SOURCE in spec or "revalidation" in result:
+            raise ValueError("复核缺少原任务")
+        completed.append(task)
+    return completed, failed
+
+
+async def _completed(
+    db: AsyncSession, content: UUID, exclude: UUID | None
+) -> tuple[list[Task], Task | None]:
     q = select(Task).where(
         Task.kind == "live.topics",
         Task.content_id == content,
@@ -62,16 +98,11 @@ async def _completed(db: AsyncSession, content: UUID, exclude: UUID | None) -> l
     if exclude:
         q = q.where(Task.id != exclude)
     rows = list(
-        await db.scalars(q.order_by(Task.input_manifest["semantic_inputs"]["page"].as_integer()))
+        await db.scalars(
+            q.order_by(Task.input_manifest["semantic_inputs"]["page"].as_integer(), Task.created_at)
+        )
     )
-    for i, task in enumerate(rows):
-        if (
-            task.state != "SUCCESS"
-            or task.input_manifest["semantic_inputs"]["page"] != i
-            or not task.result_manifest.get("run_id")
-        ):
-            raise ValueError("重算窗口未完成或顺序错误")
-    return rows
+    return checkpoints(rows)
 
 
 async def plan_window(
@@ -93,14 +124,15 @@ async def plan_window(
         "base_version_id": base,
     }
     await check_quality_batch(db, batch, "PT-003", content)
-    prior = await _completed(db, content, exclude)
+    prior, failed = await _completed(db, content, exclude)
     page = len(prior)
     coverage = await ready_coverage(db, session, wait_layout=True)
     groups = partition(coverage)
     digest = canonical_sha256(coverage.model_dump(mode="json"))
     if prior and prior[-1].result_manifest.get("result_version_ids"):
         if (
-            prior[-1].result_manifest["result_version_ids"] != [base]
+            failed is not None
+            or prior[-1].result_manifest["result_version_ids"] != [base]
             or page != len(groups)
             or prior[-1].input_manifest["quality_batch"]["prompt_ids"] != versions
             or prior[-1].input_manifest["semantic_inputs"]["coverage_hash"] != digest
@@ -153,7 +185,8 @@ async def plan_window(
         config_signature="live-analysis-v3",
         external_side_effects=True,
     )
-    return Plan(bind_quality_batch(draft, batch), snap, content, batch=window)
+    bound = bind_quality_batch(draft, batch)
+    return Plan(recheck_draft(bound, failed) if failed else bound, snap, content, batch=window)
 
 
 async def save_window(
@@ -178,7 +211,7 @@ async def save_window(
     coverage = await ready_coverage(db, window.session_id, lock=True, wait_layout=True)
     if canonical_sha256(coverage.model_dump(mode="json")) != spec["coverage_hash"]:
         raise ValueError("发布前逐字稿已变化")
-    prior = await _completed(db, content, task.id)
+    prior, _ = await _completed(db, content, task.id)
     entries = [t.result_manifest["entry"] for t in prior] + [entry]
     ids = tuple(line.anchor_id for line in coverage.lines)
     if [ref for item in entries for ref in item["anchor_refs"]] != list(map(str, ids)):

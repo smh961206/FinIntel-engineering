@@ -8,6 +8,17 @@ def test_index_names_do_not_require_numeric_evidence() -> None:
     assert numbers("成交金额300元") == {"300元"}
 
 
+def test_index_chart_period_is_not_a_date_or_price() -> None:
+    assert numbers("沪深300日线逼近前低，沪深300月线曾提示风险") == set()
+    assert numbers("中证 1000 年线，科创50月线下跌3%") == {"3%"}
+    assert numbers("300日线，沪深300日均线，沪深300点") == {"300日", "300点"}
+    assert numbers("沪深3000日线、上证50.5月线、沪深300的20日线") == {
+        "3000日",
+        "50.5月",
+        "20日",
+    }
+
+
 def test_short_refs_check_each_field_against_adopted_lines_before_publication() -> None:
     from finintel.ai.errors import SemanticValidationError
     from finintel.ai.validation import ChapterOmission, SemanticContext

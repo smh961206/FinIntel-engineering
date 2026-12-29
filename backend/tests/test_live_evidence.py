@@ -88,6 +88,7 @@ def delta(text: str, heading: str = "市场观察", refs: list[str] | None = Non
         ("我买了吗？", "博主已买入。", "live_trade"),
         ("跌了0.38。", "跌了0.38%。", "live_number"),
         ("较前下降2个百分点。", "较前下降2%。", "live_number"),
+        ("沪深300的日线。", "沪深300日线跌了3%。", "live_number"),
     ],
 )
 def test_unsafe_timeline(raw: str, wrong: str, reason: str) -> None:
@@ -218,6 +219,7 @@ def test_partial_term_cannot_change_action_in_context() -> None:
     ("raw", "summary"),
     [
         ("成交额在12月2号达到3亿元。", "12月2日成交额为3亿元。"),
+        ("沪深300。它的日线接近前低，沪深300的月线。", "沪深300日线接近前低，并回顾沪深300月线。"),
         ("2026年股指下跌。", "博主回顾2026年股指。"),
         ("各位网友不要加杠杆。", "不要加杠杆。"),
         ("他一点杠杆都不加。", "坚持不加杠杆。"),

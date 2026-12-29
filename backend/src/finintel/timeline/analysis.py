@@ -1106,6 +1106,33 @@ class AnalysisHandler:
                 return self.assemble_final_timeline(plan, context)
             request = await plan.request(self.stack, context, self.pilot)
             run: UUID | None = None
+            if "recheck_window" in plan.draft.semantic_inputs:
+                from .quality_recheck import revalidate
+                from .quality_windows import save_window
+
+                async def recheck(db: AsyncSession, task: Task) -> dict[str, object]:
+                    if (
+                        not plan.batch
+                        or task.input_manifest != context.manifest
+                        or await self.allowed(db, plan.batch.session_id, True, lock=True)
+                        != plan.content
+                    ):
+                        raise ValueError("复核窗口已失效")
+                    answer, source_run, receipt = await revalidate(
+                        db, self.stack.runtime, plan.snapshot, request, task
+                    )
+                    result = await save_window(
+                        db,
+                        self,
+                        task,
+                        plan.batch.model_copy(
+                            update={"delta": concise_timeline_output("PT-003", answer)}
+                        ),
+                        source_run,
+                    )
+                    return {**result, "revalidation": receipt}
+
+                return ExecutionOutcome(TaskState.SUCCESS, {}, publish=recheck)
             if "excerpt_after" in plan.draft.semantic_inputs:
                 assert plan.batch
                 fallback = excerpt_batch(plan.batch, request, "SETTLED_ANALYSIS_FAILED")
