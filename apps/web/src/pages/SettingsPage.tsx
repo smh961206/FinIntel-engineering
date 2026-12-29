@@ -1,10 +1,9 @@
-import { ChevronDown, Settings } from "lucide-react";
+import { ArrowLeft, ChevronDown } from "lucide-react";
 import { Fragment, useId, useRef, useState } from "react";
-import { Navigate, NavLink, useParams } from "react-router-dom";
+import { Link, Navigate, NavLink, useLocation, useParams } from "react-router-dom";
 
 import { settingsSections as sections } from "../components/settingsNavigation";
-import { useLocation, Link } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { PageHeader } from "../components/PageHeader";
 import { cn } from "../lib/utils";
 import { RuntimePage } from "./settings/RuntimePage";
 import { PlatformPage } from "./settings/PlatformPage";
@@ -105,12 +104,9 @@ function SettingsLayout({ section }: { section: (typeof sections)[number] }) {
   return (
     <div className="@container mx-auto max-w-6xl">
       <div className="surface-panel grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center @2xl:grid-cols-[12rem_minmax(0,1fr)] @2xl:items-stretch">
-        <header className="page-header flex min-h-14 items-center gap-2 px-4 @2xl:col-span-2 @2xl:border-b @2xl:border-border">
-          <h1 className="flex items-center gap-2 text-base font-semibold text-ink">
-            <Settings aria-hidden className="size-4 shrink-0 text-accent" />
-            系统设置
-          </h1>
-        </header>
+        <div className="flex min-h-14 items-center px-4 @2xl:col-span-2 @2xl:border-b @2xl:border-border [&_h1]:text-base [&_h1_svg]:size-4 [&_.page-header>p]:basis-auto [&_.page-header>p]:text-xs @max-2xl:[&_.page-header>p]:sr-only">
+          <PageHeader description={section.description} />
+        </div>
         <div className="min-w-0 px-1 @max-2xl:justify-self-end @max-2xl:has-[button[aria-expanded=true]]:col-span-2 @max-2xl:has-[button[aria-expanded=true]]:w-full @2xl:rounded-bl-panel @2xl:border-r @2xl:border-border @2xl:bg-surface-muted/60 @2xl:px-0">
           <SettingsNavigation current={section} />
         </div>

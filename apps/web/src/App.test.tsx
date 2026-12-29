@@ -86,12 +86,15 @@ describe("application shell", () => {
     expect(within(card).getByText("¥3.22")).toBeVisible();
     expect(within(card).getByText("本月费用")).toBeVisible();
     expect(within(card).getByText("¥21.18")).toBeVisible();
-    expect(within(card).getByText(/含估算费用；待对账不计入/)).toBeVisible();
+    expect(
+      within(card).getByText(/按北京时间的结算日期统计，含估算费用，待对账不计入/),
+    ).toBeVisible();
     const details = within(card).getByRole("link", { name: "查看明细" });
     expect(details).toHaveAttribute("href", "/settings/billing?tab=calls");
 
     await user.click(details);
-    expect(await screen.findByRole("button", { name: "调用明细", pressed: true })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "返回费用概览" })).toBeVisible();
+    expect(window.location.pathname + window.location.search).toBe("/settings/billing?tab=calls");
     expect(
       await screen.findByRole("heading", { name: "调用记录" }, { timeout: 5000 }),
     ).toBeVisible();
