@@ -372,12 +372,18 @@ it("统一配置密钥，保存后展开服务，点击保存设置立即发布"
   await user.clear(rate);
   await user.type(rate, "1.2");
   expect(screen.getByText("每小时价格（元） · 0.8 → 1.2")).toBeVisible();
+  const overlay = document.querySelector<HTMLElement>(".fi-dialog-overlay");
+  if (!overlay) throw new Error("未找到抽屉蒙层");
+  await user.click(overlay);
+  await waitFor(() => expect(trigger).toHaveFocus());
+  await user.click(trigger);
+  expect(await screen.findByLabelText("每小时价格（元）")).toHaveValue("1.2");
   const asrHistory = screen.getAllByRole("combobox", { name: "历史运行配置" })[0];
   if (!asrHistory) throw new Error("缺少运行历史");
   await user.selectOptions(asrHistory, "1");
   expect(screen.getByText(/载入 V1 会覆盖未发布的参数/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "保留修改" }));
-  expect(rate).toHaveValue("1.2");
+  expect(screen.getByLabelText("每小时价格（元）")).toHaveValue("1.2");
   expect(screen.getByText("有未发布参数")).toBeVisible();
   const asrPublish = screen.getAllByRole("button", { name: "发布运行配置" })[0];
   if (!asrPublish) throw new Error("缺少 ASR 发布按钮");
@@ -763,6 +769,22 @@ it.each(["discarded", "denied", "updated"])(
     if (mode !== "updated") expect(screen.queryByRole("button", { name: "保存设置" })).toBeNull();
   },
 );
+
+it("点蒙层关闭密钥抽屉，焦点回到按钮，重开不保留未提交的密钥", async () => {
+  const user = userEvent.setup();
+  window.history.replaceState({}, "", "/settings/providers");
+  render(<App />);
+  const target = await screen.findByRole("button", { name: "DeepSeek 管理密钥" });
+  await user.click(target);
+  await user.type(await screen.findByLabelText("DeepSeek API Key"), "only-fixture");
+  const overlay = document.querySelector<HTMLElement>(".fi-dialog-overlay");
+  if (!overlay) throw new Error("未找到抽屉蒙层");
+  await user.click(overlay);
+  await waitFor(() => expect(target).toHaveFocus());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(target);
+  expect(await screen.findByLabelText("DeepSeek API Key")).toHaveValue("");
+});
 
 it("配置状态直达密钥并还焦，轮换时会话变化则清空输入且不写入", async () => {
   const user = userEvent.setup();

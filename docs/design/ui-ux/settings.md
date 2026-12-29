@@ -4,7 +4,7 @@
 
 ## 页面与入口
 
-按 [D15](../../product/confirmed/operations.md#第-15-轮-系统管理) 和[简化要求](../../product/simplification.md)，[设置导航](../../../apps/web/src/pages/SettingsPage.tsx)共用一个工作区标签。`/settings` 默认进入 `/settings/status`。按[确认稿](../../adr/ADR-336.md)，正文可用宽度达到 42rem 时左栏固定宽 192px，按概览、系统配置、运行与维护分组。每组相邻操作用分隔线区分。窄屏在标题旁选择分区，默认收起，选中后回到正文，Esc 收起并还焦。复杂编辑与明细在手机全屏打开。全局搜索和二级导航共用名称及地址。
+按 [D15](../../product/confirmed/operations.md#第-15-轮-系统管理) 和[简化要求](../../product/simplification.md)，[设置导航](../../../apps/web/src/pages/SettingsPage.tsx)共用一个工作区标签。`/settings` 默认进入 `/settings/status`。按[确认稿](../../adr/ADR-336.md)，正文可用宽度达到 42rem 时左栏固定宽 192px，按概览、系统配置、运行与维护分组。每组相邻操作用分隔线区分。窄屏在标题旁选择分区，默认收起，选中后回到正文，Esc 收起并还焦。密钥、参数和计价抽屉在窄屏保留可点的蒙层。点击蒙层、按 Esc 或点关闭按钮均按共用动效退场并还焦，提交期间保护编辑器。关闭清空密钥输入，未发布的非敏感参数保留在当前标签内。全局搜索和二级导航共用名称及地址。
 
 | 分区 | 日常操作 | 需要时再展开 |
 |---|---|---|
