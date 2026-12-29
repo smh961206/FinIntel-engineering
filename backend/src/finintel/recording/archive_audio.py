@@ -2,12 +2,14 @@
 
 import hashlib
 import json
+import os
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 from uuid import UUID
 
+from .access import VerifiedClip
 from .audio import AudioSegment, pcm_segment
 
 
@@ -23,7 +25,7 @@ class Track:
         return Fraction(1024, self.rate)
 
 
-def _run(tool: str, fmt: str, data: bytes, *args: str) -> bytes:
+def _run(tool: str, fmt: str, data: bytes | VerifiedClip, *args: str) -> bytes:
     result = subprocess.run(
         [
             tool,
@@ -40,7 +42,9 @@ def _run(tool: str, fmt: str, data: bytes, *args: str) -> bytes:
             "pipe:0",
             *args,
         ],
-        input=data,
+        input=data if isinstance(data, bytes) else None,
+        stdin=data.rewind() if isinstance(data, VerifiedClip) else None,
+        env={"PATH": os.environ["PATH"]},
         capture_output=True,
         timeout=12,
         check=True,
@@ -50,7 +54,7 @@ def _run(tool: str, fmt: str, data: bytes, *args: str) -> bytes:
     return result.stdout
 
 
-def _track(fmt: str, data: bytes) -> Track:
+def _track(fmt: str, data: bytes | VerifiedClip) -> Track:
     # MKV 为裸 AAC，TS 多一层 ADTS。统一包头后再比对同一序列，禁止仅匹配末包。
     probe = json.loads(
         _run(
@@ -163,10 +167,10 @@ def extract_tail(
     end_ms: int,
     packet_end: Fraction,
     ts: bytes,
-    mkv: bytes,
+    mkv: bytes | VerifiedClip,
     *,
     check_idle: Callable[[], None],
-    previous: bytes | None = None,
+    previous: bytes | VerifiedClip | None = None,
 ) -> Supplement | None:
     """按 AAC 帧裁剪后转采样。原始媒体、历史样本和视频时钟均保持不变。"""
     check_idle()
@@ -225,4 +229,5 @@ def extract_tail(
     audio = pcm_segment(run_id, seq, start_ms, pcm)
     if audio.end_ms > end_ms:
         raise ValueError("补充片超出录像终点")
-    return Supplement(audio, count, offset, hashlib.sha256(mkv).hexdigest())
+    digest = mkv.digest if isinstance(mkv, VerifiedClip) else hashlib.sha256(mkv).hexdigest()
+    return Supplement(audio, count, offset, digest)

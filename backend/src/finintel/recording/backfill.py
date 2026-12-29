@@ -31,7 +31,7 @@ from .access import media_directory
 from .archive_check import check_clip
 from .lease import LeaseConflict, Ticket, Video, _register_video
 from .packet_edges import edges
-from .playback import LIMIT, _status, _videos
+from .playback import _status, _videos
 from .reconcile import verify_prefix
 from .retirement import recording_files_retired
 from .rolling import sealed_digest, spool_bounds
@@ -91,7 +91,7 @@ def prepare(root: Path, run: RecordingRun, copies: list[Evidence]) -> Plan:
             row != [name, saved.start, saved.end]
             or name != saved.name
             or sealed_digest(path) != saved.sha256
-            or path.stat().st_size > LIMIT
+            or path.stat().st_size > 64 * 1024**2
         ):
             raise ValueError("副本摘要、片序或时间不符")
         start = origin + round(Decimal(saved.start) * 1000)
