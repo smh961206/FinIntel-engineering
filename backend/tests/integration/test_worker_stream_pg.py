@@ -1,4 +1,4 @@
-"""M1-14 持续到件与混合费用中断。仅在 --worker-stream 的新 PG17 数据卷上执行。"""
+"""M1-14 持续到件与混合费用中断。短窗与独立长窗只用全新 PG17 数据卷。"""
 
 from __future__ import annotations
 
@@ -92,9 +92,12 @@ def test_overload_preserves_progress_and_drains_after_input_stops(batch: backlog
     asyncio.run(_waves(batch, arrivals=6))
 
 
-async def _waves(batch: backlog.Batch, *, arrivals: int) -> None:
+async def _waves(batch: backlog.Batch, *, arrivals: int, long_window: bool = False) -> None:
+    # 长窗仅通过独立入口运行。每半窗各十轮，避开起点、中点和终点。
+    waves = 20 if long_window else 3
+    initial = waves * 2 + 2
     dsn = os.environ["M004_APP_SYNC_DSN"]
-    async with _isolated_database() as database:
+    async with _isolated_database(window_seconds=720 if long_window else 15) as database:
         queue = SessionQueue(dsn, source="batch_analysis")
         worker = build_runtime_worker(
             database=database, queue_database_url=dsn, config=load_runtime_config(ROOT)
@@ -111,10 +114,14 @@ async def _waves(batch: backlog.Batch, *, arrivals: int) -> None:
             batch.ids.extend(keys)
             return keys
 
-        original = await arrive(8, 0)
+        original = await arrive(initial, 0)
         base = batch.observe()
         assert {t.id for t in base.tasks} == {str(key) for key in original}
-        for wave in range(1, 4):
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        for wave in range(1, waves + 1):
+            if long_window:
+                await asyncio.sleep(start + (wave - 0.5) * 30 - loop.time())
             incoming = await arrive(arrivals, 95)
             if wave == 3:
                 scheduler = _runtime(database)  # 丢弃扫描游标
@@ -134,8 +141,21 @@ async def _waves(batch: backlog.Batch, *, arrivals: int) -> None:
             completed = {t.id for t in snap.tasks if t.state == "SUCCESS"}
             assert len({str(key) for key in incoming} & completed) == 2
 
+        if long_window:
+            # 不修改 PG 采样时间或脚本阈值，最后两件期初任务在完整窗口内未被调度。
+            assert result["elapsed_s"] < 600
+            await asyncio.sleep(start + 601 - loop.time())
+            observed = batch.script.report(batch.observe(base), base)
+            assert observed["watch_window_s"] == 600
+            assert observed["elapsed_s"] >= 600
+            assert observed["exit_code"] == 3
+            assert observed["alerts"] == ["stalled_tasks", "sustained_backlog_growth"]
+            assert observed["old"]["unfinished"] == 2
+            assert observed["new"]["unfinished"] == 80
+            assert observed["stages"]["other"]["backlog_delta"] == 40
+
         # 停止注入后仍按原限额收尾。核验范围完成不能代替队列清空。
-        remaining = 8 + 3 * arrivals - 12
+        remaining = initial + waves * (arrivals - 4)
         while remaining:
             released = min(remaining, 4)
             assert await scheduler.release_waiting_tasks(limit=4) == released
@@ -143,11 +163,14 @@ async def _waves(batch: backlog.Batch, *, arrivals: int) -> None:
             await _drain(worker, queue)
             remaining -= released
             result = batch.script.report(batch.observe(base), base)
-            assert result["old"]["success"] == 8
+            assert result["old"]["success"] == initial
             assert result["new"]["unfinished"] == remaining
-            assert result["stages"]["other"]["backlog_delta"] == remaining - 8
-            assert result["exit_code"] == 0
-        assert result["new"]["success"] == 3 * arrivals
+            assert result["stages"]["other"]["backlog_delta"] == remaining - initial
+            if not long_window or remaining == 0:
+                assert result["exit_code"] == 0
+            else:
+                assert set(result["alerts"]) <= {"stalled_tasks", "sustained_backlog_growth"}
+        assert result["new"]["success"] == waves * arrivals
         assert not await scheduler.release_waiting_tasks(limit=4)
         async with database.session() as db:
             rows = await db.execute(
@@ -156,7 +179,7 @@ async def _waves(batch: backlog.Batch, *, arrivals: int) -> None:
                 ).where(TaskAttempt.task_id.in_(queue.ids))
             )
             assert Counter(rows) == Counter((key, "SUCCEEDED", 1) for key in queue.ids)
-            assert len(queue.ids) == 8 + 3 * arrivals
+            assert len(queue.ids) == initial + waves * arrivals
 
 
 def _handler(database: Database) -> tuple[ProviderRegistry, FakeProvider, ASRHandler]:

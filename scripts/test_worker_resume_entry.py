@@ -15,6 +15,7 @@ SCENARIOS = {
     ],
     "test_asr_lost": ["test_manual_retry_requires_text_evidence_on_same_task_and_ledger"],
     "test_asr_reschedule": ["test_reschedule"],
+    "worker_window_pg": ["test_sustained_overload_then_catch_up"],
     "test_worker_stream_pg": [
         "test_three_waves_complete_old_and_new",
         "test_overload_preserves_progress_and_drains_after_input_stops",
@@ -161,7 +162,7 @@ def test_existing_modes_are_still_accepted(tmp_path: Path, command: str) -> None
     assert not (tmp_path / "docker.log").exists()
 
 
-@pytest.mark.parametrize("mode", ["--worker-resume", "--worker-stream"])
+@pytest.mark.parametrize("mode", ["--worker-resume", "--worker-stream", "--worker-window"])
 @pytest.mark.parametrize("key", ["DOCKER_HOST", "ENDPOINT"])
 def test_remote_docker_is_rejected(tmp_path: Path, key: str, mode: str) -> None:
     result = run_entry(tmp_path, mode, **{key: "tcp://192.0.2.1"})
@@ -212,9 +213,19 @@ def test_isolated_selection_and_teardown(
     assert "test_collector_credentials" not in suite
 
 
-@pytest.mark.parametrize("missing", ["", *SCENARIOS["test_worker_stream_pg"]])
-def test_disk_stream_selection(tmp_path: Path, missing: str) -> None:
-    result = run_entry(tmp_path, "--worker-stream", OMIT=missing)
+@pytest.mark.parametrize(
+    ("mode", "module", "missing"),
+    [
+        (mode, module, case)
+        for mode, module in (
+            ("--worker-stream", "test_worker_stream_pg"),
+            ("--worker-window", "worker_window_pg"),
+        )
+        for case in ("", *SCENARIOS[module])
+    ],
+)
+def test_disk_stream_selection(tmp_path: Path, mode: str, module: str, missing: str) -> None:
+    result = run_entry(tmp_path, mode, OMIT=missing)
     assert result.returncode == int(bool(missing)), result.stderr
     assert missing in result.stderr
     calls = (tmp_path / "docker.log").read_text()
@@ -223,4 +234,4 @@ def test_disk_stream_selection(tmp_path: Path, missing: str) -> None:
     assert calls.endswith("stop fixture-container\n")
     suite = (tmp_path / "pytest.log").read_text()
     assert suite.count("tests/integration/") == 1
-    assert "tests/integration/test_worker_stream_pg.py" in suite
+    assert f"tests/integration/{module}.py" in suite

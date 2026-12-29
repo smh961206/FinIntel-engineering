@@ -27,6 +27,7 @@ from finintel.runtime.queue import DispatchReport, OutboxClaim, OutboxDispatcher
 from finintel.runtime.scheduler import scheduler_tick
 from finintel.runtime.service import TaskRuntime
 from finintel.runtime.worker_catchup import SchedulerRuntime
+from finintel.runtime_settings import STORAGE_KEY
 from finintel.transcription.capacity import asr_capacity
 
 
@@ -361,6 +362,7 @@ def test_asr_capacity_remains_per_session_and_global(db: Connection) -> None:
     db.connection.create_function("pg_advisory_xact_lock", 2, lambda *_: None)
     db.exec_driver_sql("ALTER TABLE finintel.tasks ADD COLUMN kind TEXT DEFAULT 'live_segment.asr'")
     db.exec_driver_sql("CREATE TABLE finintel.live_sessions(content_id TEXT, ended_at TEXT)")
+    db.exec_driver_sql("CREATE TABLE finintel.settings(key TEXT PRIMARY KEY, value JSON)")
     db.exec_driver_sql(
         "CREATE TABLE finintel.task_attempts(task_id TEXT, state TEXT, lease_expires_at TEXT)"
     )
@@ -389,3 +391,13 @@ def test_asr_capacity_remains_per_session_and_global(db: Connection) -> None:
     assert not allowed(second)
     db.exec_driver_sql("UPDATE finintel.task_attempts SET state='SUCCEEDED' WHERE rowid=1")
     assert allowed(first)
+    # 同场运行中按已保存的上限，关场仍受全局容量约束。
+    db.exec_driver_sql(
+        "INSERT INTO finintel.settings VALUES (?,?)",
+        (STORAGE_KEY, json.dumps({"values": {"asr_per_session": 1}})),
+    )
+    assert not allowed(first)
+    db.exec_driver_sql("INSERT INTO finintel.live_sessions VALUES (?, '2030-01-01')", (first.hex,))
+    assert allowed(first)
+    db.exec_driver_sql("UPDATE finintel.task_attempts SET state='RUNNING' WHERE rowid=1")
+    assert not allowed(first)
