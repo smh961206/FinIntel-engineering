@@ -50,9 +50,10 @@ function versionItem(
   published: number | null,
   loaded: number | null,
   publishedAt?: string | null,
+  progress?: string | null,
 ): ReadinessItem {
   const status = versionStatus(published, loaded);
-  const current = loaded ? "后台使用 V" + String(loaded) : "等待后台加载";
+  const current = progress ?? (loaded ? "后台使用 V" + String(loaded) : "等待后台加载");
   return {
     target,
     title,
@@ -89,6 +90,7 @@ export function configurationItems(
           key.published_revision,
           key.loaded_revision,
           key.published_at,
+          key.load_progress,
         )
       : {
           target: "deepseek",
@@ -123,6 +125,7 @@ export function configurationItems(
         service.published.revision,
         service.loaded_revision,
         service.published.published_at,
+        service.load_progress,
       );
       item.unavailable = !registration;
       if (!service.published.credential_configured || service.published.key !== service.key) {

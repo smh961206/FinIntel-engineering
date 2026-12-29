@@ -13853,6 +13853,9 @@ components:
         published_revision:
           type: [integer, 'null']
           minimum: 1
+        load_progress:
+          type: [string, 'null']
+          description: 近期实际处理进程的版本核对结果。未汇齐或版本不一致时不确认已加载。
         loaded_revision:
           type: [integer, 'null']
           minimum: 1
@@ -13971,6 +13974,9 @@ components:
           $ref: '#/components/schemas/ExternalRuntimeServiceKey'
         published:
           $ref: '#/components/schemas/ExternalRuntimeServiceVersion'
+        load_progress:
+          type: [string, 'null']
+          description: 近期实际处理进程的版本核对结果。未汇齐或版本不一致时不确认已加载。
         loaded_revision:
           type: [integer, 'null']
           minimum: 1
@@ -14486,10 +14492,14 @@ components:
         state: {type: string, enum: [pending, running, succeeded, failed, cancelled, unknown]}
         created_at: {type: string, format: date-time}
         finished_at: {type: [string, 'null'], format: date-time}
+        automatic:
+          type: boolean
+        off_device_verified:
+          type: boolean
         local_database_verified_at:
           type: [string, 'null']
           format: date-time
-          description: 本次同盘手动数据库备份在隔离库恢复核对的时间，不包含音视频或正式恢复切换。未取得证明时为空。
+          description: 本次数据库备份在隔离库恢复核对的时间，不包含音视频或正式恢复切换。未取得证明时为空。
     ConfigurationChange:
       type: object
       additionalProperties: false

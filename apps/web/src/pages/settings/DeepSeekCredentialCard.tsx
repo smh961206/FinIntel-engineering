@@ -79,7 +79,8 @@ function CredentialEditor({
       </DialogHeader>
       <DialogBody>
         <DialogDescription>
-          所有 DeepSeek 服务共用一个密钥。原值不回显，新密钥加密保存并发布，后台加载后生效。
+          所有 DeepSeek
+          服务共用一个密钥。原值不回显，新密钥加密保存并发布，后台会在任务结束后自动加载。
         </DialogDescription>
         {state.credential_configured && (
           <p className="mt-2 text-xs text-secondary">
@@ -175,7 +176,8 @@ export function DeepSeekCredentialCard({ data }: { data: ExternalServicesState }
       description={
         <>
           语音转写、校对和 AI 分析共用一个 API Key。
-          {state?.published_revision && status !== "已生效" && (
+          {state?.load_progress && <p>{state.load_progress}</p>}
+          {!state?.load_progress && state?.published_revision && status !== "已生效" && (
             <p>
               密钥已发布 V{state.published_revision} ·{" "}
               {state.loaded_revision

@@ -107,6 +107,17 @@ class WorkerControl:
         self._resume = asyncio.Event()
         self._drained = False
         self._closing = asyncio.Event()
+        self.reloading = False
+
+    def accepting(self) -> bool:
+        return self._worker is not None and self._owner is None and not self.is_closing()
+
+    def reload_when_drained(self) -> bool:
+        if not self.accepting():
+            return False
+        self.reloading = True
+        self.terminate()
+        return True
 
     def is_closing(self) -> bool:
         return self._closing.is_set()

@@ -8,6 +8,13 @@ from finintel.runtime.config import RuntimeConfig
 from finintel.runtime_settings import runtime_value
 
 
+async def realtime_session_limit(db: AsyncSession, config: RuntimeConfig) -> int:
+    return min(
+        config.queues.queues["realtime_asr"].concurrency,
+        await runtime_value(db, "asr_per_session", config.queues.limits.asr_per_session),
+    )
+
+
 async def asr_capacity(db: AsyncSession, task: Task, config: RuntimeConfig | None) -> bool:
     """调用者已锁定任务，并在同一事务中建立尝试。租约失效后自动释放配额。"""
     if config is None or task.content_id is None:
@@ -32,6 +39,6 @@ async def asr_capacity(db: AsyncSession, task: Task, config: RuntimeConfig | Non
     session_limit = (
         config.queues.queues["realtime_asr"].concurrency
         if ended is not None
-        else await runtime_value(db, "asr_per_session", config.queues.limits.asr_per_session)
+        else await realtime_session_limit(db, config)
     )
     return total < config.queues.queues["realtime_asr"].concurrency and local < session_limit
