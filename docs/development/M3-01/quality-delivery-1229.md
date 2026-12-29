@@ -2,6 +2,35 @@
 
 2026-12-29，依据 [ADR-331](../../adr/ADR-331.md)。主责 M3-01（AT-011），关联 M1-03（AT-004）、M1-04、M1-07（AT-005、UI-038）、M1-14（AT-012）。本机 finintel-demo，时间均为北京时间。
 
+## 本轮最终发布与部署
+
+用户在 16:47 结束新增评测和草稿，范围收敛为发布、部署、历史五场重算。最后一单 `703a9ded` 已于变更前发出，正常结清。新直播自然样本不在本轮验收范围。下文 15:37 前的快照仅供追溯。
+
+| 本机正式版本 | 发布时间 | 审核依据及范围 |
+|---|---|---|
+| 校对 PT-025 V5，1.0.4 | 15:36:32 | `f2add756` 保留“恒科”简称，未衡量纠错召回率 |
+| 分段 PT-026 V7，1.0.6 | 16:25:37 | `c65e6449`、`c6daf04b`、`40c5c749` 修正“这种。编排”“还是。有用”“生。活”误断 |
+| 时间轴 PT-003 V13，1.3.8 | 16:49:04 | `9763a192` 保留收益目标、可承受回撤和否认推荐高风险的原意，压缩无关诗词。另一数字样本未通过。V14 无双侧合格记录，不发布 |
+| 整场 PT-010 V36，1.3.13 | 16:50:08 | `703a9ded` 晚场概览保留年份、不加杠杆、问句不代表劝买及回撤风险。详述两单旧版失败，未用作发布证据 |
+
+通过管理中心服务逐笔核对 `check_release_evidence`、内容摘要、当前授权、版本条件与费用，在同一事务发布和记录 `prompt.published`。发布版本以数据库审计为准，仓库模板可含后续草稿。未丢弃历史版本。评测从 15:00 起按正式任务关联运行、预留与账本，36 单有 18 单双侧成功，58 笔已结。供应商回报 1.28284888 元，两笔用户逐项批准的超时上限核账 0.31316800 元，合计占用 1.59601688 元，未知预留 0。校对、分段与时间轴共 0.38774440 元，整场 1.20827248 元。无重发超时单，未动上一轮隔离占款。评测剩余不抵扣重算。
+
+按 [ADR-331](../../adr/ADR-331.md) 本次授权，`7f23e7a1` 对批处理 1 指定两笔外部失败单独归档，`4ad226b02148` 保留 `release_passed=false`，原任务失败状态不变。未修改一般交接门槛。主线合入 `be46657a`，历史选窗在 `eb5e0c18` 与直播相同，短间隔可桥接，超过 30 秒分窗，媒体缺口仍完整保留。两次均基于实际挂载增量部署，批处理 1、批处理 2、实时 Worker 顺次排空、切换、核对积压和费用。16:52:42 最终实例依次为 `42e3171a7b74`、`789e5e0150f9`、`7e30d9a7d6ea`。可查本机 `data/releases/live-quality-{be46657a,eb5e0c18}/*.verified.json`。三台终版源码摘要前缀均为 `110758db80ba`。每次主线 `scripts/check_live_recovery.py --service` 通过，其余八个实例保持不变。录制器 `a28314ac2600` 启动时间与挂载未变，重启 0。API 与 Web 保留前序已部署的兼容入口。无数据库迁移，不发布录制器或 Scheduler。回退前停止本批派单、核对费用并排空，提示词用原发布版创建回退版本，服务按各自回退包及正常门禁逐个执行。
+
+本轮后端增量在 backend 使用项目锁定环境，Ruff、mypy、`scripts/validate_ai_contracts.py` 通过。设置 `PYTHONPATH=src:tests` 后运行下列 pytest 命令，依次 457、87、69 项通过，范围有重合。最后一组含 1、30000、30001 毫秒间隔和重复引用。部署前另测交接和只读审查脚本。16:55:53 三台服务核验后，五场在正式 Worker 用只读事务复查已发布三层模板、阶段授权、原文与当前版本和每阶段首单计划，20 项通过。该检查不调用模型。
+
+```sh
+python -B -m pytest -q tests/test_quality*.py tests/test_*maintenance*.py tests/test_{summary_stage_recovery,provider_review_cap,transcript_summary_plan,real_correction,reading_layout,correction_inputs,live_reading_schedule,summary_numbers,summary_profiles,pt010_context,upstream_evidence,live_evidence}.py tests/test_live_window*.py tests/test_timeline*.py tests/test_final_timeline*.py tests/test_analysis*.py tests/test_prompt_review*.py --tb=short
+python -B -m pytest -q tests/test_{summary_profiles,summary_numbers,summary_attribution,prompt_governance,live_evidence,pt010_context,prompt_release_evidence,ai_prompts}.py --tb=short
+python -B -m pytest -q tests/test_quality*.py tests/test_live_window*.py tests/test_timeline*.py tests/test_final_timeline*.py --tb=short
+```
+
+## 历史五场重算
+
+限定批次 `88ffb254-8fa5-43fa-a7f9-93ad92787362`，只处理下表五场的 3875 条非空原稿。按校对、分段、时间轴、整场顺序逐单串行。按正式高峰上限预留，含失败和修复总计不得超过 5 元。原有原稿、人工修改和历史版本保持可回溯。四场抖音的原始覆盖不完整，保留已有缺口。
+
+16:55 五场四阶段计划已可用，尚未派发重算。
+
 ## 基线与费用
 
 上轮隔离实测的时间轴 9 窗中有 7 组双侧有效，79.7 → 87.3，26 次含 27 日概览合计 0.35940608 元。另一轮整场 PT-010 1.3.6 与 1.3.8 的 29 日完整新稿失败，补救稿 28 分，28 日 B 站短场 89 → 93。32 笔结算 1.25299136 元，另有一次超时未获回执，保留 0.297838 元未知预留，不能按已结或零元记账。都不作本轮正式发布证据。新授权评测分配为 PT-003/025/026 合计最多 1.50 元，PT-010 最多 3.50 元。重算另限 5 元，不重复识别。
