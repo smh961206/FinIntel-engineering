@@ -1677,6 +1677,7 @@ tasks:
     status: passed
     evidence: [docs/development/alignment-334.md]
   M0-08:
+    tab_layout_20261229: UI-040 取代上版徽标及阴影，桌面标签整格对齐、悬停显示关闭、切换菜单标明标签。test_read_feedback.py 合成 Chrome 390、990、1440 宽，test_tab_navigation.py 四档宽度，导航搜索与文档 23 项、Ruff、ESLint、tsc、Vite 通过。16:05 本机 Web 7a0a29f3 → 1272689b，四次保护检查无保护对象，其他八实例未变。1547 个文件、49 个 HTTP 资源及 10 条路由通过。见 data/releases/tabs-web-1272689b/web.verified.json 和 web.rollback.json。真实触控板手感待验。
     tab_boundary_20261229: UI-040 标签区固定分隔线与阴影、搜索与切换菜单短分隔线、数量徽标。合成 Chrome test_read_feedback 390、1440 宽及 15 项导航搜索单测、Ruff、ESLint、tsc 和构建通过。15:57 本机 Web 563cf967 → 7a0a29f3，四次保护检查均无保护对象，其余八实例不变，1504 个文件、49 个 HTTP 资源及 10 条路由核验通过。见 data/releases/tabs-web-7a0a29f3/web.verified.json 和 web.rollback.json。真实设备手感待验。
     tab_scroll_20261229: UI-040 应用标签自适应收窄、滚轮横移、切换菜单显示未完整露出的数量。离线 Chrome test_read_feedback.py、test_tab_navigation.py 通过，覆盖 320、390、820、1440 宽。WorkspaceNavigation 和 CommandPalette 15 项、docs:check 8 项、ESLint、tsc 和 Vite 通过。真机触控板待验。 15:52 本机 finintel-demo Web 0691ef5d → 563cf967，门禁四次无保护对象，核对 1461 个文件、49 个 HTTP 资源、10 条路由和健康状态，其余八实例不变。证据及回退见 data/releases/tabs-web-563cf967/web.verified.json 和 web.rollback.json。
     status: passed
