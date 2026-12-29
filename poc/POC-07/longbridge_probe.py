@@ -6,7 +6,6 @@ import hmac
 import json
 import os
 import re
-import stat
 import sys
 import time
 from datetime import UTC, datetime
@@ -17,49 +16,23 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from budget import LONGBRIDGE, MARKETS
+from managed_credentials import managed_credentials
 
 ROOT = Path(__file__).resolve().parents[2]
 LEDGER = ROOT / "data/poc07/longbridge-20261217.jsonl"
 REPORT_LEDGER = LEDGER.with_name("longbridge-reports-20261217.jsonl")
 REPORT_OPS = ("annual", "interim_or_quarter")
 BASE = "https://openapi.longbridge.com"
-NAMES = ("app_key", "app_secret", "access_token")
 type Credentials = tuple[str, str, str]
 
 
-def read_credentials(folder: Path) -> Credentials:
-    def read(path: Path) -> str:
-        if (
-            path.is_symlink()
-            or not path.is_file()
-            or stat.S_IMODE(path.stat().st_mode) & 0o077
-        ):
-            raise ValueError("文件权限")
-        return path.read_text(encoding="utf-8-sig").strip()
-
-    files = [folder / f"longbridge_{name}.key" for name in NAMES]
-    if all(f.is_file() for f in files):
-        values = [read(f) for f in files]
-    else:
-        lines = [
-            line.strip()
-            for line in read(folder / "longbridge.key").splitlines()
-            if line.strip()
-        ]
-        named = {}
-        for line in lines:
-            m = re.fullmatch(
-                r"(?i)(?:longbridge_|longport_)?(app[ _]?key|app[ _]?secret|access[ _]?token)\s*[:=：]\s*(.+)",
-                line,
-            )
-            if m:
-                named[re.sub("[ _]", "", m[1].lower())] = m[2].strip().strip("\"'")
-        values = [named[n.replace("_", "")] for n in NAMES] if named else lines
-    if len(values) != 3 or any(
-        not v or not v.isascii() or not v.isprintable() or " " in v for v in values
-    ):
-        raise ValueError("凭据格式")
-    return values[0], values[1], values[2]
+async def read_credentials() -> Credentials:
+    fields = await managed_credentials("longbridge")
+    return (
+        fields["App Key"].get_secret_value(),
+        fields["App Secret"].get_secret_value(),
+        fields["Access Token"].get_secret_value(),
+    )
 
 
 def signed_request(
@@ -335,12 +308,15 @@ async def main() -> int:
     reports_only = sys.argv[1:] == ["--approved-20261217-reports-four"]
     if not reports_only and sys.argv[1:] != ["--approved-20261217-free-ten"]:
         return 2
-    credentials = await asyncio.to_thread(read_credentials, ROOT / "secrets")
+    ledger = REPORT_LEDGER if reports_only else LEDGER
+    if await asyncio.to_thread(ledger.exists):
+        return 2
+    credentials = await read_credentials()
     async with httpx.AsyncClient(trust_env=False, timeout=25) as client:
         return await execute(
             client,
             credentials,
-            REPORT_LEDGER if reports_only else LEDGER,
+            ledger,
             reports_only=reports_only,
         )
 

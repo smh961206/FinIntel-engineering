@@ -5,7 +5,6 @@ import json
 import os
 import re
 import socket
-import stat
 import sys
 import time
 from datetime import UTC, datetime
@@ -16,6 +15,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from budget import WEB_PRICE
+from managed_credentials import managed_credentials
 from offline import Hop, check_chain
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -236,24 +236,16 @@ async def execute(client: httpx.AsyncClient, path: Path) -> int:
     return 0 if matched else 4
 
 
-def read_key() -> str:
-    key = ROOT / "secrets/deepseek.key"
-    if (
-        key.is_symlink()
-        or not key.is_file()
-        or stat.S_IMODE(key.stat().st_mode) & 0o077
-    ):
-        raise ValueError("secret")
-    return key.read_text().strip()
-
-
 async def main() -> int:
     if sys.argv[1:] != ["--approved-20261217-search4-fetch4-cny0.04"]:
         return 2
+    if await asyncio.to_thread(LEDGER.exists):
+        return 2
+    fields = await managed_credentials("deepseek")
     async with httpx.AsyncClient(
         base_url="https://api.deepseek.com",
         trust_env=False,
-        headers={"Authorization": "Bearer " + await asyncio.to_thread(read_key)},
+        headers={"Authorization": "Bearer " + fields["API Key"].get_secret_value()},
         timeout=30,
         follow_redirects=False,
     ) as client:

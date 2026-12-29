@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 import httpx
 import longbridge_probe as probe
 import pytest
+from pydantic import SecretStr
 
 CREDS = ("dummy-key", "dummy-secret", "dummy-token")
 
@@ -85,18 +86,18 @@ def test_reject_trade_or_unknown_symbol() -> None:
             probe.signed_request(symbol, op, CREDS, 1)
 
 
-def test_credential_formats(tmp_path: Path) -> None:
-    key = tmp_path / "longbridge.key"
-    key.write_text("\n".join(CREDS))
-    key.chmod(0o600)
-    assert probe.read_credentials(tmp_path) == CREDS
-    key.write_text(
-        "access_token=dummy-token\napp_key=dummy-key\napp_secret=dummy-secret"
-    )
-    assert probe.read_credentials(tmp_path) == CREDS
-    key.chmod(0o644)
-    with pytest.raises(ValueError, match="文件权限"):
-        probe.read_credentials(tmp_path)
+def test_credential_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    names = ("App Key", "App Secret", "Access Token")
+    fields = dict(zip(names, map(SecretStr, CREDS), strict=True))
+    read = AsyncMock(return_value=fields)
+    monkeypatch.setattr(probe, "managed_credentials", read)
+    assert asyncio.run(probe.read_credentials()) == CREDS
+    read.return_value = dict(reversed(fields.items()))
+    assert asyncio.run(probe.read_credentials()) == CREDS
+    read.assert_called_with("longbridge")
+    read.side_effect = ValueError("缺少已发布凭据")
+    with pytest.raises(ValueError, match="缺少已发布凭据"):
+        asyncio.run(probe.read_credentials())
 
 
 def test_date_request() -> None:

@@ -600,6 +600,7 @@ tasks:
       - docs/development/poc/POC-06/evidence/poc-v1/MANIFEST.sha256
       - THIRD_PARTY_NOTICES.md
   POC-07:
+    credential_migration_20261229: 四个探针读取管理中心发布版本。六个历史入口保留授权与账本检查，未重跑真实请求。见 docs/development/M1-06/provider-migration-20261229.md。
     status: passed
     history: docs/history/progress/POC-07.yaml
     acceptance:
@@ -1408,6 +1409,7 @@ tasks:
     preview_20261228: bdc8c58c 合入，首场自然实播只读跟踪待样本，详见 docs/development/M1-05.md。
     remaining: 待 M1-02 正式通过、符合条件的双平台真实长场封装与独立重建、业务卷故障和长场资源验证、逐文件依赖与回放、CAP-10、DB-08、AT-014。当前每运行 1 GiB 上限，超限或存疑保留。真实回收仍须单独授权。
   M1-06:
+    credential_migration_20261229: 本机新增三家财经凭据 V1，DeepSeek 沿用 V1。四家六项回读一致，清理四个源文件。财经适配器实际加载与调用待验。见 docs/development/M1-06/provider-migration-20261229.md。
     d09_release_20261229: 三台 Worker 切换后，ASR、Flash、Pro、共享凭据发布与加载标记分别为 1、2、2、1，真实调用、轮换及供应商对账另验。见 docs/development/M1-transition-20261229.md。
     handoff_20261229: 共享凭据与各服务独立价目轮换离线验证通过，实账待验。见 docs/development/M1-14.md。
     retry_evidence_20261228: 隔离 PG 复核共享凭据轮换与加载、明确拒绝和未知费用分流、人工批准依据。随后三台 Worker 已发布，真实费用待验。见 docs/development/M1-03/retry-evidence-20261228.md。

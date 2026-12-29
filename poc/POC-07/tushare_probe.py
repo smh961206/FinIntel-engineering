@@ -3,7 +3,6 @@
 import asyncio
 import json
 import os
-import stat
 import sys
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -11,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from managed_credentials import managed_credentials
 
 ROOT = Path(__file__).resolve().parents[2]
 LEDGER = ROOT / "data/poc07/tushare-20261217.jsonl"
@@ -165,20 +165,6 @@ def log(path: Path, event: str, op: str, **details: object) -> None:
     print(op, event, flush=True)
 
 
-def read_token() -> str:
-    path = ROOT / "secrets/tushare.key"
-    if (
-        path.is_symlink()
-        or not path.is_file()
-        or stat.S_IMODE(path.stat().st_mode) & 0o077
-    ):
-        raise ValueError("凭据权限")
-    token = path.read_text().strip()
-    if not token or not token.isascii() or any(c.isspace() for c in token):
-        raise ValueError("凭据格式")
-    return token
-
-
 async def execute(client: httpx.AsyncClient, token: str, path: Path) -> int:
     if (
         await asyncio.to_thread(path.exists)
@@ -241,7 +227,9 @@ async def execute(client: httpx.AsyncClient, token: str, path: Path) -> int:
 async def main() -> int:
     if sys.argv[1:] != ["--approved-20261217-free-seven"]:
         return 2
-    token = await asyncio.to_thread(read_token)
+    if await asyncio.to_thread(LEDGER.exists):
+        return 2
+    token = (await managed_credentials("tushare"))["Pro Token"].get_secret_value()
     async with httpx.AsyncClient(trust_env=False, timeout=25) as client:
         return await execute(client, token, LEDGER)
 

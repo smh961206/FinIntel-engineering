@@ -26,7 +26,7 @@
 
 ## 同花顺验证设计
 
-依据[官方仓库](https://github.com/Hithink-Tech-Org/Financial-API)的公开说明，建议优先评估只读 REST API，通过独立适配器接入。凭据仅用本地 secret file 引用。未安装 SDK，未复用上游代码。代码许可不能代替数据使用授权。
+依据[官方仓库](https://github.com/Hithink-Tech-Org/Financial-API)的公开说明，建议优先评估只读 REST API，通过独立适配器接入。2026-12-17 验证时使用本地凭据文件。2026-12-29 起，四个探针统一[只读获取管理中心的已发布凭据](../../M1-06/provider-migration-20261229.md)，不再使用原文件。未安装 SDK，未复用上游代码。代码许可不能代替数据使用授权。
 
 - get_stock_quote 和 get_index_history 分别抽取一只 A 股和一个指数，核对一个完整交易日的收盘价、成交量单位、时区和复权方式。
 - get_financial_report 选同一公司同一报告期核对收入、币种、单位和首次披露时间。无法证明当时已公开时，不用于历史核验。

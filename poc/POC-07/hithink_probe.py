@@ -4,7 +4,6 @@ import asyncio
 import json
 import os
 import re
-import stat
 import sys
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -14,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from budget import A_SHARE
+from managed_credentials import managed_credentials
 
 ROOT = Path(__file__).resolve().parents[2]
 LEDGER = ROOT / "data/poc07/hithink-20261217.jsonl"
@@ -63,20 +63,6 @@ def requests() -> dict[str, tuple[str, dict[str, str]]]:
         ),
         "notice_detail": ("/api/news/notice/detail", {}),
     }
-
-
-def key_value() -> str:
-    path = ROOT / "secrets/hithink.key"
-    if (
-        path.is_symlink()
-        or not path.is_file()
-        or stat.S_IMODE(path.stat().st_mode) & 0o077
-    ):
-        raise ValueError("secret")
-    key = path.read_text().strip()
-    if not key or not key.isascii() or any(c.isspace() for c in key):
-        raise ValueError("secret")
-    return key
 
 
 def record(path: Path, event: str, **fields: object) -> None:
@@ -317,7 +303,10 @@ async def main() -> int:
     followup = sys.argv[1:] == ["--approved-20261217-disclosure-five"]
     if not followup and sys.argv[1:] != ["--approved-20261217-free-eight"]:
         return 2
-    key = await asyncio.to_thread(key_value)
+    ledger = FOLLOWUP if followup else LEDGER
+    if await asyncio.to_thread(ledger.exists):
+        return 2
+    key = (await managed_credentials("hithink"))["API Key"].get_secret_value()
     async with httpx.AsyncClient(
         base_url=BASE,
         headers={"X-api-key": key},
@@ -325,9 +314,7 @@ async def main() -> int:
         follow_redirects=False,
         timeout=25,
     ) as client:
-        return await execute(
-            client, FOLLOWUP if followup else LEDGER, followup=followup
-        )
+        return await execute(client, ledger, followup=followup)
 
 
 if __name__ == "__main__":
