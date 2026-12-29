@@ -9,6 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 _NUMERIC = re.compile(r"[0-9０-９a-zA-Z%％\-+亿万千百十零一二三四五六七八九]")
 _SEMANTIC = re.compile(
+    r"买|卖|加仓|减仓|清仓|建仓|持仓|空仓|满仓|做多|做空|看多|看空|"
+    r"若|如果|假设|只要|只有|除非|可能|或许|一定|必须|可以|建议|应该|已经|将要|"
+    r"博主|观众|网友|本人|我|你|他|她|"
     r"涨跌|上涨|下跌|升降|增加|减少|超过|低于|高于|不要|不会|没有|未|不|没|无|否|"
     r"涨|跌|升|降|亏|盈|增|减|小时|分钟|日期|百分点|美元|港币|人民币|元|股|手|吨|倍|点"
 )
@@ -82,6 +85,11 @@ def relevant_terms(
     return selected, personal, eligible
 
 
+def preserves_meaning(original: str, replacement: str) -> bool:
+    """校对只改术语，不得经由词对改变动作、条件、发言人和数值语义。"""
+    return _SEMANTIC.findall(original) == _SEMANTIC.findall(replacement)
+
+
 def apply_proposals(
     segment_ref: str,
     raw: str,
@@ -107,7 +115,8 @@ def apply_proposals(
             and approved.get(original) == replacement
             and _NUMERIC.search(original) is None
             and _NUMERIC.search(replacement) is None
-            and _SEMANTIC.findall(original) == _SEMANTIC.findall(replacement)
+            and preserves_meaning(original, replacement)
+            and preserves_meaning(raw, raw[:start] + replacement + raw[end:])
         )
         overlaps = any(
             other is not proposal
@@ -148,13 +157,16 @@ def apply_proposals(
         }
 
     previous, following = neighbors.get("previous", ""), neighbors.get("next", "")
-    if repeated(previous, corrected) - repeated(previous, raw) or repeated(
-        corrected, following
-    ) - repeated(raw, following):
+    changed = not preserves_meaning(raw, corrected)
+    if (
+        changed
+        or repeated(previous, corrected) - repeated(previous, raw)
+        or repeated(corrected, following) - repeated(raw, following)
+    ):
         uncertain.extend(
             {
                 "text": edit["original"],
-                "reason": "可能新增跨分片重复",
+                "reason": "合并修改改变原意" if changed else "可能新增跨分片重复",
                 "candidates": [edit["replacement"]],
             }
             for edit in edits

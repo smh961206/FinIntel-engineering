@@ -13,6 +13,12 @@ from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker
 
 from finintel.ai.errors import SchemaValidationError, SemanticValidationError, StrictJSONError
+from finintel.ai.live_evidence import (
+    CONTINUITY_POLICY,
+    EVIDENCE_POLICY,
+    broken_sentences,
+    evidence_issues,
+)
 from finintel.ai.models import ApprovalSet, PromptEnvelope
 from finintel.ai.prompt_governance import SINGLE_LIVE_WINDOW_POLICY
 from finintel.ai.resources import AIResources
@@ -47,6 +53,7 @@ class SemanticContext:
     approvals: ApprovalSet
     program_outcome: str | None = None
     restored_summary: bool = False
+    template_body: str = ""
 
 
 class OutputValidator:
@@ -119,6 +126,11 @@ class OutputValidator:
             _validate_segment_coverage(output, context.envelope, issues)
         elif task_code == "PT-003":
             _validate_timeline_delta(output, context, issues)
+            if not issues and EVIDENCE_POLICY in context.template_body:
+                issues.extend(
+                    ValidationIssue(*issue)
+                    for issue in evidence_issues(task_code, output, context.envelope)
+                )
         elif task_code == "PT-004":
             _validate_final_timeline(output, context.envelope, issues)
         elif task_code == "PT-026":
@@ -134,6 +146,12 @@ class OutputValidator:
             if task_code == "PT-010":
                 if not issues and not context.restored_summary:
                     _validate_summary_numbers(output, context.envelope, issues)
+                    # 在缺引分类前执行，防止含交易误述的分章走仅补引用的恢复分支。
+                    if EVIDENCE_POLICY in context.template_body:
+                        issues.extend(
+                            ValidationIssue(*issue)
+                            for issue in evidence_issues(task_code, output, context.envelope)
+                        )
                 _validate_live_summary(output, context.envelope, issues)
         elif task_code in {"PT-020", "PT-021", "PT-022"}:
             _validate_answer_evidence(output, issues)
@@ -146,6 +164,17 @@ class OutputValidator:
                 issues,
                 schema_path=schema_path,
             )
+        if not issues and task_code == "PT-026" and CONTINUITY_POLICY in context.template_body:
+            broken = broken_sentences(context.envelope.payload, output["sentence_end_refs"])
+            if broken:
+                issues.append(
+                    ValidationIssue(
+                        "reading_continuity",
+                        "sentence_end_refs",
+                        "数字单位、条件或否定被拆开。请去掉对应句末和段末："
+                        + ", ".join(broken[:20]),
+                    )
+                )
         if issues:
             message = "; ".join(
                 f"{issue.code}@{issue.path}: {issue.message}" for issue in issues[:20]

@@ -400,6 +400,7 @@ class AgentRuntime:
                                 base_version_ref=request.base_version_ref,
                                 approvals=request.approvals,
                                 program_outcome=request.program_outcome,
+                                template_body=snapshot.task.body,
                             ),
                             schema_path=snapshot.template.output_schema,
                         )

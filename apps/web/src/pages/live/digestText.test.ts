@@ -234,3 +234,18 @@ it("只有过渡语的延续主题保留过渡说明，不能替换或合并相�
     { ...rows[1], heading: "继续读稿", summary: "仅新增博主一句口头过渡语。" },
   ]);
 });
+
+it.each([
+  ["简短应答", "博主以一句“嗯”作简短回应，未展开新话题。", "嗯"],
+  ["简述有一项内容", "博主以“有一个”作简短回应，未展开具体内容。", "有一个"],
+])("精简纯应答的生成说明，保留引语和回放位置 %s", (heading, summary, quote) => {
+  const row = { heading, summary, position: 4, start_ms: 9000, anchor_ids: ["a", "b"] };
+  const short = readingTopic(row);
+  expect(short).toEqual({ ...row, heading: "简短回应", summary: "“" + quote + "”" });
+  expect(readingTopic(short)).toEqual(short);
+  expect(row.summary).toBe(summary);
+  const mixed = { ...row, summary: summary + "但强调并不建议加杠杆。" };
+  expect(readingTopic(mixed).summary).toContain("并不建议加杠杆");
+  const excerpt = { ...row, heading: "逐字稿摘录" };
+  expect(readingTopic(excerpt)).toEqual(excerpt);
+});

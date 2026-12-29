@@ -54,7 +54,7 @@ from finintel.runtime.models import TaskReviewSide as ReviewSide
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
 from finintel.summary_phases import EDITIONS, PROFILE_PHASES, REPLAY_PHASES
-from finintel.transcription.candidates import load_seed, relevant_terms
+from finintel.transcription.candidates import load_seed, preserves_meaning, relevant_terms
 from finintel.transcription.reading_layout import candidates
 from finintel.transcription.reading_layout_jobs import (
     Window,
@@ -361,6 +361,10 @@ def validate_domain(template: str, envelope: PromptEnvelope, output: dict[str, A
         for proposal in output["proposals"]:
             if proposal["original"] not in raw:
                 raise ValueError("候选原词不在真实原稿")
+            if not proposal["uncertain"] and not preserves_meaning(
+                raw, raw.replace(proposal["original"], proposal["replacement"], 1)
+            ):
+                raise ValueError("校对候选可能改变原意，须保留疑词")
             if not proposal["uncertain"] and re.findall(r"\d+", proposal["original"]) != re.findall(
                 r"\d+", proposal["replacement"]
             ):
@@ -532,7 +536,12 @@ class PromptReviewHandler:
             self.runtime.validator.semantic(
                 snapshot.template.code,
                 output,
-                SemanticContext(envelope, envelope.payload.get("base_version_ref"), NO_TOOLS),
+                SemanticContext(
+                    envelope,
+                    envelope.payload.get("base_version_ref"),
+                    NO_TOOLS,
+                    template_body=snapshot.task.body,
+                ),
                 schema_path=snapshot.template.output_schema,
             )
             validate_domain(snapshot.template.code, envelope, output)

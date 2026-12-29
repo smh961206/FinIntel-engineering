@@ -198,6 +198,14 @@ export function digestText(text: string) {
 
 export function readingTopic<T extends { heading: string; summary: string }>(topic: T) {
   if (isExcerpt(topic.heading, topic.summary)) return topic;
+  // 只缩短整条均为语气词或未完引子的旧稿。保留原话、时间和全部定位字段。
+  const reply =
+    /^(?:主播|博主)以(?:一句)?“(嗯+|啊+|哦+|有一个)”作简短回应，未展开(?:新话题|具体内容)。?$/u.exec(
+      topic.summary.trim(),
+    );
+  if (reply?.[1] && /^(?:简短应答|简述有一项内容|简短回应)$/u.test(topic.heading.trim())) {
+    return { ...topic, heading: "简短回应", summary: "“" + reply[1] + "”" };
+  }
   const heading = digestText(topic.heading) || "话题回顾";
   // 短过渡本身也能区分相邻的同名主题。正文精简为空时保留来源明确的过渡说明。
   const firstClause =

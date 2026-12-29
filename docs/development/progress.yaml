@@ -1260,6 +1260,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-03:
+    reading_quality_329: 离线验证，未上线。保护词对和整片动作、条件、归属。待核听术语和跨片转写。见 docs/development/M1-live-reading-quality.md。
     ldx_p0_20261229: 9b49fdcc 转写 1444、校对 970、排版 208 成功，41 主题覆盖 970 个有效锚点。音频中间缺 401 毫秒，录像尾部 10258 毫秒未登记为转写音频，冻结后未付费重跑。见 docs/development/M1-unattended-20261229.md。
     unattended_20261229: 同源尾音核验超时仅额外复查一次，持续超时保留未核实范围。待真实补片到转写、校对及账本。本机 p0-live-e4e79d5c 已分服务上线，见 docs/development/M1-unattended-20261229.md。
     d09_release_20261229: D09-12 已发布。D09-03/04 离线复核续批计时器 24 与 25 秒边界，未改变在用五片规则。见 docs/development/M1-transition-20261229.md。
@@ -1275,6 +1276,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-318.md]
     remaining: 11:08 场三批 HE-AAC 逐帧核验通过，待验证 Worker 上线后的新派发与历史缺口版本保护。原批次 16 与后片相差 1 ms，未补投。已有实播转写、校对与空识别恢复记录。空识别结算证据核验和检查点回放修复已通过离线回归，待核对落库及账本一致性。隔离 PG 已核明确限流自动续接、未知费用阻断、人工批准及媒体保护。待真实核查缺少可信检查点时的费用对账、实播跨场自动校对、正式实体任务编排、长时多进程压力和 AT-004 故障恢复验收。
     evidence:
+      - docs/development/M1-live-reading-quality.md
       - docs/development/M1-unattended-20261229.md
       - docs/development/M1-03/correction-isolation-20261228.md
       - docs/development/M1-03/retry-evidence-20261228.md
@@ -1320,6 +1322,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-04:
+    reading_quality_329: 离线验证，未上线。候选断句复核与单窗原意校验。待实播核对延迟、误报和修复。见 docs/development/M1-live-reading-quality.md。
     live_ui_20261229: 4eaf3180 本机 Web 已发布。后台播放切换任务页释放进度弹窗，保留返回定位。合成验证通过，真机与实播交互待验。见 docs/development/ADR-326-P1-reading.md。
     d09_release_20261229: 首批等待不变时延长续批上限 1 秒可减少合成批数，仍待同语音端到端评测。见 docs/development/M1-transition-20261229.md。
     closeout_20261229: D09-04 已核两场原稿、校对及首份阅读版本落库时差。待有效语音起点至终端可读验收，候选批次未启用。见 docs/development/M1-transition-20261229.md。
@@ -1342,6 +1345,8 @@ tasks:
     remaining: ADR-320 已发布并核对三场历史数据。自然实播待验同场任务统计、连续位置、覆盖、异常定位及三类产出。11:08 场已用候选版本只读核对时间轴摘录提示，待实际页面复验。时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
     reading_states: 7444f105 已独立部署本机 Web 11de33949d7a。三页签单句进展和文字操作通过隔离 Chrome 已部署资源回归，录制器未切换。72a63dae 后续三页签修订已独立发布 Web 570b2d8b18af。4 场真实回放在候选和部署后均通过，移动真机及自然实播待验。
     evidence:
+      - docs/development/M1-live-reading-quality.md
+      - docs/adr/ADR-329.md
       - docs/development/M1-04/reading-states.md
       - docs/development/R2.md
       - docs/development/M1-07-topic-recovery-20261228.md
@@ -1400,6 +1405,7 @@ tasks:
     remaining: ADR-326 P0-04 登录实测 4 项生效、2 项未配置，真实轮换和调用待验。后续核对账单含义、来源及管理入口。已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
     evidence: [docs/development/M1-03/retry-evidence-20261228.md, docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
+    reading_quality_329: 离线验证，未上线。配合 ADR-328 按节核对方向与本人交易。待真实分章及整场复评。见 docs/development/M1-live-reading-quality.md。
     finance_focus_328: PT-010 1.3.8 和财经短稿已做离线对照，六场只读核对输入范围及历史展示。未部署、未发布模板，真实质量、成本、时延待验。见 docs/development/M1-07-finance-focus.md。
     ldx_p0_20261229: 9b49fdcc 分章异常经本地摘录恢复，关场后 440561 毫秒发布。原报告 970 引用和 19 索引及页面通过，含 3 处材料缺口。新版本自然发布待验。见 docs/development/M1-unattended-20261229.md。
     cited_numbers_20261229: 44ae590b 本地修复点位、符号及单位核验，28 组离线对照通过，保留旧报告与补引断点。已上线，实际修复率、费用及双平台质量待验。见 docs/development/M1-unattended-20261229.md。
@@ -1415,7 +1421,7 @@ tasks:
     history: docs/history/progress/M1-07.yaml
     remaining: ADR-316 于 12 月 27 日合入 bec666b1，28 日本机已有正式交付样本。早期匿名查询 49/50。d23f85b7 只读复核 39/50 符合交付条件，含 28 个报告版本、4 次分章恢复和 7 次空识别。10 条旧评测及 1 条停顿验证证据不足，不自动重发。补验新旧分章缺末页、混合来源、当前页补引及真实双平台交付。11:08 场已退役，保留原部分报告与费用记录，撤销录像补登及随后的自动处理验证安排，禁止手动重发，见 docs/development/M1-02/session-baseline-20261228.md。已有单场总结及恢复记录。补验实际收尾触发时延、跨章引用和缺口、正式路由及费用、迟到修订与人工版本保护、回放和索引，完成 AT-005、UI-038。新场次不要求 PT-004。
     requirement_documents: [docs/adr/ADR-328.md, docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
-    evidence: [docs/development/M1-07-finance-focus.md, docs/development/M1-unattended-20261229.md, docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-07-gap-20261228.md, docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
+    evidence: [docs/development/M1-live-reading-quality.md, docs/development/M1-07-finance-focus.md, docs/development/M1-unattended-20261229.md, docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-07-gap-20261228.md, docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
     list_performance_20261228: 0bae7c11 已独立发布本机 API 和 Web。18,537 条任务，含统计首页 HTTP 五次中位数从 4645 降至 924 ms，同库交替实测从 1421 降至 719 ms。默认页、第二页及不含统计的对照组结果一致。
     task_drawer_20261228: UI-037 更多详情导航随宽度及滚动更新，调用结算状态单行，窄屏全屏。7d408704 已于 21:32 独立部署本机 Web，六种宽度合成回归、49 项资源摘要及五个入口通过，其他八个实例不变。登录态与真机待验。见 docs/development/M1-08/task-center.md。
@@ -1564,6 +1570,7 @@ tasks:
       - apps/web/src/pages/PromptsPage.test.tsx
       - apps/web/scripts/test_prompts_browser.py
   M3-01:
+    reading_quality_329: 离线验证，未上线。四个源模板和评测校验已更新，待同源双侧评测、费用核对和审核发布。见 docs/development/M1-live-reading-quality.md。
     status: in_progress
     task_center_321: 已接入当前版本的正式使用与评测任务入口，离线核对目录和模板返回。真实历史与样本侧定位待验。见 docs/development/M1-08/task-center.md。
     delivery_316: 旧查询曾计 10 次评测完成、候选通过 0。d23f85b7 复核 7 条候选运行失败、3 条缺运行证据，均未确认交付。28deec12 加强发布时双侧结论、归属与结算校验。真实质量和发布资格另验，PT-010 1.3.7 仅候选。见 docs/development/M1-07-delivery-316.md。
@@ -1571,6 +1578,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-158.md, docs/adr/ADR-290.md, docs/adr/ADR-304.md, docs/adr/ADR-309.md]
     remaining: 已有草稿、对照、发布回滚和部分授权评测记录；待 M2-05 正式历史样本与结果重跑、完整授权评测及 AI-14、AT-011 验收。ADR-290、309 直接发布例外仅限各自指定版本，PT-026 V4 未做真实同窗 A/B。
     evidence:
+      - docs/development/M1-live-reading-quality.md
       - docs/adr/ADR-304.md
       - docs/adr/ADR-308.md
       - docs/adr/ADR-309.md
@@ -1672,6 +1680,7 @@ tasks:
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
     remaining: ADR-326 P0-05 登录后隔离模拟快照 503、403 及真实恢复通过。后续核对导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。已验临时 PG17 合成分页与费用排序，仍待核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
+    reading_quality_329: 离线验证，未上线。精简纯应答生成说明，保留定位和引语。待实际页面回看。见 docs/development/M1-live-reading-quality.md。
     ldx_p0_20261229: 457feccd Web 已上线。实场核对进度弹窗不再闪简版，已发布报告读取失败可重读。231 项回归、5 组 Chrome 合成及本机真实回放通过，移动真机待验。见 docs/development/M1-unattended-20261229.md。
     verification_history_20261229: e694d796 本机 Web 已发布。录制核验分栏，AI 历史展开去重并分列执行次数与任务数。合成回归通过，真机与实播交互待验。见 docs/development/ADR-326-P1-reading.md。
     overview_diagnostics_20261229: 2055b35e 本机 Web 已发布。恢复总览副标题，从在播行进入详情，录制过程直接显示运行与重连。合成回归通过，真机与实播交互待验。见 docs/development/ADR-326-P1-reading.md。
@@ -1721,7 +1730,7 @@ tasks:
     status: in_progress
     task_center_321: UI-042 直播进度进入任务后返回原展开项、逐字稿位置及显式定位分片已离线验证。原句和主题直达仍待补齐，真实长场往返待验。计划见 docs/development/M1-08/task-center.md。
     resume_candidate: 候选 f1a5dee1 含 87caea29 的可见合句分片定位和手动移开后首行续读，未据此认定发布或真机通过。见 docs/development/consistency-20261228/README.md。
-    evidence: [docs/development/M1-unattended-20261229.md, docs/development/R1.md, docs/development/R2.md]
+    evidence: [docs/development/M1-live-reading-quality.md, docs/development/M1-unattended-20261229.md, docs/development/R1.md, docs/development/R2.md]
     completed_scope: UI-042 离线开发。总览任务范围隔离、监控直达及在播账号核对。近期直播带入平台与北京发现日，原查询隔离，复核最近三场本机续读。分来源恢复筛选及页码。桌面分栏、窄屏收起画面、手动阅读、按原分片跨页续读、回看倍速、快捷键、按证据连续观看和核对原始时间，以及独立字幕、原稿校时读取见 R2.md。旧版换稿和主题跳稿记录仅适用于原版本。已修正失效引用、旧选区、续播首帧与同起点字幕。合入 cf79b71c，发布子集通过离线跨包回归，尚未切换。
     remaining: ADR-326 增量待验，复核总览、监控、录制诊断、阅读范围及总结版本，单场 AI 进度继续暂停扩展。ADR-320 弹窗已上线并核对桌面及窄屏，真机待验五阶段样式、异常展开、窄屏和返回。按 R2.md 复查发布条件。待核对长场字幕、双稿查询的 PG17 实测、移动真机短总结、校对正文与选区、按主题归集、实体双机收藏同步和跨端恢复、导出发布及其余确认项。正式依赖 M1-02、M1-04、M1-07、M1-10 未通过。真机、实播和外部发布未验收。
   M1-12:

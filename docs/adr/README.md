@@ -330,5 +330,6 @@
 | [ADR-326](ADR-326.md) | 已有功能简化与录制中换绑保护 | accepted_scope_only |
 | [ADR-327](ADR-327.md) | 关场音频与独立录像互核 | accepted_scope_only |
 | [ADR-328](ADR-328.md) | 下播总结的财经选材和原文核对 | accepted_scope_only |
+| [ADR-329](ADR-329.md) | 直播阅读的原意与证据核对 | accepted_scope_only |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。
