@@ -93,11 +93,11 @@ describe("application shell", () => {
     expect(details).toHaveAttribute("href", "/settings/billing?tab=calls");
 
     await user.click(details);
-    expect(await screen.findByRole("button", { name: "返回费用概览" })).toBeVisible();
-    expect(window.location.pathname + window.location.search).toBe("/settings/billing?tab=calls");
     expect(
       await screen.findByRole("heading", { name: "调用记录" }, { timeout: 5000 }),
     ).toBeVisible();
+    expect(window.location.pathname + window.location.search).toBe("/settings/billing?tab=calls");
+    expect(screen.getByRole("button", { name: "返回费用概览" })).toBeVisible();
     expect(
       within(screen.getByRole("navigation", { name: "设置分区" })).getByRole("link", {
         name: "用量与费用",
