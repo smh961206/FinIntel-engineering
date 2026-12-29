@@ -175,7 +175,7 @@ tasks:
 - id: M0-05
   title: 前端Shell与客户端
   web_consistency: 全项目共用 docs/design/web-consistency.md，执行 pnpm lint 和 apps/web/scripts/check_ui.sh，覆盖布局、编辑保护、专业工作区和跨页面回归。
-  appearance: 主题仅在全局顶栏右上角切换，兼容桌面和窄屏；取消独立外观分区及密度设置，旧外观路由进入密钥与服务，系统设置默认进入配置状态，兼容历史主题和工作区状态。
+  appearance: 主题仅在全局顶栏右上角切换，兼容桌面和窄屏；取消独立外观分区及密度设置，旧外观路由进入密钥与服务，系统设置默认进入系统概况，兼容历史主题和工作区状态。
   dialog_layout: 共享 Dialog 按用途统一宽度和最大高度，短内容自适应，仅正文溢出时滚动并显示分隔线。搜索框位置稳定，标题、关闭和操作区固定。手机大型表单和明细全屏，左右抽屉保持全高。
   pagination: 全局搜索弹窗不分页，导航全部展示，业务结果按需追加。其余业务数据列表统一使用分页控件，按 ADR-171 对筛选后的全部记录计数并显示准确总页数，宽屏显示总条数，按接口游标或已提供集合分页，搜索筛选重置页码，返回标签恢复页码，续页失败原地重试；连续文稿与媒体时间定位保留独立分页机制。
   tab_sorting: 首页固定，其他应用标签支持鼠标左右拖动及键盘排序，显示插入位置并保存标签顺序。
@@ -532,6 +532,7 @@ tasks:
   offline_depends_on: []
   status: in_progress
 - id: M1-06
+  settings_d15: 用户指定提前交付 D15 八分区。M1-06 主责设置、凭据与费用，复用 M1-09、M1-10、M1-12、M1-13 的巡检、定位、授权和发布。M5-05 维护执行与真实服务验收保留原依赖。见 docs/development/M1-06/system-settings-20261229.md。
   offline_20261228: 临时库核实配置轮换、拒绝与未知费用分流，待真实调用与账单。见 docs/development/M1-03/retry-evidence-20261228.md。
   scope: ADR-326 简化项 P0-04、P1-26、P1-27、P1-28。核对后台加载证据、账单含义、来源及管理入口。P2 随相关改动优化。见 docs/product/simplification.md。
   task_center_321: 逐笔核对账单与原请求、尝试及预留，未决费用和合并结算独立处理。见 docs/development/M1-08/task-center.md。
