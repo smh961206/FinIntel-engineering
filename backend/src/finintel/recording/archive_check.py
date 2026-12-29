@@ -1,9 +1,9 @@
-"""ADR-065 单场只读验收。退出 2 表示未下播，3 表示缺少断流样本，1 表示核验失败。"""
+"""ADR-065 单场只读验收。退出 2 表示未下播或录制保护中，3 表示缺少断流样本，1 表示核验失败。"""
 
 import argparse
 import asyncio
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict
 from datetime import timedelta
 from itertools import pairwise
@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 
 from finintel.app_runtime import RuntimeContext
 from finintel.auth.platform_credentials import Platform
@@ -23,13 +23,14 @@ from finintel.db.models import (
     LiveSession,
     MediaBlob,
     PlatformAccount,
-    RecordingLease,
     RecordingRun,
 )
 from finintel.db.session import Database
+from finintel.recording.flv_retry import RecordingBusy, idle_probe, require_idle
 from finintel.recording.lease import TS_VIDEO, Video
 from finintel.recording.media_discontinuity import scan_media_gaps
 from finintel.recording.playback import LivePlayback, _derive, _videos, playback_index
+from finintel.recording.reclaim_status import recording_protected
 from finintel.recording.reconcile import verify_prefix
 from finintel.recording.reconnect_evidence import ReconnectEvidence, reconnect_evidence
 from finintel.recording.replicas import rebuild
@@ -342,7 +343,13 @@ def retry_launch(previous: RecordingRun, failed: RecordingRun) -> bool:
     return info.get("network_retry_run") is None
 
 
-def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]) -> None:
+def check_run(
+    root: Path,
+    run: RecordingRun,
+    rows: list[tuple[Video, MediaBlob]],
+    *,
+    check_idle: Callable[[], None] | None = None,
+) -> None:
     from .access import media_directory
 
     info = run.process_info
@@ -365,23 +372,35 @@ def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]
     ):
         raise ValueError("原始输入仍有待核验尾段，不能验收回退前缀")
     with media_directory(root / run.id.hex):
-        _check_locked(root, run, rows)
+        if check_idle:
+            check_idle()
+        _check_locked(root, run, rows, check_idle=check_idle)
 
 
-def _check_locked(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]) -> None:
+def _check_locked(
+    root: Path,
+    run: RecordingRun,
+    rows: list[tuple[Video, MediaBlob]],
+    *,
+    check_idle: Callable[[], None] | None = None,
+) -> None:
     info = run.process_info
     if info.get("media_gap_validation") == "VERIFIED":
         joins: list[list[int]] = []
         actual = scan_media_gaps(
-            root / run.id.hex, tuple(v for v, _ in rows), info["start_ms"], audio_joins=joins
+            root / run.id.hex,
+            tuple(v for v, _ in rows),
+            info["start_ms"],
+            audio_joins=joins,
+            check_idle=check_idle,
         )
         if [asdict(gap) for gap in actual] != info.get("media_gaps"):
             raise ValueError("媒体缺口核验与运行证据不一致")
         if "audio_joins" in info and info["audio_joins"] != joins:
             raise ValueError("音频片界核验与运行证据不一致")
     if run.state == "INTERRUPTED" and info.get("recovered_video_end_ms"):
-        verify_prefix(root, run)
-        tail = verify_tail(root, run)
+        verify_prefix(root, run, check_idle=check_idle)
+        tail = verify_tail(root, run, check_idle=check_idle)
         if (
             not tail.videos
             or tail.videos != tuple(v for v, _ in rows)
@@ -389,6 +408,8 @@ def _check_locked(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBl
         ):
             raise ValueError("恢复录像前缀登记不一致")
         for video, blob in rows:
+            if check_idle:
+                check_idle()
             check_clip(root, blob, video.start_ms - info["start_ms"])
         if info.get("media_validation_state") == "PARTIAL":
             print("独立恢复的录像已核验，部分 TS 待复核")
@@ -423,7 +444,9 @@ def _check_locked(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBl
             (rebuilt / "manifest.json").write_bytes((folder / "manifest.json").read_bytes())
             videos, batches, partial = _final(rebuilt, identity, info["manifest_sha256"])
     else:
-        videos, batches, partial = _final(folder, identity, info["manifest_sha256"])
+        videos, batches, partial = _final(
+            folder, identity, info["manifest_sha256"], check_idle=check_idle
+        )
     if (
         batches != info["audio_batches"]
         or videos != tuple(v for v, _ in rows)
@@ -433,6 +456,8 @@ def _check_locked(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBl
     ):
         raise ValueError("最终清单和媒体登记不一致")
     for video, blob in rows:
+        if check_idle:
+            check_idle()
         check_clip(root, blob, video.start_ms - info["start_ms"])
     if partial:
         print("录像已独立核验，部分 TS 待复核")
@@ -504,16 +529,13 @@ async def audit(
         if live.state in ("ACTIVE", "SUSPECT_END", "FINALIZING") and runs[-1].state != "FAILED":
             print("待下播确认", live.state, live.platform_state, runs[-1].state)
             return 2
-        lease = await tx.scalar(
-            select(RecordingLease).where(
-                RecordingLease.session_id == sid, RecordingLease.expires_at > func.clock_timestamp()
-            )
-        )
+        if await recording_protected(tx):
+            print("其他直播或录制受保护，暂停验收")
+            return 2
         if (
             live.state != "CLOSED"
             or live.platform_state != "OFFLINE"
             or not live.ended_at
-            or lease
             or any(not r.ended_at or r.ended_at > live.ended_at for r in runs)
         ):
             raise ValueError("未正常下播或录制未结束")
@@ -712,9 +734,16 @@ async def audit(
     registered = [(v.start_ms, v.end_ms) for r in sealed for v, _ in groups[r.id]]
     if registered != [(s.start_ms, s.end_ms) for s in index.items if s.kind == "VIDEO"]:
         raise ValueError("封存片段与回放时间轴不一致")
-    for run in sealed:
-        await asyncio.to_thread(check_run, root, run, groups[run.id])
-    observations = await asyncio.to_thread(reconnect_evidence, root, sealed)
+    try:
+        check_idle = idle_probe(db)
+        for run in sealed:
+            await asyncio.to_thread(check_run, root, run, groups[run.id], check_idle=check_idle)
+        await require_idle(db)
+        observations = await asyncio.to_thread(reconnect_evidence, root, sealed)
+        await require_idle(db)
+    except RecordingBusy:
+        print("录制保护已触发，暂停验收")
+        return 2
     if boundaries is not None:
         boundaries.extend(observations)
     print("封存验收通过", len(sealed), "次", sum(map(len, groups.values())), "片", duration, "ms")

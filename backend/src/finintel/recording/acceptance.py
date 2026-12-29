@@ -10,13 +10,13 @@ from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from finintel.app_runtime import _database
 from finintel.config.loader import load_effective_settings
 from finintel.config.models import Role
-from finintel.db.models import LiveSession, PlatformAccount, RecordingLease, RecordingRun
+from finintel.db.models import LiveSession, PlatformAccount, RecordingRun
 from finintel.db.session import Database
 from finintel.secret_store.runtime import normalize_runtime_secrets
 
@@ -24,6 +24,7 @@ from .archive_check import audit
 from .observation import observe
 from .playback import LivePlayback, PlaybackSpan, joins_boundary, playback_index
 from .quality import summarize
+from .reclaim_status import recording_protected
 from .reconnect_evidence import ReconnectEvidence
 
 _REASONS = frozenset(
@@ -204,11 +205,7 @@ async def inspect_session(db: Database, root: Path, sid: UUID) -> dict[str, obje
         if not runs:
             return {**result, "result": "NO_RECORDING"}
         # 让采集优先使用资源，不在其他博主录制期间开始解码。
-        if await tx.scalar(
-            select(RecordingLease.session_id)
-            .where(RecordingLease.expires_at > func.clock_timestamp())
-            .limit(1)
-        ):
+        if await recording_protected(tx):
             return {**result, "result": "BUSY"}
     try:
         index = await playback_index(db, sid)
@@ -225,6 +222,8 @@ async def inspect_session(db: Database, root: Path, sid: UUID) -> dict[str, obje
             platform="douyin" if platform == "douyin" else "bilibili",
             boundaries=boundaries,
         )
+        if code == 2:
+            return {**result, "result": "BUSY"}
         if code != 0 or result["indexed_coverage_pct"] is None:
             return {**result, "result": "INCONSISTENT"}
         # 补登或可用性变化时，拒绝把两个版本的证据拼到一份通过报告中。
