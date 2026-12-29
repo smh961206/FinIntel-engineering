@@ -1,5 +1,6 @@
 """合成直播样本，无平台凭证或网络访问。"""
 
+import os
 import subprocess
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -14,6 +15,22 @@ from finintel.ai.prompts import PromptVersionService
 from finintel.ai.service_policy import POLICY_KEY, PolicyVersion, ServicePolicy
 from finintel.db.models import Content, Creator, LiveSession, PlatformAccount, Setting
 from finintel.db.session import Database
+
+
+def idle_archive_dsn() -> str:
+    """默认套件及直播恢复用同一临时容器的空库，独立归档专项已有专用库。"""
+    dsn = os.environ["M004_APP_ASYNC_DSN"]
+    port = os.environ.get("PGPORT", "")
+    if (
+        not port.isdecimal()
+        or not 1024 <= int(port) <= 65535
+        or int(port) == 5432
+        or dsn != f"postgresql+psycopg://finintel_app@127.0.0.1:{port}/finintel"
+    ):
+        raise ValueError("归档回归要求本机临时 PG 端口及应用连接")
+    if os.environ.get("M004_ARCHIVE_IDLE") != "1":
+        return dsn
+    return dsn.removesuffix("finintel") + "m004_archive_idle"
 
 
 def chat_tariff() -> ChatTokenTariff:

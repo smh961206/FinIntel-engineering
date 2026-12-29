@@ -24,6 +24,11 @@ unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS
 export PATH="$PWD/.venv/bin:$PATH" PYTHONPATH="$PWD/src:$PWD/tests/integration"
 db_args=(--pull=never --rm -d -p 127.0.0.1::5432)
 db_storage=(--tmpfs /var/lib/postgresql/data)
+local_docker=0
+unset M004_ARCHIVE_IDLE
+if [[ -z "${1:-}" || "$1" == --live-recovery ]]; then
+  local_docker=1
+fi
 if [[ "${1:-}" == --audio-batches || "${1:-}" == --worker-stream || "${1:-}" == --worker-window ]]; then
   # 独占匿名数据卷，随 --rm 容器释放。保留 PG 默认 WAL 同步。
   db_storage=(-v /var/lib/postgresql/data)
@@ -34,9 +39,12 @@ if [[ "${1:-}" == --audio-batches || "${1:-}" == --worker-resume || "${1:-}" == 
   unset "${!FININTEL_@}" "${!PG@}" "${!M004_@}" "${!PYTEST_@}" LOCAL_TRANSCRIPT_SAMPLE
   export PGPASSFILE=/dev/null PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
   db_args+=(--cpus=1 --memory=512m)
+  local_docker=1
+fi
+if [[ "$local_docker" == 1 ]]; then
   if [[ "${DOCKER_HOST:-unix://}" != unix://* ]] ||
     [[ "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" != unix://* ]]; then
-    echo "Worker 续接回归仅允许本机 Docker 套接字" >&2
+    echo "本专项仅允许本机 Docker 套接字" >&2
     exit 2
   fi
 fi
@@ -82,6 +90,16 @@ fi
 python -m finintel.db.maintenance apply-queue-schema
 python -m finintel.db.maintenance grant-runtime
 python -m finintel.db.maintenance verify
+if [[ -z "${1:-}" || "$1" == --live-recovery ]]; then
+  # 仅克隆本次容器中尚无测试数据的模板。归档核验要求全库空闲，
+  # 不得结束其他用例保留的直播或让验收绕过保护。
+  docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+CREATE DATABASE m004_archive_idle TEMPLATE finintel;
+REVOKE ALL ON DATABASE m004_archive_idle FROM PUBLIC;
+GRANT CONNECT ON DATABASE m004_archive_idle TO finintel_app;
+SQL
+  export M004_ARCHIVE_IDLE=1
+fi
 if [[ "${1:-}" == "--monitor-check" || "${1:-}" == "--live-recovery" ]]; then
   M101_TEST_PORT="$port" python -m pytest -q --tb=short -m integration \
     tests/integration/test_collector_credentials.py::test_monitor_cooldown_rechecks_waiters_across_accounts \

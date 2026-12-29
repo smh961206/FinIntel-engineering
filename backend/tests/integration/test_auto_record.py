@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import pytest
+from live_fixture import idle_archive_dsn
 from sqlalchemy import select
 from test_bili_start import _flv
 
@@ -288,9 +289,9 @@ async def verify(
     *,
     commit_during_read: bool = False,
 ) -> None:
-    database = Database(
-        DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"], pool_size=1, max_overflow=0)
-    )
+    verify_archive = not fault and not restart and not process_failure
+    dsn = idle_archive_dsn() if verify_archive else os.environ["M004_APP_ASYNC_DSN"]
+    database = Database(DatabaseSettings(dsn, pool_size=1, max_overflow=0))
     update = PgLeaseStore.update
     source = _flv(12)
     store = Mock(spec=PlatformCredentialStore)
@@ -657,8 +658,10 @@ async def verify(
                             db, creator, account, current, Observation("LIVE", single, "123"), now
                         )
                         session_id = UUID(str(data["session_id"]))
+                        current.state = "LIVE"
                         current.cursor_data = {
                             **data,
+                            "last_known": "LIVE",
                             "revision": account.room_binding_revision,
                             "provider_room_id": single,
                             "checked": now.isoformat(),
@@ -2113,6 +2116,22 @@ async def verify(
                             await notify_session(db, live, live.ended_at)
                     if not restart and not process_failure:
                         assert await next_session(database, live.created_at) == session_id
+                        # 仅会话已封存时，本账号尚有 LIVE 监控，全局核验仍须让行。
+                        assert (await inspect_session(database, root, session_id))[
+                            "result"
+                        ] == "BUSY"
+                        async with database.session_factory.begin() as db:
+                            current = await db.get(MonitorCursor, cursor.id)
+                            assert current
+                            assert current.account_id == account.id
+                            assert current.state == "LIVE"
+                            current.state = "OFFLINE"
+                            current.last_success_at = datetime.now(UTC)
+                            current.cursor_data = {
+                                "last_known": "OFFLINE",
+                                "revision": account.room_binding_revision,
+                                "checked": current.last_success_at.isoformat(),
+                            }
                         summary = await inspect_session(database, root, session_id)
                         assert summary["result"] == "ARCHIVE_DECODED", summary
                         assert summary["platform"] == platform

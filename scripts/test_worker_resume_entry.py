@@ -166,15 +166,29 @@ def test_invalid_mode_stops_before_docker(tmp_path: Path, args: tuple[str, ...])
 def test_existing_modes_are_still_accepted(tmp_path: Path, command: str) -> None:
     result = run_entry(tmp_path, *command.split(), CHECK_ARGS_ONLY="1")
     assert result.returncode == 67
-    assert not (tmp_path / "docker.log").exists()
+    log = tmp_path / "docker.log"
+    if command in ("", "--live-recovery"):
+        assert log.read_text().splitlines() == [
+            "context inspect --format {{.Endpoints.docker.Host}}"
+        ]
+    else:
+        assert not log.exists()
 
 
 @pytest.mark.parametrize(
-    "mode", ["--worker-resume", "--worker-stream", "--worker-window", "--audio-batches"]
+    "mode",
+    [
+        "--worker-resume",
+        "--worker-stream",
+        "--worker-window",
+        "--audio-batches",
+        "",
+        "--live-recovery",
+    ],
 )
 @pytest.mark.parametrize("key", ["DOCKER_HOST", "ENDPOINT"])
 def test_remote_docker_is_rejected(tmp_path: Path, key: str, mode: str) -> None:
-    result = run_entry(tmp_path, mode, **{key: "tcp://192.0.2.1"})
+    result = run_entry(tmp_path, *mode.split(), **{key: "tcp://192.0.2.1"})
     assert result.returncode == 2
     log = tmp_path / "docker.log"
     assert not log.exists() or "run " not in log.read_text()
