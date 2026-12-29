@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
+from finintel.collection.bili_part_intents import BiliPartIntent, build_bili_part_intents
 from finintel.collection.bili_parts import (
     BiliManifest,
     BiliManifestPage,
@@ -63,10 +64,12 @@ class BiliRefreshTransaction(Protocol):
         ...
 
     async def append_version(
-        self, snapshot: BiliCheckpoint, changes: tuple[PartChange, ...]
+        self, snapshot_id: UUID, snapshot: BiliCheckpoint, changes: tuple[PartChange, ...]
     ) -> None: ...
 
-    async def ensure_task(self, key: BiliMediaInput) -> BiliTaskReceipt | None:
+    async def ensure_task(
+        self, key: BiliMediaInput, intent: BiliPartIntent
+    ) -> BiliTaskReceipt | None:
         """按完整输入复用已有业务任务或同事务登记任务与 Outbox。无有效回执返回 None。"""
         ...
 
@@ -133,14 +136,25 @@ async def refresh_bili_video(
                 units[change.cid] = uuid4()
         checkpoint = BiliCheckpoint(diff.state, tuple(units.items()))
         if diff.changes:
-            await tx.append_version(checkpoint, diff.changes)
-        media = {part.cid: part.media_sha256 for part in diff.state.manifest.parts}
-        await ensure_video_tasks(
-            tx.ensure_task,
-            (
-                BiliMediaInput(units[cid], media[cid], stage_contract, config_signature)
-                for cid in diff.media_candidates
-            ),
-        )
+            snapshot_id = uuid4()
+            await tx.append_version(snapshot_id, checkpoint, diff.changes)
+            intents = build_bili_part_intents(
+                diff,
+                snapshot_id=snapshot_id,
+                manifest_hash=checkpoint.state.manifest.manifest_hash,
+                unit_ids={(target.bvid, cid): uid for cid, uid in units.items()},
+                workflow_version=stage_contract,
+                config_signature=config_signature,
+            )
+            # 快照内展开和跨快照的任务复用分开核对。任务回执仍按完整输入验证。
+            by_input = {
+                BiliMediaInput(i.unit_id, i.media_sha256, stage_contract, config_signature): i
+                for i in intents
+            }
+
+            async def register(key: BiliMediaInput) -> BiliTaskReceipt | None:
+                return await tx.ensure_task(key, by_input[key])
+
+            await ensure_video_tasks(register, by_input)
         await tx.advance(checkpoint)
     return checkpoint

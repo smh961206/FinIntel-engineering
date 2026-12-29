@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from finintel.collection.bili_part_intents import BiliPartIntent
 from finintel.collection.bili_parts import (
     BiliManifest,
     BiliManifestPage,
@@ -60,6 +61,8 @@ class Rows:
     merged: dict[str, UUID] = field(default_factory=dict)
     versions: list[tuple[BiliCheckpoint, tuple[PartChange, ...]]] = field(default_factory=list)
     tasks: dict[BiliMediaInput, UUID] = field(default_factory=dict)
+    snapshots: list[UUID] = field(default_factory=list)
+    intents: dict[str, BiliPartIntent] = field(default_factory=dict)
     outbox: list[UUID] = field(default_factory=list)
 
 
@@ -88,14 +91,22 @@ class Transaction:
         return bindings
 
     async def append_version(
-        self, snapshot: BiliCheckpoint, changes: tuple[PartChange, ...]
+        self, snapshot_id: UUID, snapshot: BiliCheckpoint, changes: tuple[PartChange, ...]
     ) -> None:
         for cid, unit_id in snapshot.units:
             self.rows.units.setdefault(cid, unit_id)
+        self.rows.snapshots.append(snapshot_id)
         self.rows.versions.append((snapshot, changes))
         self.step("version")
 
-    async def ensure_task(self, key: BiliMediaInput) -> BiliTaskReceipt | None:
+    async def ensure_task(
+        self, key: BiliMediaInput, intent: BiliPartIntent
+    ) -> BiliTaskReceipt | None:
+        assert intent.snapshot_id == self.rows.snapshots[-1]
+        assert intent.unit_id == key.unit_id
+        assert intent.fanout_key not in self.rows.intents
+        self.rows.intents[intent.fanout_key] = intent
+        self.step("intent")
         if key in self.rows.tasks:
             return BiliTaskReceipt(self.rows.tasks[key], key)
         task_id = uuid4()
@@ -175,7 +186,16 @@ def test_known_bv_rechecks_keep_old_order_and_only_register_new_units() -> None:
     first = db.refresh(manifest("1"), 0)
     two = db.refresh(manifest("1", "2"), 1, first)
     three = db.refresh(manifest("1", "2", "3"), 2, two)
-    assert db.steps == ["read", "version", "task-3", "outbox-3", "cursor", "commit", "ack"]
+    assert db.steps == [
+        "read",
+        "version",
+        "intent",
+        "task-3",
+        "outbox-3",
+        "cursor",
+        "commit",
+        "ack",
+    ]
     reordered = db.refresh(manifest("3", "2", "1"), 3, three)
     absent = db.refresh(manifest("3", "1"), 4, reordered)
     restored = db.refresh(manifest("1", "2", "3"), 5, absent)
@@ -194,7 +214,8 @@ def test_known_bv_rechecks_keep_old_order_and_only_register_new_units() -> None:
 
 
 @pytest.mark.parametrize(
-    "fault", ["read", "version", "task-2", "outbox-3", "cursor", "commit", "missing", "duplicate"]
+    "fault",
+    ["read", "version", "intent", "task-2", "outbox-3", "cursor", "commit", "missing", "duplicate"],
 )
 def test_failed_batch_never_skips_a_task_or_advances_and_can_resume(fault: str) -> None:
     db = Store()
@@ -391,7 +412,16 @@ def test_partial_or_mixed_pages_do_not_publish_or_hide_later_cids() -> None:
     recovered = db.refresh((first, last), 2, old)
     assert recovered.state.manifest == full
     assert recovered.units[:22] == old.units
-    assert db.steps == ["read", "version", "task-23", "outbox-23", "cursor", "commit", "ack"]
+    assert db.steps == [
+        "read",
+        "version",
+        "intent",
+        "task-23",
+        "outbox-23",
+        "cursor",
+        "commit",
+        "ack",
+    ]
 
 
 def test_confirmed_twenty_is_not_a_magic_truncation_threshold() -> None:
@@ -460,3 +490,16 @@ def test_identical_audio_does_not_hide_new_chart_or_new_part() -> None:
         (prior.units[0][1], new_hash),
         (current.units[1][1], new_hash),
     ]
+
+
+def test_snapshot_intents_and_task_receipts_survive_replay_and_media_reversion() -> None:
+    db = Store()
+    first = db.refresh(manifest("1", media="a"), 0)
+    second = db.refresh(manifest("1", media="b"), 1, first)
+    third = db.refresh(manifest("1", media="a"), 2, second)
+    assert db.refresh(manifest("1", media="a"), 2, second) == third
+    rows = db.saved[VIDEO.bvid]
+    a, b, again = rows.intents.values()
+    assert len(rows.snapshots) == len(rows.intents) == 3
+    assert a.input_key == again.input_key != b.input_key
+    assert len(rows.tasks) == len(rows.outbox) == 2
