@@ -28,6 +28,9 @@ async def may_summarize(
     )
     if not isinstance(review, dict):
         return True
+    if head and review.get("state") == "FROZEN":
+        # 旧报告已冻结。修正录像缺口的读取投影不能触发付费修订。
+        return False
     appended = review.get("state") == "APPENDED"
     late = review.get("late_tail_v1") is True
     if not appended and not late:
