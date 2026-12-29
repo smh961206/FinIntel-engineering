@@ -1072,10 +1072,12 @@ tasks:
       - docs/adr/README.md
       - scripts/validate_final_design.py
   M0-F04:
+    settings_repair_20261229: 新增一份手动本机数据库备份及媒体清单。断网独立 PG17 恢复核对 89 表、203 索引通过。同盘且不含音视频，未验证自动异盘与完整业务恢复。见 docs/development/M1-06/settings-repair-20261229.md。
     status: passed
     history: docs/history/progress/M0-F04.yaml
     remaining: 媒体与并发快照、跨实例角色重建、真实授权、恢复后任务与 epoch、RPO/RTO 均未验收。
     evidence:
+      - docs/development/M1-06/settings-repair-20261229.md
       - docs/development/M0-F04/report.md
       - scripts/test_m0_f04.sh
       - scripts/m0_f04_drill.py
@@ -1172,6 +1174,7 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
+    settings_repair_20261229: 两条历史尾音提醒已按原始录像和音频证据独立核听。保留录制缺口、原始登记和 163、41 毫秒未核实差额，未重启录制器。见 docs/development/M1-06/settings-repair-20261229.md。
     playback_release_20261229: 20:39 至 20:47 完成 API、Scheduler、主 Worker 单独发布。正式 MKV 每片 128 MiB，合成高码率视频和归档音轨通过。六个监控账号均刷新，录制器未切换。近七日可见自然场 604 片均未超过旧上限。新实播与独立应录清单待验。见 docs/development/M1-05-release-20261229.md。
     identity_pause_20261229: 本机 19:37:32 监控出现 SESSION_VERIFY，已保护性停止隔离媒体测试。三个抖音账号的成功时间曾停在 19:37，B 站仍刷新。19:53:17 已确认两平台各三个账号均恢复正常刷新。52 项离线测试通过。真人交互和空档覆盖仍待独立证据，见 docs/development/M1-02/closeout-audit-20261229.md。
     isolated_closeout_20261229: 开发版将下播、异步封存、真实结构的转写派发、回放和复验接入隔离校验。正式 MKV 改为按片流式校验，读取上限 128 MiB。仅使用生成媒体与 Fake ASR，隔离阶段未发布，不增加自然样本计数。见 docs/development/M1-05-isolated-20261229.md。
@@ -1213,6 +1216,7 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
     douyin_monitor_acceptance: 2026-12-18 为未开播观测，后续实播见 M1-02/completion-audit.md 与 M1-live-audit-20261226.md。自然触发本人验证后的原任务恢复仍待 AT-018 验收。
     evidence:
+      - docs/development/M1-06/settings-repair-20261229.md
       - docs/development/M1-unattended-20261229.md
       - docs/development/M1-02/closeout-audit-20261229.md
       - docs/development/M1-05-release-20261229.md
@@ -1274,6 +1278,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-03:
+    settings_repair_20261229: 两场历史核听分别单独补记 7.593 秒与 10.217 秒，原稿、已发布总结和费用未改。未将核听计作 ASR 补片或覆盖率提升。见 docs/development/M1-06/settings-repair-20261229.md。
     empty_gain_20261229: 71d1fd79 已合入。9b49fdcc 的 474 片未发现可靠漏转讲解。两片增益前后音频相同，修复通过 73 项离线和 9 项隔离库测试。实时转写及两台批处理已上线，容器 7 例通过，待自然实播核对请求和账单。 见 docs/development/M1-unattended-20261229.md。
     late_tail_20261229: 本机已上线。新增尾片复用同清单来源及 ASR 身份，保留旧冻结，未知费用先对账。9b49fdcc 只读验得 10.217 秒，余 41 毫秒未补。待新实播补片与校对、分段核账。 见 docs/development/M1-unattended-20261229.md。
     coverage_archive_20261229: 核对 9b49fdcc 全部 1444 片，474 片无正文合计 2628.150 秒，14 片疑似语音已听辨。录像恢复后正文 65.42%，末尾 10.258 秒另有确认漏转的告别语。保留冻结报告，未付费重跑。见 docs/development/M1-unattended-20261229.md。
@@ -1293,6 +1298,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-318.md]
     remaining: 11:08 场三批 HE-AAC 逐帧核验通过，待验证 Worker 上线后的新派发与历史缺口版本保护。原批次 16 与后片相差 1 ms，未补投。已有实播转写、校对与空识别恢复记录。空识别结算证据核验和检查点回放修复已通过离线回归，待核对落库及账本一致性。隔离 PG 已核明确限流自动续接、未知费用阻断、人工批准及媒体保护。待真实核查缺少可信检查点时的费用对账、实播跨场自动校对、正式实体任务编排、长时多进程压力和 AT-004 故障恢复验收。
     evidence:
+      - docs/development/M1-06/settings-repair-20261229.md
       - docs/development/M1-live-reading-quality.md
       - docs/development/M1-unattended-20261229.md
       - docs/development/M1-03/correction-isolation-20261228.md
@@ -1420,6 +1426,7 @@ tasks:
     preview_20261228: bdc8c58c 合入，首场自然实播只读跟踪待样本，详见 docs/development/M1-05.md。
     remaining: 待 M1-02 正式通过、符合条件的双平台真实长场封装与独立重建、业务卷故障和长场资源验证、逐文件依赖与真实回放、CAP-10、DB-08、AT-014。本机只读发布已核对读取端、媒体工具和独立临时空间，后续启用回收前须重新复核。封装超限、空间不足或证据存疑时保留。真实回收仍须单独授权。
   M1-06:
+    settings_repair_20261229: 08a47af3 已推送，本机系统概况可就地查看和修改密钥、参数、A 股来源。三家财经凭据已在 API 与 Worker 独立只读进程核对，未联网验证。Chrome 登录后八区两档 16 项通过。真实编辑保留原门槛。见 docs/development/M1-06/settings-repair-20261229.md。
     system_settings_d15_20261229: D15-01～12、18～20，add74d7c、13275d32 通过临时库及 14 组 Chrome 离线回归。远端 088fb3ee 的设置 API 与 Web 于 19:42 依次在本机上线，登录后八区两档视口共 16 项通过。4 项配置生效，2 项财经凭据仅有保存记录。七个非目标实例未变。见 docs/development/M1-06/system-settings-20261229.md。
     settings_20261229: ADR-326 P1-26～28 完成三个分区的离线实现。70b819f0、7cb3dd61 已通过两组临时 PG17、全站 1583 项前端及 14 组浏览器回归。18:32～18:33 已按 7df1721e 的设置改动依次更新本机 API 和 Web，健康及静态资源核验通过。配置按发布与加载证据核对，密钥轮换前复核当前会话及影响。日月入账与筛选内调用分开统计，保留待对账、来源、历史计价和未知项。见 docs/development/M1-06/settings-20261229.md。
     web_ui_332: 调用记录为状态和用量预留列宽，费用与来源分行。已随 1554c6ce 发布本机 Web，发布记录见 docs/development/web-precision-20261229.md。见 docs/development/web-ui-332.md。
@@ -1430,8 +1437,8 @@ tasks:
     status: in_progress
     history: docs/history/progress/M1-06.yaml
     requirement_documents: [docs/adr/ADR-159.md, docs/adr/ADR-160.md, docs/adr/ADR-163.md, docs/adr/ADR-179.md, docs/adr/ADR-182.md, docs/adr/ADR-302.md, docs/adr/ADR-326.md, docs/product/simplification.md]
-    remaining: D15 八分区版已替换本机三分区版。核对两项财经凭据的后台加载、逐进程版本与真实调用，补验实账边界、来源追溯、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
-    evidence: [docs/development/M1-06/system-settings-20261229.md, docs/development/M1-06/settings-20261229.md, docs/development/M1-03/retry-evidence-20261228.md, docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
+    remaining: 八区概况版已上线。财经凭据本机可读，正式业务适配器的逐进程加载和真实调用待验，补验实账边界、来源追溯、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
+    evidence: [docs/development/M1-06/settings-repair-20261229.md, docs/development/M1-06/system-settings-20261229.md, docs/development/M1-06/settings-20261229.md, docs/development/M1-03/retry-evidence-20261228.md, docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
     late_tail_20261229: 本机已上线。新增正文按原预算生成新整场版本，等待校对交接，空结果、仅覆盖变化或历史冻结不自动重算。隔离库复测两版及引用，待实播首次与迟到修订。 见 docs/development/M1-unattended-20261229.md。
     reading_quality_329: 整场 V36 已发布，概览双侧通过。详述未取得该版双侧证据，保留材料缺口。 见 docs/development/M3-01/quality-delivery-1229.md。
@@ -1505,6 +1512,7 @@ tasks:
       - backend/tests/integration/test_task_delivery_pg.py
       - backend/src/finintel/runtime/task_timeline.py
   M1-09:
+    settings_repair_20261229: 21:04:33 巡检凭两场独立核听证据解除原提醒，未手工标已读。21:06 登录核对未解除为零。本人验证由用户处理，保留其他实播验收。见 docs/development/M1-06/settings-repair-20261229.md。
     system_settings_d15_20261229: D15-02、04、16、17，本机登录后概况与运行健康三条告警一致，均早于切换。自检刷新四类本机查询和已解除筛选通过。两个既有录音范围提醒待核对，抖音本人验证和监控恢复待验。见 docs/development/M1-06/system-settings-20261229.md。
     coverage_archive_20261229: c13d7d68 已发布。封存异常与转写尾差分别提醒，隔离库通知回归 19 项通过。真实尾差两场各一条，待实际收件与自然解除。见 docs/development/M1-unattended-20261229.md。
     unattended_20261229: e4e79d5c 补授权失效、在播无场次和媒体盘分级预警，109 项离线及 19 项隔离库通过。调度器已上线，真实异常送达及恢复待验。见 docs/development/M1-unattended-20261229.md。
@@ -1518,7 +1526,7 @@ tasks:
     history: docs/history/progress/M1-09.yaml
     remaining: ADR-326 增量待验，复核紧急未解除与未读组合、处理入口及触屏说明。已有站内通知、巡检与恢复证据。待授权真实通知复验、登录态多标签、自然故障及恢复留史验收，405 响应缺 Allow 头待修复，站外推送不计入本项。
     requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md, docs/adr/ADR-326.md, docs/product/simplification.md]
-    evidence: [docs/development/M1-06/system-settings-20261229.md, docs/development/M1-unattended-20261229.md, docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md, docs/development/M1-09-bulk-read.md]
+    evidence: [docs/development/M1-06/settings-repair-20261229.md, docs/development/M1-06/system-settings-20261229.md, docs/development/M1-unattended-20261229.md, docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md, docs/development/M1-09-bulk-read.md]
   M2-01:
     closeout_20261229: AT-046、047 离线复查已接入分 P 快照意图和逐笔回执。正式授权采集、数据库适配器、Task/Outbox 派发与并发幂等待验。见 docs/development/M1-transition-20261229.md。
     branch_audit_20261229: 新增分 P 媒体处理意图离线测试，未接入运行任务。见 docs/development/branch-audit-20261229.md。
@@ -1873,6 +1881,7 @@ tasks:
     evidence: []
     remaining: UI-047 跨内容搜索、研究与个人引用。逐项核验 decisions 范围，并保留原任务验收。
   M5-05:
+    settings_repair_20261229: 本机手动数据库备份的隔离恢复结果已在系统设置登录核对。保留同盘、不含音视频和未部署自动异盘的限制。未启动正式维护。见 docs/development/M1-06/settings-repair-20261229.md。
     system_settings_d15_20261229: D15-21～24，八分区本机上线后登录查存储统计、保留规则、备份记录、访问范围及匿名会话活动。预览停在选场，未见成功备份或恢复任务记录。未启动 R9 维护、恢复和设备撤销，不抵扣依赖或正式验收。见 docs/development/M1-06/system-settings-20261229.md。
     status: not_started
     evidence: []
