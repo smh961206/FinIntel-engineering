@@ -2,7 +2,7 @@
 
 import asyncio
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Set
 from dataclasses import replace
 from decimal import Decimal
 from typing import Any
@@ -33,6 +33,7 @@ from finintel.summary_focus import (
     focus_entries,
 )
 from finintel.summary_numbers import TOKEN, numbers, unsupported_fields
+from finintel.summary_phases import SYNTHESIS_POLICY
 
 from . import edition
 from .analysis import AnalysisHandler, Plan
@@ -134,6 +135,52 @@ def chapter_run_ids(task: Task) -> tuple[str, ...]:
     return (*result.get("source_runs", ()), *result["run_ids"])
 
 
+def automatic_summary(draft: TaskDraft, frozen: FrozenInput, records: list[Task]) -> TaskDraft:
+    """按已有首单保留协议。不得因部署而给同一输入另起收费链。"""
+    if CONTEXT_POLICY not in frozen.summary.task.body:
+        return draft
+    scope = draft.semantic_inputs
+    protocols = {
+        spec.get("synthesis_policy")
+        for spec in (task.input_manifest["semantic_inputs"] for task in records)
+        if all(spec.get(field) == scope.get(field) for field in ("session_id", "digest", "base"))
+    }
+    if protocols == {None}:
+        return draft
+    if protocols - {SYNTHESIS_POLICY}:
+        raise ValueError("同一整场输入存在冲突或未知的综合协议")
+    return replace(draft, semantic_inputs={**scope, "synthesis_policy": SYNTHESIS_POLICY})
+
+
+def _local_job(job: TaskDraft, failed: Task) -> TaskDraft:
+    return replace(
+        job,
+        semantic_inputs={**job.semantic_inputs, "recovered_from_task_id": str(failed.id)},
+        external_side_effects=False,
+        rerun_generation=job.rerun_generation + 1,
+    )
+
+
+def _repair_count(step: Output, digest: str) -> int:
+    count = step.get("repair_attempts")
+    if type(count) is not int or count not in (0, 1) or step.get("digest") != digest:
+        raise ValueError("综合检查点缺少有效的修复次数或冻结输入")
+    return count
+
+
+def _can_continue(task: Task, reported: Set[str]) -> bool:
+    """真实失败允许执行尚未发送的后继步骤。对账、丢租约和已有结果只能本地处理。"""
+    workflow = task.result_manifest.get("workflows", {}).get(WORKFLOW, {})
+    return (
+        task.state == "FAILED"
+        and task.control_reason in ("ANALYSIS_FAILED", "INVALID_ANALYSIS")
+        and task.idempotency_key in reported
+        and task.input_manifest.get("external_side_effects") is True
+        and not workflow.get("steps")
+        and not workflow.get("inflight")
+    )
+
+
 def next_stage(
     draft: TaskDraft,
     frozen: FrozenInput,
@@ -141,6 +188,7 @@ def next_stage(
     records: list[Task],
     *,
     settled: set[str],
+    reported: Set[str] = frozenset(),
     verified_chapters: tuple[Output, ...] = (),
 ) -> Plan | None:
     tasks = {task.idempotency_key: task for task in records}
@@ -151,6 +199,9 @@ def next_stage(
         raise ValueError("时间轴分章仅用于批准的历史重算")
     overview = None
     runs: list[str] = []
+    bounded = draft.semantic_inputs.get("synthesis_policy") == SYNTHESIS_POLICY
+    repairs = 0
+    failed_overview: str | None = None
     for stage in ("chapters", "overview", "detail"):
         if stage == "chapters" and verified_chapters:
             continue
@@ -159,6 +210,7 @@ def next_stage(
             semantic_inputs={
                 **draft.semantic_inputs,
                 "summary_stage": stage,
+                **({"failed_overview": failed_overview} if failed_overview else {}),
                 **(
                     {"edition": "详述" if stage == "detail" else "概览"}
                     if stage != "chapters"
@@ -179,10 +231,28 @@ def next_stage(
                     semantic_inputs={
                         **job.semantic_inputs,
                         "request_key": key,
+                        **(
+                            {"repair_available": not repairs}
+                            if bounded and stage != "chapters"
+                            else {}
+                        ),
                         **({"stage_root": root, "previous_task": previous} if root else {}),
                     },
                 )
                 task = tasks.get(unit.idempotency_key())
+                if (
+                    bounded
+                    and stage == "detail"
+                    and task
+                    and task.idempotency_key in settled
+                    and _can_continue(task, reported)
+                ):
+                    # 已结算失败只允许本地确认缺项，下一单仍由扫描器独立授权。
+                    unit = _local_job(unit, task)
+                    unit = replace(
+                        unit, semantic_inputs={**unit.semantic_inputs, "continue_detail": True}
+                    )
+                    task = tasks.get(unit.idempotency_key())
                 if (
                     not task
                     or task.state != "SUCCESS"
@@ -195,6 +265,37 @@ def next_stage(
                 if key in prior_steps or key not in steps:
                     raise ValueError("总结接续检查点重复或缺失")
                 following = task.result_manifest["next_request"]
+                if bounded and stage == "detail":
+                    step = steps[key]
+                    skipped = unit.semantic_inputs.get("recovered_from_task_id")
+                    if (
+                        set(steps) != {key}
+                        or workflow.get("inflight")
+                        or step.get("digest") != frozen.digest
+                        or not step.get("node_hash")
+                        or following != f"detail:{len(prior_steps) + 1}"
+                        or (
+                            skipped
+                            and (
+                                step.get("skipped") != skipped
+                                or task.result_manifest.get("run_ids")
+                                or task.result_manifest.get("source_task_id") != skipped
+                                or task.input_manifest.get("external_side_effects") is not False
+                            )
+                        )
+                        or (
+                            not skipped
+                            and (
+                                not step.get("run_id")
+                                or step.get("skipped")
+                                or task.result_manifest.get("run_ids") != [step["run_id"]]
+                            )
+                        )
+                    ):
+                        raise ValueError("详述接续来源与请求不符")
+                    repairs = 1 if skipped else repairs + _repair_count(step, frozen.digest)
+                    if repairs > 1:
+                        raise ValueError("整场综合已超出修复次数")
                 if stage == "chapters":
                     run = task.result_manifest.get("run_id")
                     if (
@@ -220,12 +321,12 @@ def next_stage(
                 key = following
         # 原失败任务保留。仅为已核实结算的同一阶段派发一个无外呼的恢复任务。
         if task and task.state in ("FAILED", "RETRY_WAITING") and task.idempotency_key in settled:
-            job = replace(
-                job,
-                semantic_inputs={**job.semantic_inputs, "recovered_from_task_id": str(task.id)},
-                external_side_effects=False,
-                rerun_generation=job.rerun_generation + 1,
-            )
+            if bounded and stage == "overview" and _can_continue(task, reported):
+                # 概览没有可用结果。只让原定详述读取已验分章，禁止再修复或重发概览。
+                failed_overview = str(task.id)
+                repairs = 1
+                continue
+            job = _local_job(job, task)
             task = tasks.get(job.idempotency_key())
         if task and task.state in ("FAILED", "CANCELLED"):
             return None
@@ -250,6 +351,18 @@ def next_stage(
             runs.extend(chapter_run_ids(task))
         elif stage == "overview":
             overview = result["output"]
+            if bounded:
+                workflow = result["workflows"][WORKFLOW]
+                step = workflow["steps"]["overview:0"]
+                if (
+                    set(workflow["steps"]) != {"overview:0"}
+                    or workflow.get("inflight")
+                    or step.get("output") != overview
+                    or not step.get("run_id")
+                    or result["run_ids"] != [step["run_id"]]
+                ):
+                    raise ValueError("概览来源与检查点不符")
+                repairs = _repair_count(step, frozen.digest)
             runs.extend(result["run_ids"])
     return None
 
@@ -530,6 +643,12 @@ class SummaryStage:
         self.saved: dict[str, Output] = {}
         self.chapter_plan: Output | None = None
         self.source = plan.draft.semantic_inputs.get("recovered_from_task_id")
+        self.bounded = plan.draft.semantic_inputs.get(
+            "synthesis_policy"
+        ) == SYNTHESIS_POLICY and plan.draft.semantic_inputs.get("summary_stage") in (
+            "overview",
+            "detail",
+        )
         config = context.runtime.config
         self.width = config.queues.queues["batch_analysis"].concurrency if config else 1
 
@@ -586,6 +705,8 @@ class SummaryStage:
     async def call(self, key: str, node: SummaryNode) -> Output:
         if key in self.saved:
             step = self.saved[key]
+            if self.bounded and step.get("node_hash") != canonical_sha256(node.payload):
+                raise TaskSuperseded("综合检查点与冻结请求不符")
             output = dict(step["output"])
             self.validate(node, output)
             _check_supplement(step, node.lines)
@@ -599,6 +720,13 @@ class SummaryStage:
         ctx, stack = self.context, self.handler.stack
         await self.authority()
         request = await replace(self.plan, node=node).request(stack, ctx, self.handler.pilot)
+        if self.bounded:
+            if key != self.plan.draft.semantic_inputs.get("request_key"):
+                raise TaskSuperseded("本任务只能生成指定的综合步骤")
+            if self.plan.draft.semantic_inputs.get("repair_available") is not True:
+                request = request.model_copy(
+                    update={"limits": request.limits.model_copy(update={"max_rounds": 1})}
+                )
         if (
             "quality_output_cap" in ctx.manifest
             and "quality_batch" in self.plan.draft.semantic_inputs
@@ -631,6 +759,9 @@ class SummaryStage:
                 "run_id": str(run_id),
                 "output": checked,
             }
+            if self.bounded:
+                checkpoint["repair_attempts"] = len(ids) - 1
+                checkpoint["node_hash"] = canonical_sha256(node.payload)
             await ctx.runtime.save_workflow_checkpoint(
                 ctx.claim, WORKFLOW, key, checkpoint, validated_run=(run_id, ids)
             )
@@ -730,6 +861,9 @@ class SummaryStage:
             "run_id": str(result.trace.agent_run_id),
             "output": output,
         }
+        if self.bounded:
+            checkpoint["repair_attempts"] = getattr(result.trace, "repair_attempts", 0)
+            checkpoint["node_hash"] = canonical_sha256(node.payload)
         if local_refs:
             checkpoint.update(
                 local=True, local_anchor_refs=local_refs, model_failure="uncited_chapter_anchors"
@@ -744,6 +878,10 @@ class SummaryStage:
             parts = []
             for index, node in enumerate(nodes):
                 key = f"{profile}:{index}"
+                if self.bounded and profile == "detail" and self.saved.get(key, {}).get("skipped"):
+                    if self.saved[key].get("node_hash") != canonical_sha256(node.payload):
+                        raise TaskSuperseded("已跳过的详述分组与原任务不符")
+                    continue
                 if key not in self.saved and key != target:
                     if str(target) not in self.saved:
                         raise TaskSuperseded("总结分页与冻结范围不匹配")
@@ -888,7 +1026,23 @@ class SummaryStage:
         if stage == "detail":
             limit = self.route.resolve("detail").max_tokens
             capacity = (limit - 300) // 360
-            groups = self.detail_groups(full, outline, capacity)
+            if self.bounded and self.plan.draft.semantic_inputs.get("failed_overview"):
+                if capacity < 1:
+                    raise ValueError("详述预算不足")
+                # 只使用已核验的分章导航和原句，不能读入被拒绝的概览。
+                # 失败后的详述限制为一个正常请求，不能因分章数量放大费用。
+                body = self.frozen.summary.task.body
+                evidence = overview_node(
+                    full, focused=POLICY in body, contextual=CONTEXT_POLICY in body
+                )
+                outline = [
+                    {"heading": c["title"], "text": c["brief"]}
+                    for c in chapters
+                    if LOCAL_CHAPTER_NOTE not in c["limitations"]
+                ]
+                groups = [(evidence, outline)]
+            else:
+                groups = self.detail_groups(full, outline, capacity)
         nodes = []
         for group, topics in groups:
             payload = {
@@ -897,6 +1051,14 @@ class SummaryStage:
                 "outline": [{"heading": s["heading"], "text": s["text"]} for s in topics],
                 "chapters": [e["summary"] for e in group.payload["timeline"][: len(chapters)]],
             }
+            if self.bounded:
+                profile = self.route.resolve(stage)
+                # 依据冻结输出上限选择已有的精简模式。思考与正文共享上限；
+                # 这里只做排版估算，不压低已发布上限或替代逐笔费用预留。
+                writing = profile.max_tokens // (2 if profile.thinking else 1)
+                units = max(2, len(topics) or len(chapters))
+                if writing < 300 + units * (180 if stage == "overview" else 360):
+                    payload["compact"] = True
             nodes.append(SummaryNode(group.lines, payload, True))
         return nodes
 
@@ -1033,10 +1195,46 @@ class SummaryStage:
                 available = list(self.plan.leaf_chapters)
                 if self.plan.overview:
                     available.insert(0, self.plan.overview)
-                for i, node in enumerate(self.editions(stage)):
+                nodes = self.editions(stage)
+                for i, node in enumerate(nodes):
                     if step := self.saved.get(f"{stage}:{i}"):
+                        if self.bounded:
+                            if step.get("node_hash") != canonical_sha256(node.payload):
+                                raise TaskSuperseded("综合检查点与冻结请求不符")
+                            if step.get("skipped"):
+                                continue
                         self.validate(node, step["output"])
                         available.append(step["output"])
+                if (
+                    self.bounded
+                    and stage == "detail"
+                    and self.source
+                    and self.plan.draft.semantic_inputs.get("continue_detail") is True
+                    and prior.state == "FAILED"
+                    and prior.control_reason in ("INVALID_ANALYSIS", "ANALYSIS_FAILED")
+                    and len(earlier) + 1 < len(nodes)
+                    and self.saved.keys() == earlier.keys()
+                ):
+                    key = f"detail:{len(earlier)}"
+                    if key != self.plan.draft.semantic_inputs.get("request_key"):
+                        raise TaskSuperseded("详述缺项与原任务不一致")
+                    # 只记录未通过的分组身份，不写模型输出。后续分组各自限首轮。
+                    skipped = {
+                        "digest": self.frozen.digest,
+                        "skipped": self.source,
+                        "node_hash": canonical_sha256(nodes[len(earlier)].payload),
+                    }
+                    await self.authority()
+                    return ExecutionOutcome(
+                        TaskState.SUCCESS,
+                        {
+                            "workflows": {WORKFLOW: {"steps": {key: skipped}, "inflight": []}},
+                            "source_task_id": self.source,
+                            "source_runs": source_runs,
+                            "run_ids": [],
+                            "next_request": f"detail:{len(earlier) + 1}",
+                        },
+                    )
                 first = available.pop(0)
                 output = {
                     **first,
@@ -1063,10 +1261,30 @@ class SummaryStage:
                 parts = await self.layer(stage, self.editions(stage))
                 output = parts[0]
                 for part in parts[1:]:
+                    if self.bounded:
+                        # 同一主题的跨页重复只合并完全相同的文字与证据。
+                        # 其他冲突仍交给原有汇编校验，不按相似度裁剪条件或否定词。
+                        part = {
+                            **part,
+                            "sections": [
+                                s for s in part["sections"] if s not in output["sections"]
+                            ],
+                        }
                     output = edition.combined(output, part)
                 if stage == "detail":
-                    assert self.plan.overview
-                    output = edition.combined(self.plan.overview, output)
+                    if self.plan.overview:
+                        output = edition.combined(self.plan.overview, output)
+                    elif not (
+                        self.bounded and self.plan.draft.semantic_inputs.get("failed_overview")
+                    ):
+                        raise ValueError("详述缺少概览和已核验的接续来源")
+                    if not self.plan.overview or any(
+                        step.get("skipped") for step in earlier.values()
+                    ):
+                        output = {
+                            **output,
+                            "limitations": [*output["limitations"], LOCAL_ASSEMBLY_NOTE],
+                        }
                     self.handler.stack.validator.validate_output(
                         output,
                         schema=self.plan.snapshot.task.output_schema
@@ -1125,11 +1343,15 @@ class SummaryStage:
                 or await ready_coverage(db, self.coverage.session_id, lock=True) != self.coverage
             ):
                 raise ValueError("总结发布基线已变化")
-            if self.chapter_plan is not None or "quality_batch" in self.plan.draft.semantic_inputs:
+            if (
+                self.bounded
+                or self.chapter_plan is not None
+                or "quality_batch" in self.plan.draft.semantic_inputs
+            ):
                 await self._check_chapter_base(db, lock=True)
             result: dict[str, object] = {
                 "workflows": {WORKFLOW: {"steps": self.saved, "inflight": []}}
-                if local or earlier
+                if local or earlier or self.bounded
                 else task.result_manifest.get("workflows", {}),
                 "run_ids": [] if local else runs,
                 "source_runs": [*source_runs, *runs] if local else source_runs,

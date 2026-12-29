@@ -12,6 +12,9 @@ LEGACY_EDITIONS = ("综述", "补充")
 EDITIONS = (PROFILE_PHASES["overview"], PROFILE_PHASES["detail"], *LEGACY_EDITIONS)
 REPLAY_PHASES = (*PROFILE_PHASES.values(), *LEGACY_EDITIONS)
 
+# 仅在新自动场次第一单冻结。旧链、历史重算和提示词评测不使用该策略。
+SYNTHESIS_POLICY = "bounded-editions-v1"
+
 # 报告冻结的系统说明。任务列表只识别这些固定值，不展示任意模型说明。
 LOCAL_CHAPTER_NOTE = "分章模型结果未通过校验，部分分章使用冻结逐字稿本地摘录。"
 LOCAL_ASSEMBLY_NOTE = "概览或详述未完成，以下仅按已校验的分章和原文引用汇编。"

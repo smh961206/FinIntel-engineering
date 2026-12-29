@@ -56,6 +56,7 @@ from finintel.ai.resources import AIResources, canonical_sha256
 from finintel.ai.scene_routing import FrozenRoute, model_scene
 from finintel.ai.service_policy import read_policy
 from finintel.ai.strict_json import strict_dumps
+from finintel.ai.summary_repair import NumberRepair
 from finintel.ai.summary_stages import compact_summary_refs, summary_profile
 from finintel.ai.tools import ToolRegistry, ToolRunContext
 from finintel.ai.validation import (
@@ -70,6 +71,7 @@ from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
 from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import ClaimedAttempt
+from finintel.summary_phases import SYNTHESIS_POLICY
 
 AuthorityCheck = Callable[[], Awaitable[None]]
 
@@ -262,6 +264,15 @@ class AgentRuntime:
         cost_unknown = False
         messages = _initial_messages(compiled)
         last_error = ""
+        spec = claim.input_manifest.get("semantic_inputs")
+        bounded = (
+            request.task_code == "PT-010"
+            and isinstance(spec, dict)
+            and claim.input_manifest.get("runtime_handler") == "live.analysis"
+            and spec.get("synthesis_policy") == SYNTHESIS_POLICY
+            and spec.get("summary_stage") in ("overview", "detail")
+        )
+        patch: NumberRepair | None = None
 
         try:
             async with asyncio.timeout(request.limits.deadline_seconds) as deadline:
@@ -303,7 +314,19 @@ class AgentRuntime:
                             and repairs < request.limits.max_repairs
                         ):
                             repairs += 1
-                            messages = _repair_messages(messages, chat.response.content, last_error)
+                            if bounded and chat.response.finish_reason == "length":
+                                # 不把残缺 JSON 作为第二轮证据，也避免它占满剩余输入额度。
+                                messages = [
+                                    *messages,
+                                    ChatMessage(
+                                        role="system",
+                                        content=f"{REPAIR_PROTOCOL}\n校验错误：{last_error}。上轮输出超过当前长度限制，请缩短并保留完整结构与引用。",
+                                    ),
+                                ]
+                            else:
+                                messages = _repair_messages(
+                                    messages, chat.response.content, last_error
+                                )
                             continue
                         raise SchemaValidationError(last_error)
                     try:
@@ -397,6 +420,10 @@ class AgentRuntime:
                             decision.output,
                             schema=compiled.output_schema,
                         )
+                        if patch:
+                            validated_output = self.validator.validate_output(
+                                patch.apply(validated_output), schema=compiled.output_schema
+                            )
                         self.validator.semantic(
                             request.task_code,
                             validated_output,
@@ -416,6 +443,19 @@ class AgentRuntime:
                             and repairs < request.limits.max_repairs
                         ):
                             repairs += 1
+                            if bounded and isinstance(error, SummaryValidationError):
+                                patch = NumberRepair.prepare(
+                                    decision.output, error.number_fields, request.envelope.payload
+                                )
+                                if patch:
+                                    last_error += (
+                                        " 仅修正标记字段中的错误句。"
+                                        "保持小节顺序、其他句子和引用编号不变。"
+                                    )
+                                elif error.number_fields:
+                                    last_error += (
+                                        " 摘要或正文还缺少重点主题的直接依据，请一并修复。"
+                                    )
                             messages = _repair_messages(
                                 messages,
                                 chat.response.content,

@@ -496,6 +496,19 @@ async def _check(platform: str) -> None:
                 {only_cross.id, *(s.id for s in siblings)},
             )
 
+            # ADR-334。即便本地接续任务成功且带有明确来源，跳过一组并未交付报告。
+            missing = add({}, state="FAILED", digest="missing-detail", summary_stage="detail")
+            add(
+                {"source_task_id": str(missing.id), "next_request": "detail:2", "run_ids": []},
+                state="SUCCESS",
+                digest="missing-detail",
+                summary_stage="detail",
+                recovered_from_task_id=str(missing.id),
+                continue_detail=True,
+            )
+            await db.flush()
+            assert await read_detail_delivery(db, missing) == (set(), set(), None)
+
             prior_page = add({}, state="FAILED", digest="legacy-page", page=0)
             prior_page.created_at = failed.created_at
             await db.flush()
