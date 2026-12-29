@@ -9,6 +9,7 @@ import logging
 import os
 import stat
 import subprocess
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict, dataclass, replace
@@ -289,9 +290,10 @@ def _prepare_manifest(
             allow_gap=ticket.trial,
             allow_terminal_incomplete=continuous and not ticket.trial,
         )
-    except (ValueError, ArithmeticError, FileNotFoundError, subprocess.SubprocessError):
+    except (ValueError, ArithmeticError, FileNotFoundError, subprocess.SubprocessError) as exc:
         if not (continuous and ticket.trial):
             raise
+        logger.warning("封存核验异常 run=%s stage=SPOOL type=%s", ticket.run_id, type(exc).__name__)
         # MKV 是正式录像，TS 是独立的播放/音频派生源。TS 后缀无法核验时，
         # 逐包及完整解码独立证明 MKV，同时只保留曾公布的可信 TS 范围。
         verified_videos, _ = verify_closed_videos(folder, start_ms)
@@ -567,11 +569,23 @@ class RecorderSupervisor:
                     proof, needs_replay = recorded_input
                     reservation = None
                     if not needs_replay:
-                        with suppress(
-                            OSError, ValueError, ArithmeticError, subprocess.SubprocessError
-                        ):
+                        started = time.monotonic()
+                        try:
                             reservation = await asyncio.to_thread(
                                 deferred_boundary, folder, start_ms, proof
+                            )
+                        except (
+                            OSError,
+                            ValueError,
+                            ArithmeticError,
+                            subprocess.SubprocessError,
+                        ) as exc:
+                            # 子进程异常可能包含命令、路径和输出，不能直接记录。
+                            logger.warning(
+                                "封存核验异常 run=%s stage=RESERVE type=%s elapsed_ms=%d",
+                                ticket.run_id,
+                                type(exc).__name__,
+                                round((time.monotonic() - started) * 1000),
                             )
                     if reservation is None:
                         # 失败进程即便留下完整 CSV，也只能证明前缀。终点由后台重放核定。
@@ -617,9 +631,14 @@ class RecorderSupervisor:
                         ArithmeticError,
                         FileNotFoundError,
                         subprocess.SubprocessError,
-                    ):
+                    ) as exc:
                         if recorded_input is None:
                             raise
+                        logger.warning(
+                            "封存核验异常 run=%s stage=INLINE type=%s",
+                            ticket.run_id,
+                            type(exc).__name__,
+                        )
                         return recover_input(
                             folder,
                             ticket,

@@ -122,6 +122,7 @@ class _FlvReceipt:
     last_media: float | None = None
     local_wait_ms: int = 0
     first_media_at: datetime | None = None
+    run_id: UUID | None = None
 
 
 async def _douyin_header(reader: asyncio.StreamReader, budget: float = 8) -> bool:
@@ -161,6 +162,21 @@ async def flv_tags(
     probe_until = 0.0
     local_pause = 0.0
 
+    def stalled(stage: str) -> MediaStalled:
+        # 取流超时不能推断对端停流。仅在失败时记录这一次的等待，不采集标签正文。
+        now = loop.time()
+        logging.getLogger(__name__).warning(
+            "FLV 媒体超时 run=%s stage=%s probe=%s last_local_ms=%d "
+            "audio_idle_ms=%d video_idle_ms=%d",
+            receipt.run_id if receipt else None,
+            stage,
+            probe_for == progress.deadline(),
+            round(local_pause * 1000),
+            round((now - progress.last["audio"]) * 1000),
+            round((now - progress.last["video"]) * 1000),
+        )
+        return MediaStalled("FLV_MEDIA_STALLED")
+
     async def read(size: int, deadline: float) -> bytes:
         nonlocal warned
         if (
@@ -193,7 +209,7 @@ async def flv_tags(
             if probe_for != deadline and local_pause >= 0.05:
                 probe_for, probe_until = deadline, now + 0.1
             if probe_for != deadline or now >= probe_until:
-                raise MediaStalled("FLV_MEDIA_STALLED")
+                raise stalled("DEADLINE")
             deadline = probe_until
         try:
             tag = await read(11, deadline)
@@ -203,7 +219,7 @@ async def flv_tags(
             raise
         except TimeoutError:
             if continuous:
-                raise MediaStalled("FLV_MEDIA_STALLED") from None
+                raise stalled("HEADER") from None
             raise
         size = int.from_bytes(tag[1:4])
         if tag[0] not in (8, 9, 18) or size > 4 * 1024**2 or tag[8:] != bytes(3):
@@ -218,7 +234,7 @@ async def flv_tags(
             payload = await read(size + 4, deadline)
         except TimeoutError:
             if continuous:
-                raise MediaStalled("FLV_MEDIA_STALLED") from None
+                raise stalled("PAYLOAD") from None
             raise
         if int.from_bytes(payload[-4:]) != size + 11:
             raise ValueError("FLV 长度无效")
@@ -1629,7 +1645,7 @@ class BiliTrial:
                     retryable = True
                     clean_eof_at = None
                     stalled = False
-                    receipt = _FlvReceipt()
+                    receipt = _FlvReceipt(run_id=ticket.run_id)
                     prefix: list[bytes] = []
                     keep_prefix = bool(continuity.resumed and self.defer_archive)
                     waiting_keyframe = bool(transferred and not stream_reconnects)

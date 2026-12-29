@@ -2,6 +2,7 @@
 
 import asyncio
 import errno
+import subprocess
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -232,6 +233,87 @@ def test_missing_csv_releases_claim_without_inline_replay(
     assert store.reserved
     assert not result.videos
     assert result.session.last_end_ms is None
+
+
+@pytest.mark.parametrize("stage", ["RESERVE", "INLINE", "DEFERRED"])
+def test_archive_fallback_identifies_probe_timeout_without_revealing_command(
+    tmp_path: Path, stage: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from finintel.recording import input_recovery
+
+    ticket = Ticket(uuid4(), uuid4(), uuid4(), 1, 1, True)
+    folder = tmp_path / ticket.run_id.hex
+    raw = HEADER + _audio(0) + _audio(200)
+
+    async def chunks() -> AsyncIterator[bytes]:
+        yield raw
+
+    async def record(*args: object) -> tuple[InputEvidence, bool]:
+        with InputJournal(folder, max_bytes=2048, reserve_bytes=0) as journal:
+            await journal.capture(chunks())
+            proof = await journal.evidence(str(ticket.run_id), str(ticket.session_id), ticket.fence)
+        return proof, False
+
+    def timeout(*args: object, **kwargs: object) -> None:
+        raise subprocess.TimeoutExpired(
+            ["ffprobe", "private-media-path"], 3, stderr=b"private-data"
+        )
+
+    recover = MagicMock(side_effect=ValueError("恢复证据不足"))
+    monkeypatch.setattr(supervisor, "recover_input", recover)
+    monkeypatch.setattr(input_recovery, "recover_input", recover)
+    monkeypatch.setattr(supervisor, "_prepare_manifest", timeout)
+    if stage == "DEFERRED":
+        folder.mkdir()
+        proof, _ = asyncio.run(record())
+        boundary = {"video_csv_sha256": "a" * 64, "input": proof.metadata(), "end_ms": 200}
+        monkeypatch.setattr(deferred_archive, "deferred_boundary", lambda *_: boundary)
+        run = RecordingRun(
+            id=ticket.run_id,
+            session_id=ticket.session_id,
+            run_no=1,
+            fence=ticket.fence,
+            state="STOPPED",
+            started_at=datetime.now(UTC),
+            process_info={
+                "start_ms": 0,
+                "input_capture": proof.metadata(),
+                "deferred_archive": boundary,
+            },
+        )
+        with pytest.raises(ValueError, match="恢复证据不足"):
+            deferred_archive._prepare(folder, run, ticket, 0)
+    else:
+        store = MagicMock(defer_archive=stage == "RESERVE")
+        store.acquire = AsyncMock(return_value=ticket)
+        store.update = AsyncMock()
+        store.reserve_deferred = AsyncMock(return_value=True)
+        recorder = RecorderSupervisor(tmp_path, store)
+        monkeypatch.setattr(recorder, "_record", record)
+        monkeypatch.setattr(deferred_archive, "deferred_boundary", timeout)
+        capture = recorder.capture(
+            Session(ticket.session_id, datetime.now(UTC)),
+            ticket.creator_id,
+            TrialStream(chunks(), True),
+            start_ms=0,
+            before_start=AsyncMock(),
+        )
+        if stage == "RESERVE":
+            result = asyncio.run(capture)
+            assert not result.videos
+            assert not result.spools
+            store.reserve_deferred.assert_awaited_once()
+            assert store.reserve_deferred.await_args.args[1]["kind"] == "INPUT_V1"
+            assert "elapsed_ms=" in caplog.text
+        else:
+            with pytest.raises(ValueError, match="恢复证据不足"):
+                asyncio.run(capture)
+            store.reserve_deferred.assert_not_awaited()
+    assert recover.call_count == (0 if stage == "RESERVE" else 1)
+    assert (folder / "capture-input.flv").read_bytes() == raw
+    assert not (folder / "manifest.json").exists()
+    assert f"run={ticket.run_id} stage={stage} type=TimeoutExpired" in caplog.text
+    assert "private-" not in caplog.text
 
 
 def _successor(start: int) -> tuple[RecordingRun, RecordingRun, list[RecordingGap]]:

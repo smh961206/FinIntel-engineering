@@ -1174,6 +1174,7 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
+    bili_timeout_20261229: 申明辉 B 站两轮 FLV 完整输入摘要、帧数吻合。第二轮收件间隔 7715 毫秒，实测双轨断点 7675 毫秒。5030 毫秒本地等待可复现旧版误断，9c3100d5 已发布版同例通过。补充失败诊断及 237 项回归，诊断增量未发布，修复后自然样本待验。见 docs/development/M1-02/closeout-audit-20261229.md。
     reconnect_20261229: 9c3100d5 已在本机发布四个服务。临时 PG17 集成 12 项通过，双平台六账号均已刷新，待实播验证续录时延。见 docs/development/M1-02/reconnect-20261229.md。
     bili_closeout_20261229: 本机 21:41 新场两轮录制，首轮超时后续录，首轮尾片部分核验。首尾和断点两侧四片 MP4 解码通过，实测双轨断点 7675 毫秒。转写及校对各 96 个任务成功。仍缺完整连续场次。见 docs/development/M1-02/closeout-audit-20261229.md。
     settings_repair_20261229: 两条历史尾音提醒已按原始录像和音频证据独立核听。保留录制缺口、原始登记和 163、41 毫秒未核实差额，未重启录制器。见 docs/development/M1-06/settings-repair-20261229.md。
@@ -1233,6 +1234,8 @@ tasks:
       - docs/development/M1-02/acceptance-20261227.md
       - docs/development/M1-02/flv-reconnect-clock-20261227.md
       - backend/tests/test_flv_reconnect_boundary.py
+      - backend/tests/test_input_reservation.py
+      - backend/tests/test_recording_rolling.py
       - scripts/check_live_samples.py
       - backend/tests/test_media_cooldown.py
       - docs/development/M1-02/live-recovery-311.md
@@ -1411,7 +1414,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-05:
-    bili_closeout_20261229: 本机 21:53 首例新关场自动 BLOCKED。3 个原始输入分卷、10 片 MKV、83 片 TS 在盘，含首轮清单外末片。可释放 0 字节，无回收计划，独立重建未执行。见 docs/development/M1-05-release-20261229.md。
+    bili_closeout_20261229: 本机 21:53 首例新关场自动 BLOCKED，22:28 新版 Scheduler 仍阻断。实盘 3 卷 FLV、11 片 MKV 和 83 片 TS，其中登记 10 片 MKV 和 82 片 TS。原件恢复只登记已核实的 TS 前缀。可释放 0 字节，无回收计划，独立重建未执行。见 docs/development/M1-05-release-20261229.md。
     readonly_release_20261229: 晚间本机 Scheduler 已上线只读深度核验，关场下限为北京时间 20:42:07.807358。启动日志、只读许可、禁止写入及独立工作目录已核实。20:48 尚无新关场，真实重建待验。真实回收关闭，未生成计划。见 docs/development/M1-05-release-20261229.md。
     isolated_closeout_20261229: f1b6e5ca 接入按关场轮换、只读深度核验、分阶段重建和核销、逐件审计和中断续接。隔离 3 小时样本 1805 件逐件还原，关场专项 5 项通过。专用内存盘写满保护及净释放已测。隔离阶段许可默认为空，真实回收保持关闭。见 docs/development/M1-05-isolated-20261229.md。
     long_input_20261229: 48ef5576 已合入。17:37:08 本机 Scheduler 已启用新关场长场封装，不回填历史。连续 FLV 解除单运行 1 GiB 限制，离线逐包证据改为流式核验。合成 3 小时 5 卷输入及 1800 片 TS 分阶段自动核销并逐件还原，保留 180 片 MKV。首轮临时库 OOM，拆分冻结清单后在相同 512 MiB 限额通过。真实回收关闭。见 docs/development/M1-05.md。

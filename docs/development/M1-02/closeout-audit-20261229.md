@@ -145,3 +145,41 @@ docker exec -i finintel-demo-api-1 python -B - --since 2026-12-29T00:00:00+08:00
 片内双轨断点前 3 秒为视频 75 帧、音频 139 帧，末帧起点分别为 434308、434293 毫秒。断点内两轨帧起点均为 0 个。之后 3 秒为视频 75 帧、音频 141 帧，首帧起点分别为 442023、442027 毫秒。此样本给 AT-003 增加自然恢复与跨断点解码证据。仍有部分核验和双轨缺口，不计入 AT-001 的完整连续场次。
 
 21:57:16 在 Scheduler 执行 `python -B -m finintel.recording.closeout_patrol --session d00eda60a183`，退出 0。登记音频均已建任务，转写、校对各 96 项成功。首轮尾音 SUPERSEDED，第二轮 CHECKED。整场总结 READY、可读，96 条引用，冻结 4 段材料缺口。本地 221 笔预留已结，未结及同音频多笔扣费均为 0。主题任务有 1 条已恢复的历史失败记录，清理保护仍检查本场全部任务。该结论不证明归档完整。副本原件、清单外末片和自动保护见[关场留存核对](../M1-05-release-20261229.md#首例异常关场)。
+
+## 申明辉 B 站 d00eda60 的取流与封存复盘
+
+### 补充诊断的开源对照
+
+2026-12-29 在 GitHub 检索 `mediamtx in:name archived:false` 和 `streamlink in:name archived:false`。本场丢失了快速核验退回原件的具体错误。对照同一要求，媒体处理出错应能区分失败环节，日志不能带出命令、文件路径、媒体地址或异常正文，恢复时继续保留证据。
+
+- MediaMTX [12 月 29 日的维护提交](https://github.com/bluenviron/mediamtx/commit/829d503d1419ccc69cc2473e8255241580420e65)涉及 32 位配置兼容。读了[录制循环](https://github.com/bluenviron/mediamtx/blob/829d503d1419ccc69cc2473e8255241580420e65/internal/recorder/recorder.go)、[单实例错误处理](https://github.com/bluenviron/mediamtx/blob/829d503d1419ccc69cc2473e8255241580420e65/internal/recorder/recorder_instance.go)和[模拟写入失败及重启的测试](https://github.com/bluenviron/mediamtx/blob/829d503d1419ccc69cc2473e8255241580420e65/internal/recorder/recorder_test.go)。Go 录制器在读流报错时记录错误，接着关闭实例，由外围负责重启。这里的故障发生在关场核验，已有原始输入和受保护的恢复逻辑，照搬重启会影响其他录制。错误正文也可能含路径。
+- Streamlink [8.7.0，12 月 27 日发布提交](https://github.com/streamlink/streamlink/commit/ce38c8419c123822da67cd5c13b9f614a146526e)的[分片读取](https://github.com/streamlink/streamlink/blob/ce38c8419c123822da67cd5c13b9f614a146526e/src/streamlink/stream/segmented/segmented.py)在超时时记录等待信息。[分片表示](https://github.com/streamlink/streamlink/blob/ce38c8419c123822da67cd5c13b9f614a146526e/src/streamlink/stream/segmented/segment.py)和[测试](https://github.com/streamlink/streamlink/blob/ce38c8419c123822da67cd5c13b9f614a146526e/tests/stream/test_segmented.py)把原始地址排除在日志表示之外。其线程和队列服务于分片下载。本机沿用既有异步读写和核验进程，只借鉴在切换恢复路径前留痕与限制日志字段的思路。未引入服务、依赖或外部代码。
+
+### 取流超时与双轨断点
+
+本机 2026-12-29 北京时间。复查事发录制器 `a28314ac2600` 的部署源码及启动信息，14:24:03 启动，事故时重启数 0。通过 `docker logs --timestamps` 按 21:47:35 至 21:49:57 限时过滤录制器、媒体出口、Scheduler 和数据库日志。用 `BEGIN READ ONLY` 查询该场两轮运行、轮询及审计时间。首次查事件误用复数表名返回 3，改用 `audit_log` 后退出 0。保留固定事件、时间和数值，未保存地址、授权信息或 SQL 正文。
+
+| 环节 | 现场证据 | 可以确定的范围 |
+|---|---|---|
+| 第一次超时 | 21:48:05.201684 末次交付，05.527417 报停滞，06.903 记录重连，06.939 出口记录连接中止 | 录制器发起重连在先。新连接暂估距上次读完标签 24.291 秒，至 24.399731 发现视频配置变化，距末次交付仅 19.198 秒。按墙钟和单调时钟在此期间无显著偏移估算，读完到交付至少等了约 5.09 秒 |
+| 跨轮 | 21:48:45.713503 新轮首份输入。两轮 FLV 中 AAC 配置相同，AVC 配置不同 | 当时换线确实报视频配置变化，须重新建立解码上下文。交付间隔 40.512 秒和登记估算 46.508 秒分列 |
+| 第二次超时 | 21:49:37.115206 报停滞，37.531 记录重连，37.557 出口记录连接中止，39.799560 读到新媒体 | 两个完整标签之间相隔 7715 毫秒，其中报停滞前约 5030 毫秒，恢复约 2685 毫秒。未发起预取。两次出口中止日志都在重连日志之后，不能据此认定平台先断开 |
+| 同期负载 | 该窗口内已记录的同账号轮询均为 LIVE，耗时最高 7955 毫秒。第二次超时附近一轮耗时 5048 毫秒。数据库 7 次语句超时，Scheduler 有 8 次巡检未完成 | 支持本地处理延迟这一解释。缺少逐次守卫用时、收包缓存快照和独立上游录像，不能指定某条 SQL、磁盘或 CDN 为唯一原因 |
+
+22:25:52 经主线 `scripts/check_live_recovery.py --service collector` 确认全部空闲。API 的只读挂载内通过 `python -B - d00eda60a183` 对该场执行一次性流式核对，退出 0。核验已关场、未退役、无计划、目录共享锁、分卷大小及完整输入摘要。逐个解析 FLV 标签长度、尾部长度、DTS、PTS 和关键帧，按 8 MiB 复查保护。首轮 25,898 个媒体标签，第二轮 8,995 个，均与交付计数一致。按轨道核对，未发现重复或倒退的时间戳。跨轮和轮内重连两侧各取至多 30 秒比较编码载荷，未发现完全相同的包。不能排除内容经过重新编码。
+
+| 第二轮轨道 | FLV 断点前后 PTS，毫秒 | 换算到场内，毫秒 |
+|---|---|---|
+| 视频 | 447385 → 455100，后者为关键帧 | 434308 → 442023 |
+| 音频 | 447370 → 455104 | 434293 → 442027 |
+
+第二轮的 FLV 起点为 419905，场内起点为 406828。录像前一帧覆盖至 434348，音频空档覆盖了这段视频空档。交集为 [434348,442023)，共 7675 毫秒，与此前 MP4 解码结果一致。跳变在录制端落盘时已经存在。[续接逻辑](../../../backend/src/finintel/recording/flv_continuity.py)按本机接收间隔平移恢复流时间戳，原始分卷已带此平移。不能以此断言源端同样缺了 7675 毫秒，现有副本不能补出未收到的内容。
+
+### 修复边界与验证
+
+- 按部署源码分别导入事发版、[已发布的 9c3100d5](reconnect-20261229.md) 和本次诊断修复。用内存 StreamReader 连续放入 10 个时间戳递增的合成标签，前 9 个交付后推进单调时钟 0 或 5030 毫秒。无停顿时三版均交付第 10 包。停顿时旧版报超时，仍可完整读出缓冲中的第 10 包。已发版和本次修复在守卫通过后都交付该包。六组均符合预期，退出 0。已证明并修复本地处理跨过截止时间导致的误断路径，不能还原当时网络缓存内容。
+- 本次增量仅修正失败路径的诊断缺失。[FLV 读取](../../../backend/src/finintel/recording/bili_trial.py)区分读前截止、读标签头和读剩余数据，记录是否已短读、上一轮本地等待及各轨距上次进展的时间。尚未收到该轨时从连接内读循环开始计时。[录制监管](../../../backend/src/finintel/recording/supervisor.py)和[异步封存](../../../backend/src/finintel/recording/deferred_archive.py)区分快速预约、TS 核验、同步封存和异步封存，保留异常类型和预约耗时。异常正文、文件路径、命令和媒体内容不入日志。未修改重连期限、授权检查、归档或回收条件。该增量未发布，不追写旧证据。
+- 新增 8 项断点时钟、积压、半包及核验回退测试，补强两项 TS 回退断言。在独立工作树 backend 目录运行 `python -B -m pytest -p no:cacheprovider -q --tb=short --maxfail=3 tests/test_flv_reconnect_boundary.py tests/test_flv_continuity.py tests/test_bili_trial.py tests/test_input_reservation.py tests/test_recording_rolling.py::test_continuous_capture_survives_pending_spool_and_seals_video tests/test_input_recovery.py tests/test_archive_check.py`。主线门禁空闲，沙箱未允许 nice 降优先级。236 项通过，1 项因临时 Unix 套接字 bind 被拒退出 1。按原断言在沙箱外单跑 `tests/test_bili_trial.py::test_bili_auto_serial_connections`，1 项通过，退出 0。共 237 项无跳过。首次 Ruff 报两处组合断言，拆分后所改 6 个 Python 文件的 Ruff 格式、静态检查和 mypy 均退出 0。
+- 未执行数据库迁移或切换服务。回退本次诊断只需撤回对应日志与测试。真实验收按 AT-001、AT-003 继续等待独立应录依据和修复后的双平台自然样本。[留存与回收判断](../M1-05-release-20261229.md#首轮末片复核与清点更正)单列。
+
+合入核对按主线 `b8679890` 和本次 9 个文件生成无凭据快照。运行 `scripts/validate_final_design.py`、`scripts/check_task_consistency.py --current` 和两项 `scripts/task_context.py` 均退出 0。任务、页面文档和 ADR 关联的 23 项脚本回归中 22 项通过，`test_real_register_and_two_way_query` 退出 1。在未应用本次补丁的同一主线上单跑也失败，原因为 `docs/adr/relations.md` 第 145 行的 ADR-336 使用了检查器不接受的关系类型。该系统设置决策由 M1-06 维护，本次未改其内容或放宽校验。

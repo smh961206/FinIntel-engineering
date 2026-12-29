@@ -305,7 +305,11 @@ def test_read_while_running(tmp_path: Path, ts: bytes) -> None:
 
 @pytest.mark.parametrize("probe_timeout", [False, True])
 def test_continuous_capture_survives_pending_spool_and_seals_video(
-    tmp_path: Path, ts: bytes, monkeypatch: pytest.MonkeyPatch, probe_timeout: bool
+    tmp_path: Path,
+    ts: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    probe_timeout: bool,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """实播共用入口：核验异常不会取消供流，最终独立封存完整 MKV。"""
     from finintel.db.models import RecordingRun
@@ -402,6 +406,9 @@ def test_continuous_capture_survives_pending_spool_and_seals_video(
         assert len(list(folder.glob("spool-*.ts"))) >= 6
         manifest = json.loads((folder / "manifest.json").read_bytes())
         assert manifest["spool_validation"]["verified_count"] == 0
+        expected = "TimeoutExpired" if probe_timeout else "SpoolTimelineError"
+        assert f"run={result.run_id} stage=SPOOL type={expected}" in caplog.text
+        assert "模拟最终 TS" not in caplog.text
         identity = RecordingRun(
             id=result.run_id,
             session_id=store.ticket.session_id,

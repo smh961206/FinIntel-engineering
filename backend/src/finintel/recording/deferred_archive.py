@@ -155,7 +155,10 @@ def _prepare(
             if verified != videos or csv_digest != deferred["video_csv_sha256"]:
                 raise ValueError("异步封存独立核验后媒体证据不一致")
             manifest["input_capture"] = proof.metadata()
-        except (ValueError, ArithmeticError, OSError, subprocess.SubprocessError):
+        except (ValueError, ArithmeticError, OSError, subprocess.SubprocessError) as exc:
+            logger.warning(
+                "封存核验异常 run=%s stage=DEFERRED type=%s", ticket.run_id, type(exc).__name__
+            )
             result, videos, manifest = recover()
     if not videos or (not original and videos[-1].end_ms != deferred["end_ms"]):
         raise ValueError("异步封存实际终点与预约边界不符")

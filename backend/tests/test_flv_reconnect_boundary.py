@@ -20,8 +20,8 @@ from finintel.db.models import MonitorCursor, PlatformAccount
 from finintel.recording import bili_trial as media
 from finintel.recording.flv_continuity import FlvContinuity, timestamp, with_timestamp
 from finintel.recording.flv_timeline import FlvTimeline
-from finintel.recording.lease import Ticket
-from finintel.recording.media_discontinuity import MEDIA_DISCONTINUITY
+from finintel.recording.lease import Ticket, Video
+from finintel.recording.media_discontinuity import MEDIA_DISCONTINUITY, scan_media_gaps
 from finintel.recording.media_progress import MediaStalled
 from finintel.recording.preflight import ManualStop
 from finintel.recording.rolling import RollingIndex
@@ -316,6 +316,86 @@ def test_reconnect_gap_uses_sealed_packet_intersection(
     assert result.gaps == (expected,)
     assert manifest["media_gaps"] == ([] if outer else [asdict(expected)])
     assert manifest["spool_gaps"] == ([[expected.start_ms, expected.end_ms]] if outer else [])
+
+
+def test_video_first_reconnect_keeps_receipt_gap_separate_from_dual_gap(tmp_path: Path) -> None:
+    # 12 月 29 日的包时钟。只用合成标签，恢复时视频先到，音频晚 4 毫秒。
+    continuity = FlvContinuity()
+    v0 = tag(9, 447385, b"\x27\x01\0\0\0v")
+    a0 = with_timestamp(BEFORE_AUDIO, 447370)
+    assert continuity.accept(a0, now=0.99) == a0
+    assert continuity.accept(v0, now=1.0) == v0
+    assert continuity.begin(resumed=True, now=8.686) == 7686
+    v1 = continuity.accept(AFTER_VIDEO, now=1.0 + 5.030 + 2.685)
+    a1 = continuity.accept(with_timestamp(AFTER_AUDIO, 700034), now=8.72)
+    assert v1 is not None
+    assert a1 is not None
+    assert (timestamp(v1), timestamp(a1)) == (455100, 455104)
+    assert continuity.inserted_gap_ms == 7715
+
+    def packet(value: bytes, duration: int) -> tuple[Decimal, Decimal]:
+        start = Decimal(timestamp(value) - 419905)
+        return start, start + duration
+
+    ranges = {"video": [packet(v0, 40), packet(v1, 40)], "audio": [packet(a0, 21), packet(a1, 21)]}
+    video = Video("video-000000.mkv", "a" * 64, 1, 406828, 469024)
+    with patch("finintel.recording.media_discontinuity._packet_ranges", return_value=ranges):
+        gaps = scan_media_gaps(tmp_path, (video,), 406828)
+    assert gaps == (Gap(434348, 442023, MEDIA_DISCONTINUITY, "PTS"),)
+
+
+@pytest.mark.parametrize("stage", ["DEADLINE", "HEADER", "PAYLOAD", "BUFFERED"])
+def test_stall_diagnosis_distinguishes_local_pause_and_partial_tag(
+    stage: str, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id = uuid4()
+
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        reader = asyncio.StreamReader()
+        tags = [with_timestamp(BEFORE_AUDIO, i * 21) for i in range(9)]
+        reader.feed_data(b"".join(tags))
+        receipt = media._FlvReceipt(run_id=run_id)
+        stream = media.flv_tags(reader, AsyncMock(), continuous=True, receipt=receipt)
+        with patch.object(loop, "time", return_value=loop.time()) as clock:
+            for item in tags:
+                assert await anext(stream) == item
+            clock.return_value += 5.030 if stage != "DEADLINE" else 0.01
+            if stage == "BUFFERED":
+                reader.feed_data(BEFORE_VIDEO)
+                assert await anext(stream) == BEFORE_VIDEO
+                assert receipt.local_wait_ms == 5030
+                assert not caplog.records
+                return
+            if stage == "PAYLOAD":
+                reader.feed_data(BEFORE_VIDEO[:-1])
+            if stage == "DEADLINE":
+                # 临近截止点收到脚本，之后仅等了 20 毫秒，脚本不能刷新媒体进度。
+                clock.return_value += 3.98
+                reader.feed_data(tag(18, 1, b"private"))
+                assert (await anext(stream))[0] == 18
+                clock.return_value += 0.02
+            else:
+                # 当前缓冲耗尽，再读时触发超时，避免测试依赖真实的网络等待。
+                previous = reader.readexactly
+
+                async def read(size: int) -> bytes:
+                    if stage == "PAYLOAD" and size == 11:
+                        return await previous(size)
+                    raise TimeoutError("private")
+
+                monkeypatch.setattr(reader, "readexactly", read)
+            with pytest.raises(MediaStalled, match="FLV_MEDIA_STALLED"):
+                await anext(stream)
+            assert len(caplog.records) == 1
+            assert f"run={run_id} stage={stage} " in caplog.text
+            assert "private" not in caplog.text
+            if stage == "DEADLINE":
+                assert "probe=False last_local_ms=20" in caplog.text
+            else:
+                assert "probe=True last_local_ms=5030 audio_idle_ms=5030" in caplog.text
+
+    asyncio.run(run())
 
 
 def test_local_pause_drains_buffer_but_does_not_mask_silence() -> None:
