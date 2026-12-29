@@ -1294,6 +1294,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-03:
+    d09_resume_20261230: D09-03、04 分批实验已验证独立进程重读、末批补投和旧五片清单隔离。74 项离线与 6 项临时库通过。未切换实际分批，真实时钟、接续与费用待验。
     d09_audio_20261230: D09-03、04 同源 PCM、逐批及整批在临时 PG17 与 HTTP 替身对照。样本、邻文、任务、阅读和逐笔取整六项通过。固定五片不变，真实时延、质量与费用待验。见 docs/development/M1-03/audio-batches-20261230.md。
     settings_repair_20261229: 两场历史核听分别单独补记 7.593 秒与 10.217 秒，原稿、已发布总结和费用未改。未将核听计作 ASR 补片或覆盖率提升。见 docs/development/M1-06/settings-repair-20261229.md。
     empty_gain_20261229: 71d1fd79 已合入。9b49fdcc 的 474 片未发现可靠漏转讲解。两片增益前后音频相同，修复通过 73 项离线和 9 项隔离库测试。实时转写及两台批处理已上线，容器 7 例通过，待自然实播核对请求和账单。 见 docs/development/M1-unattended-20261229.md。
@@ -1315,6 +1316,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-318.md]
     remaining: 11:08 场三批 HE-AAC 逐帧核验通过，待验证 Worker 上线后的新派发与历史缺口版本保护。原批次 16 与后片相差 1 ms，未补投。已有实播转写、校对与空识别恢复记录。空识别结算证据核验和检查点回放修复已通过离线回归，待核对落库及账本一致性。隔离 PG 已核明确限流自动续接、未知费用阻断、人工批准及媒体保护。待真实核查缺少可信检查点时的费用对账、实播跨场自动校对、正式实体任务编排、长时多进程压力和 AT-004 故障恢复验收。
     evidence:
+      - docs/development/M1-03/audio-replay-20261230.md
       - docs/development/M1-03/audio-batches-20261230.md
       - docs/development/M1-06/settings-repair-20261229.md
       - docs/development/M1-live-reading-quality.md

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import struct
@@ -16,7 +17,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from evaluate_audio_batches import ClosedPiece, replay
+from evaluate_audio_batches import ClosedPiece, replay, resume_trial
 from live_fixture import chat_tariff, create_live
 from pydantic import SecretStr
 from sqlalchemy import select
@@ -58,7 +59,7 @@ def _signal(ms: int, level: int) -> bytes:
     return struct.pack("<hhhh", level, -level, level // 2, -(level // 2)) * (ms * 4)
 
 
-def _profile(run: UUID, wait: int) -> tuple[list[AudioSegment], list[str], set[int]]:
+def _profile(session: UUID, run: UUID, wait: int) -> tuple[list[AudioSegment], list[str], set[int]]:
     # 先送 9 个 6 秒整片，间隔 1.2 秒再送一个整片与 640 ms 尾部。缺口无样本。
     pieces = []
     track = []
@@ -72,7 +73,32 @@ def _profile(run: UUID, wait: int) -> tuple[list[AudioSegment], list[str], set[i
         track.append(flank + _signal(2000, middle) + flank if i < 10 else _signal(640, high))
 
     if wait:
-        plan = replay(pieces, until_ms=pieces[-1].closed_ms, final=True, steady_wait_ms=wait)
+        # 第七片与 24 秒上限同时到达。先重放已确认的六片，再补后续输入。
+        digests = [hashlib.sha256(pcm).hexdigest() for pcm in track]
+        record, before = resume_trial(
+            pieces[:6],
+            digests[:6],
+            session=session,
+            run=run,
+            fence=1,
+            until_ms=42_000,
+            steady_wait_ms=wait,
+        )
+        _, after = resume_trial(
+            pieces,
+            digests,
+            session=session,
+            run=run,
+            fence=1,
+            until_ms=pieces[-1].closed_ms,
+            final=True,
+            steady_wait_ms=49_000 - wait,
+            previous=(record, hashlib.sha256(record).hexdigest()),
+        )
+        plan = [*before, *after]
+        assert plan == replay(
+            pieces, until_ms=pieces[-1].closed_ms, final=True, steady_wait_ms=wait
+        )
         groups = [(b.first, b.stop) for b in plan]
         assert plan[0].ready_ms == 12_000
         assert plan[-1].ready_ms == pieces[-1].closed_ms
@@ -127,13 +153,29 @@ def test_same_audio_requests(
     tmp_path: Path, wait: int, starts: list[int], seconds: int, layouts: int, streaming: bool
 ) -> None:
     _check_fixture_dsn()
-    chunks, texts, batch_ends = _profile(uuid4(), wait)
-    assert [c.start_ms for c in chunks] == starts
-    assert sum(c.sample_count for c in chunks) == 60_640 * 16
-    assert sum((c.sample_count + 15999) // 16000 for c in chunks) == seconds
-    asyncio.run(
-        _pipeline(tmp_path, chunks, texts, layouts, batch_ends if streaming else {len(chunks)})
-    )
+
+    async def run() -> None:
+        database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            _, content, session = await create_live(database)
+            chunks, texts, batch_ends = _profile(session, uuid4(), wait)
+            assert [c.start_ms for c in chunks] == starts
+            assert sum(c.sample_count for c in chunks) == 60_640 * 16
+            assert sum((c.sample_count + 15999) // 16000 for c in chunks) == seconds
+            await _pipeline(
+                database,
+                content,
+                session,
+                tmp_path,
+                chunks,
+                texts,
+                layouts,
+                batch_ends if streaming else {len(chunks)},
+            )
+        finally:
+            await database.dispose()
+
+    asyncio.run(run())
 
 
 @dataclass
@@ -199,10 +241,15 @@ class _LocalCalls:
 
 
 async def _pipeline(
-    root: Path, chunks: list[AudioSegment], texts: list[str], layouts: int, batch_ends: set[int]
+    database: Database,
+    content: UUID,
+    session: UUID,
+    root: Path,
+    chunks: list[AudioSegment],
+    texts: list[str],
+    layouts: int,
+    batch_ends: set[int],
 ) -> None:
-    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
-    _, content, session = await create_live(database)
     run_id = chunks[0].run_id
     local = _LocalCalls(session, chunks, texts)
     pilot = CorrectionPilot(
@@ -389,4 +436,3 @@ async def _pipeline(
         await reading.close()
         await correction.close()
         await provider.close()
-        await database.dispose()
