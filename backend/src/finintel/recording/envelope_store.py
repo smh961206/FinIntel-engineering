@@ -32,8 +32,8 @@ from finintel.db.session import Database
 from finintel.history import visible
 
 from .access import export_video, media_directory
-from .cleanup_preview import _verification_blocks
-from .independent import NAME, Seal, _blank, _unpack, encode, rebuild
+from .cleanup_preview import _verification_blocks, dependency_blocks
+from .independent import MAX_INPUT, NAME, Seal, _blank, _unpack, encode, rebuild
 from .input_journal import InputEvidence
 from .lease import Video
 from .reclaim_status import ENVELOPE_PREFIX, PLAN_PREFIX, recording_protected
@@ -93,11 +93,7 @@ def _publish(folder: Path, blob: bytes) -> None:
             os.fsync(directory)
 
 
-def _validate(
-    folder: Path, run: RecordingRun, record: dict[str, Any]
-) -> tuple[Seal, dict[str, Any]]:
-    if folder.name != run.id.hex:
-        raise ValueError("封装与运行目录不符")
+def _bound_seal(run: RecordingRun, record: dict[str, Any]) -> Seal:
     seal = Seal(**record["seal"])
     if (seal.session, seal.run, seal.fence, seal.manifest) != (
         str(run.session_id),
@@ -106,6 +102,23 @@ def _validate(
         run.process_info["manifest_sha256"],
     ):
         raise ValueError("持久凭据归属不符")
+    if (
+        type(record.get("bytes")) is not int
+        or record["bytes"] <= 0
+        or not isinstance(seal.digest, str)
+        or len(seal.digest) != 64
+        or any(c not in "0123456789abcdef" for c in seal.digest)
+    ):
+        raise ValueError("封装摘要或大小无效")
+    return seal
+
+
+def _validate(
+    folder: Path, run: RecordingRun, record: dict[str, Any]
+) -> tuple[Seal, dict[str, Any]]:
+    if folder.name != run.id.hex:
+        raise ValueError("封装与运行目录不符")
+    seal = _bound_seal(run, record)
     with media_directory(folder) as directory:
         meta = os.stat(NAME, dir_fd=directory, follow_symlinks=False)
         if not stat.S_ISREG(meta.st_mode) or meta.st_nlink != 1 or meta.st_size != record["bytes"]:
@@ -124,21 +137,77 @@ def _validate(
     return seal, index
 
 
-def _eligible(run: RecordingRun) -> bool:
+def _eligible(run: RecordingRun, *, synthetic: bool = False) -> bool:
     info = run.process_info
     return bool(
         run.ended_at
         and run.state == "STOPPED"
         and info.get("continuous") is True
         and info.get("input_protocol") == "FLV"
-        and info.get("synthetic") is False
+        and info.get("synthetic") is synthetic
         and not any(info.get(k) for k in ("deferred_archive", "video_tail_recovery", "manual_stop"))
         and not _verification_blocks(run)
     )
 
 
+async def retention_review(
+    db: AsyncSession, live: LiveSession, runs: list[RecordingRun], *, has_gaps: bool
+) -> dict[str, Any]:
+    """关场巡检只读数据库。封装落盘和可以独立还原是两项不同的证明。"""
+    reasons = []
+    if live.state != "CLOSED" or not live.ended_at or live.platform_state != "OFFLINE":
+        reasons.append("尚未确认关场")
+    if not runs:
+        reasons.append("没有录制运行")
+    if has_gaps:
+        reasons.append("存在录制缺口或片界间隔")
+    keys = [ENVELOPE_PREFIX + str(r.id) for r in runs]
+    records = {
+        key: record
+        for key, record in await db.execute(
+            select(Setting.key, Setting.value).where(Setting.key.in_(keys))
+        )
+    }
+    states = []
+    for run in runs:
+        info = run.process_info
+        record = records.get(ENVELOPE_PREFIX + str(run.id))
+        state = "未登记"
+        if record is not None:
+            state = "凭据异常"
+            if isinstance(record, dict) and record.get("state") in ("PENDING", "BLOCKED"):
+                state = record["state"]
+            elif isinstance(record, dict) and record.get("state") == "READY":
+                try:
+                    _bound_seal(run, record)
+                    state = "READY"
+                except (ValueError, KeyError, TypeError):
+                    pass
+        states.append({"运行": run.run_no, "封装登记": state})
+        reasons.extend(_verification_blocks(run))
+        if not _eligible(run):
+            reasons.append(f"第 {run.run_no} 次运行不满足连续 FLV 正常封存条件")
+        try:
+            proof = InputEvidence.from_metadata(info.get("input_capture"))
+        except (ValueError, TypeError, KeyError):
+            reasons.append(f"第 {run.run_no} 次运行缺少完整输入凭据")
+        else:
+            if proof.size > MAX_INPUT:
+                reasons.append(f"第 {run.run_no} 次运行超过单次封装上限")
+        if state != "READY":
+            reasons.append(f"第 {run.run_no} 次运行封装凭据未就绪")
+    reasons.extend(await dependency_blocks(db, live))
+    return {
+        "真实回收": "关闭",
+        "核验范围": "仅数据库登记",
+        "各轮": states,
+        "保留原因": reasons,
+        "独立重建": "未执行",
+    }
+
+
 async def _snapshot(
-    db: AsyncSession, rid: UUID, *, lock: bool = False
+    db: AsyncSession, rid: UUID, *, lock: bool = False, synthetic: bool = False
 ) -> tuple[RecordingRun, dict[str, Any] | None]:
     if await recording_protected(db):
         raise InterruptedError("录制受保护")
@@ -156,7 +225,7 @@ async def _snapshot(
     if lock:
         query = query.with_for_update(nowait=True)
     run = await db.scalar(query)
-    if not run or not _eligible(run):
+    if not run or not _eligible(run, synthetic=synthetic):
         raise ValueError("运行尚未完整关场")
     sid = run.session_id
     if await db.scalar(
@@ -215,7 +284,9 @@ async def _save(
     new: dict[str, Any],
 ) -> None:
     async with database.session_factory.begin() as db:
-        current, record = await _snapshot(db, run.id, lock=True)
+        current, record = await _snapshot(
+            db, run.id, lock=True, synthetic=run.process_info["synthetic"]
+        )
         if record != old or current.fence != run.fence or current.process_info != run.process_info:
             raise ValueError("登记期间录制证据变化")
         await _registered(db, run.id, videos)
@@ -259,10 +330,10 @@ async def _generate(
         await asyncio.gather(job, return_exceptions=True)
 
 
-async def persist(database: Database, root: Path, rid: UUID) -> str:
+async def persist(database: Database, root: Path, rid: UUID, *, synthetic: bool = False) -> str:
     """只在空闲关场后保存。READY 表示封装已落盘，不能作为副本回收证明。"""
     async with database.session() as db:
-        run, record = await _snapshot(db, rid)
+        run, record = await _snapshot(db, rid, synthetic=synthetic)
     folder = root / rid.hex
     with media_directory(folder):
         manifest, videos, _ = await asyncio.to_thread(read_archive_manifest, folder, run)

@@ -6,6 +6,7 @@ import json
 import multiprocessing
 import os
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -24,6 +25,7 @@ from finintel.db.models import (
     MediaBlob,
     MediaHold,
     MediaSegment,
+    RecordingGap,
     RecordingRun,
     Setting,
     Task,
@@ -35,7 +37,14 @@ from finintel.recording.cleanup_preview import cleanup_preview
 from finintel.recording.independent import NAME
 from finintel.recording.input_journal import InputEvidence, InputJournal
 from finintel.recording.lease import Ticket, Video
-from finintel.recording.reclaim import advance, prepare, prepare_native
+from finintel.recording.reclaim import (
+    advance,
+    drain_isolated,
+    prepare,
+    prepare_native,
+    step_isolated,
+    sweep_isolated,
+)
 from finintel.recording.reclaim_status import ENVELOPE_PREFIX, PLAN_PREFIX
 from finintel.recording.session import Session
 from finintel.recording.supervisor import RecorderSupervisor, TrialStream
@@ -51,9 +60,19 @@ def _database() -> Database:
     return Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
 
 
-async def _sample_run(database: Database, root: Path) -> RecordingRun:
-    creator, content, sid = await create_live(database)
-    sample = _sample(12, "flv", b_frames=True)
+async def _sample_run(
+    database: Database, root: Path, previous: RecordingRun | None = None
+) -> RecordingRun:
+    if previous is None:
+        creator, content, sid = await create_live(database)
+        offset, number = 0, 1
+    else:
+        sid = previous.session_id
+        async with database.session() as db:
+            live = await db.get_one(LiveSession, sid)
+            creator, content = live.creator_id, live.content_id
+        offset, number = previous.process_info["last_end_ms"], previous.run_no + 1
+    sample = _sample(10 + number * 2, "flv", b_frames=True)
 
     async def chunks() -> AsyncIterator[bytes]:
         for start in range(0, len(sample), 32768):
@@ -62,13 +81,19 @@ async def _sample_run(database: Database, root: Path) -> RecordingRun:
     async def ready(ticket: Ticket) -> None:
         return None
 
-    store = Store()
+    class RunStore(Store):
+        async def acquire(self, creator_id: UUID, session_id: UUID, info: dict[str, Any]) -> Ticket:
+            ticket = await super().acquire(creator_id, session_id, info)
+            self.ticket = replace(ticket, run_no=number, fence=number)
+            return self.ticket
+
+    store = RunStore()
     start = datetime.now(UTC)
     result = await RecorderSupervisor(root, store).capture(
-        Session(sid, start),
+        Session(sid, start, run_no=number - 1, last_end_ms=offset or None),
         creator,
         TrialStream(chunks(), continuous=True),
-        start_ms=0,
+        start_ms=offset,
         before_start=ready,
     )
     rid = result.run_id
@@ -79,7 +104,7 @@ async def _sample_run(database: Database, root: Path) -> RecordingRun:
     run = RecordingRun(
         id=rid,
         session_id=sid,
-        run_no=1,
+        run_no=number,
         fence=store.ticket.fence,
         state=store.terminal,
         started_at=start,
@@ -183,6 +208,17 @@ async def _exercise(root: Path, database: Database) -> None:
     assert await envelopes.persist(database, root, rid) == "READY"
     record = await credential()
     assert record["state"] == "READY"
+    async with database.session() as db:
+        live = await db.get_one(LiveSession, run.session_id)
+        review = await envelopes.retention_review(db, live, [run], has_gaps=False)
+        assert review["各轮"] == [{"运行": 1, "封装登记": "READY"}]
+        assert review["真实回收"] == "关闭"
+        assert review["独立重建"] == "未执行"
+        assert "音频尚未按最终清单完整登记" in review["保留原因"]
+        assert record["seal"]["digest"] not in str(review)
+    assert await sweep_isolated(database, root) == (None, "IDLE")
+    with pytest.raises(ValueError, match="合成样本"):
+        await step_isolated(database, root, run.session_id)
     with pytest.raises(ValueError, match="合成样本"):
         await prepare(database, root, run.session_id)
     for phase in ("ts", "input"):
@@ -236,15 +272,9 @@ async def _exercise(root: Path, database: Database) -> None:
     await _two_phases(database, root, run, expected)
 
 
-async def _two_phases(
-    database: Database, root: Path, run: RecordingRun, expected: dict[str, bytes]
-) -> None:
+async def _finish_asr(database: Database, run: RecordingRun) -> None:
     # 只在临时库对本测试生成的样本构造任务、转写完成和合成标识。
     sid = run.session_id
-    folder = root / run.id.hex
-    proof = InputEvidence.from_metadata(run.process_info["input_capture"])
-    parts = list(proof.paths(folder))
-    assert len(parts) > 1
     now = datetime.now(UTC)
     async with database.session_factory.begin() as db:
         current = await db.get_one(RecordingRun, run.id)
@@ -259,10 +289,10 @@ async def _two_phases(
             kind="live_segment.asr",
             content_id=live.content_id,
             state="SUCCESS",
-            idempotency_key=str(sid),
+            idempotency_key=str(run.id),
         )
         audio = MediaBlob(
-            sha256=hashlib.sha256(sid.bytes).hexdigest(),
+            sha256=hashlib.sha256(run.id.bytes).hexdigest(),
             relative_path=run.id.hex + "/audio.wav",
             size_bytes=100,
             mime_type="audio/wav",
@@ -283,11 +313,22 @@ async def _two_phases(
                 artifact_id=artifact.id,
                 track="audio",
                 sequence_no=0,
-                start_ms=0,
+                start_ms=run.process_info["start_ms"],
                 end_ms=run.process_info["last_end_ms"],
                 precision="PTS",
             )
         )
+
+
+async def _two_phases(
+    database: Database, root: Path, run: RecordingRun, expected: dict[str, bytes]
+) -> None:
+    sid = run.session_id
+    folder = root / run.id.hex
+    proof = InputEvidence.from_metadata(run.process_info["input_capture"])
+    parts = list(proof.paths(folder))
+    assert len(parts) > 1
+    await _finish_asr(database, run)
     with pytest.raises(ValueError, match="先核销 TS"):
         await prepare_native(database, root, sid, phase="input")
     with pytest.raises(ValueError, match="分阶段"):
@@ -334,7 +375,9 @@ async def _two_phases(
     await asyncio.to_thread(check_run, root, finished, [(video, blob)])
     out = root / "after"
     out.mkdir()
-    await asyncio.to_thread(envelopes.restore, folder, finished, plan["envelope"], out)
+    await asyncio.to_thread(
+        envelopes.restore, folder, finished, plan["envelopes"][str(run.id)], out
+    )
     assert {p.name: p.read_bytes() for p in out.iterdir()} == expected
 
 
@@ -349,3 +392,123 @@ def test_restart_and_independent_recovery(tmp_path: Path) -> None:
             await database.dispose()
 
     asyncio.run(execute())
+
+
+def test_automatic_closeout_with_two_runs(tmp_path: Path) -> None:
+    root = tmp_path.resolve()
+
+    async def execute() -> None:
+        database = _database()
+        try:
+            await _automatic(database, root)
+        finally:
+            await database.dispose()
+
+    asyncio.run(execute())
+
+
+async def _automatic(database: Database, root: Path) -> None:
+    with patch(
+        "finintel.recording.continuous_processor.InputJournal",
+        partial(InputJournal, part_bytes=65537),
+    ):
+        first = await _sample_run(database, root)
+        second = await _sample_run(database, root, first)
+    sid = first.session_id
+    folders = [root / r.id.hex for r in (first, second)]
+    original = {
+        path: path.read_bytes()
+        for folder in folders
+        for pattern in ("spool-*.ts", "capture-input.flv", "*.part", "video-*.mkv")
+        for path in folder.glob(pattern)
+    }
+    ts = {p for p in original if p.suffix == ".ts"}
+    inputs = {p for p in original if p.suffix in (".flv", ".part")}
+    assert len(ts) >= 4
+    assert len(inputs) >= 4
+    await _finish_asr(database, first)
+    assert await sweep_isolated(database, root) == (sid, "BLOCKED")
+    assert not any((f / NAME).exists() for f in folders)
+    await _finish_asr(database, second)
+    _, _, other = await create_live(database)
+    assert await sweep_isolated(database, root) == (None, "BUSY")
+    async with database.session_factory.begin() as db:
+        live = await db.get_one(LiveSession, other)
+        live.state, live.ended_at, live.platform_state = "CLOSED", datetime.now(UTC), "OFFLINE"
+        r = await db.get_one(RecordingRun, first.id)
+        review = {
+            "state": "UNVERIFIED",
+            "manifest": r.process_info["manifest_sha256"],
+            "end_ms": r.process_info["last_end_ms"],
+        }
+        r.process_info = {**r.process_info, "audio_review_v1": review}
+    with pytest.raises(ValueError, match="音频尾段"):
+        await step_isolated(database, root, sid)
+    async with database.session_factory.begin() as db:
+        r = await db.get_one(RecordingRun, first.id)
+        r.process_info = {**r.process_info, "audio_review_v1": {**review, "state": "CHECKED"}}
+    for _ in folders:
+        assert await sweep_isolated(database, root) == (sid, "READY")
+    assert await sweep_isolated(database, root) == (sid, "TS_PLANNED")
+    assert all(p.read_bytes() == data for p, data in original.items())
+    async with database.session_factory.begin() as db:
+        gap = RecordingGap(
+            session_id=sid, reason="DISCONNECT", start_ms=1, end_ms=None, precision="PTS"
+        )
+        db.add(gap)
+    assert await sweep_isolated(database, root) == (sid, "BLOCKED")
+    assert all(p.exists() for p in original)
+    async with database.session_factory.begin() as db:
+        await db.delete(await db.get_one(RecordingGap, gap.id))
+    for i in range(len(ts) * 2):
+        result = await step_isolated(database, root, sid)
+        assert result == ("TS_DONE" if i == len(ts) * 2 - 1 else "ADVANCED")
+        assert all(p.read_bytes() == original[p] for p in inputs)
+    assert not any(p.exists() for p in ts)
+    # 第二运行的凭据损坏，第一运行的原件也须保留。
+    last = folders[-1] / NAME
+    data = last.read_bytes()
+    last.write_bytes(data[:-1])
+    assert await sweep_isolated(database, root) == (sid, "BLOCKED")
+    assert all(p.exists() for p in inputs)
+    last.write_bytes(data)
+    await database.engine.dispose()
+    assert await step_isolated(database, root, sid) == "INPUT_PLANNED"
+    last.write_bytes(data[:-1])
+    assert await drain_isolated(database, root, steps=100) == {sid: "BLOCKED"}
+    assert all(p.exists() for p in inputs)
+    last.write_bytes(data)
+    assert await drain_isolated(database, root, steps=100) == {sid: "DONE"}
+    assert await step_isolated(database, root, sid) == "DONE"
+    assert await sweep_isolated(database, root) == (None, "IDLE")
+    async with database.session() as db:
+        plan = (
+            await db.execute(select(Setting.value).where(Setting.key == PLAN_PREFIX + str(sid)))
+        ).scalar_one()
+        assert plan["released_by_kind"] == {
+            kind: {"files": len(paths), "bytes": sum(len(original[p]) for p in paths)}
+            for kind, paths in (("input", inputs), ("ts", ts))
+        }
+        assert plan["released_bytes"] == sum(len(original[p]) for p in ts | inputs)
+        for run, folder in zip((first, second), folders, strict=True):
+            current = await db.get_one(RecordingRun, run.id)
+            assert current.process_info["reclaimed_input"] is True
+            assert not list(folder.glob(".reclaim-*"))
+            destination = root / ("restored-" + run.id.hex)
+            destination.mkdir()
+            await asyncio.to_thread(
+                envelopes.restore,
+                folder,
+                current,
+                current.process_info["reclaimed_envelope"],
+                destination,
+            )
+            for path, contents in original.items():
+                if path.parent != folder:
+                    continue
+                if path in ts | inputs:
+                    assert not path.exists()
+                    assert (destination / path.name).read_bytes() == contents
+                else:
+                    assert path.read_bytes() == contents
+        print("双运行自动核销及重建", plan["released_by_kind"])

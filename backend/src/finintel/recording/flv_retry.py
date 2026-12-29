@@ -1,8 +1,10 @@
 """关场后空闲补做独立 MKV 核验。只读选择候选，登记沿用原运行锁及代次复查。"""
 
+import asyncio
 import logging
 import subprocess
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
@@ -32,6 +34,16 @@ async def require_idle(database: Database) -> None:
     async with database.session() as db:
         if await recording_protected(db):
             raise RecordingBusy("有受保护录制，暂停关场恢复")
+
+
+def idle_probe(database: Database) -> Callable[[], None]:
+    """在事件循环中创建，交给媒体线程按片复查。每次使用新事务。"""
+    loop = asyncio.get_running_loop()
+
+    def check() -> None:
+        asyncio.run_coroutine_threadsafe(require_idle(database), loop).result()
+
+    return check
 
 
 def eligible(live: LiveSession, run: RecordingRun) -> bool:

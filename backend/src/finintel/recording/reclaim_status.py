@@ -15,6 +15,7 @@ from finintel.db.models import (
     MediaHold,
     MediaSegment,
     MonitorCursor,
+    RecordingGap,
     RecordingLease,
     RecordingRun,
     Setting,
@@ -97,7 +98,24 @@ def protections(sid: UUID | InstrumentedAttribute[UUID]) -> dict[str, ColumnElem
         )
     )
     missing = refs.except_(successful)
+    info = RecordingRun.process_info
+    review = info["audio_review_v1"]
     return {
+        "存在未闭合缺口或双轨断点": select(RecordingGap.id)
+        .where(
+            RecordingGap.session_id == sid,
+            RecordingGap.end_ms.is_(None) | (RecordingGap.reason == "MEDIA_DISCONTINUITY"),
+        )
+        .correlate(LiveSession)
+        .exists(),
+        "音频尾段核验未通过": select(RecordingRun.id)
+        .where(
+            RecordingRun.session_id == sid,
+            review.is_not(None),
+            ~func.coalesce(review["state"].astext.in_(("CHECKED", "APPENDED")), False),
+        )
+        .correlate(LiveSession)
+        .exists(),
         RECOVERY_BLOCK: select(RecordingRun.id)
         .where(
             RecordingRun.session_id == sid,

@@ -293,6 +293,9 @@ async def _resume(root: Path, *, probe_fails: bool, late: bool = False) -> None:
         assert checked
         assert not checked["待处理"]["音频"]
         assert checked["转写"] == "处理中"
+        assert checked["副本保护"]["真实回收"] == "关闭"
+        assert checked["副本保护"]["保留原因"]
+        assert checked["副本保护"]["各轮"][0]["封装登记"] == "未登记"
         assert checked["登记毫秒"]["多任务音频片数"] == 0
         assert checked["登记毫秒"]["开播到发现"] is None
         assert checked["登记毫秒"]["发现到首份媒体"] is None

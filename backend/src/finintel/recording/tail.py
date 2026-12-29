@@ -49,7 +49,9 @@ def _verify_raw_recovery(
     )
 
 
-def _final(folder: Path, run: RecordingRun, digest: str) -> tuple[tuple[Video, ...], int, bool]:
+def _final(
+    folder: Path, run: RecordingRun, digest: str, *, check_idle: Callable[[], None] | None = None
+) -> tuple[tuple[Video, ...], int, bool]:
     path = folder / "manifest.json"
     if (
         folder.is_symlink()
@@ -91,6 +93,8 @@ def _final(folder: Path, run: RecordingRun, digest: str) -> tuple[tuple[Video, .
     if spool_gaps(pieces, run.process_info["start_ms"]) != data.get("spool_gaps", []):
         raise ValueError("最终 TS 缺口不匹配")
     for i, (piece, sha) in enumerate(zip(pieces, data["spool_sha256"], strict=True)):
+        if check_idle and i % 5 == 0:
+            check_idle()
         name, start, end, size = piece
         if (
             name != f"spool-{i:06d}.ts"
@@ -199,7 +203,7 @@ def verify_tail(
     final = {}
     digest = info.get("pending_final_sha256")
     if digest:
-        videos, batches, partial = _final(folder, run, digest)
+        videos, batches, partial = _final(folder, run, digest, check_idle=check_idle)
         if videos[: len(prefix)] != prefix or videos[-1].end_ms < info.get("last_end_ms", 0):
             raise ValueError("最终录像与滚动前缀冲突")
         final = {

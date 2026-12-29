@@ -232,7 +232,9 @@ def test_unknown_reconnection_never_inherits_timings(count: object) -> None:
     )
 
 
-@pytest.mark.parametrize("case", ["verified", "legacy", "changed", "failed", "multi"])
+@pytest.mark.parametrize(
+    "case", ["verified", "legacy", "changed", "failed", "multi", "monitor", "late_busy"]
+)
 def test_only_stable_audited_media_can_report_net_duration(tmp_path: Path, case: str) -> None:
     index = sample(100)
     index.media_gaps = [
@@ -263,12 +265,18 @@ def test_only_stable_audited_media_can_report_net_duration(tmp_path: Path, case:
     tx.execute.return_value = MagicMock()
     tx.execute.return_value.one.return_value = live, "douyin"
     tx.scalars.return_value = runs
-    tx.scalar.return_value = None
+    tx.scalar.side_effect = [None, uuid4() if case == "monitor" else None, None, None]
     with (
         patch.object(acceptance, "playback_index", side_effect=[index, after]),
-        patch.object(acceptance, "audit", return_value=int(case == "failed")),
+        patch.object(
+            acceptance, "audit", return_value=2 if case == "late_busy" else int(case == "failed")
+        ) as audit,
     ):
         report = asyncio.run(acceptance.inspect_session(db, tmp_path, live.id))
+    if case in ("monitor", "late_busy"):
+        assert report["result"] == "BUSY"
+        assert audit.await_count == int(case == "late_busy")
+        return
     assert report["indexed_video_ms"] == 900
     assert report["run_evidence"] == [acceptance.run_evidence(run) for run in runs]
     if case in ("changed", "failed"):
@@ -278,3 +286,34 @@ def test_only_stable_audited_media_can_report_net_duration(tmp_path: Path, case:
         assert report["result"] == "ARCHIVE_DECODED"
         # 只扣已核验的 250ms，不重复扣除片间 100ms 或取流估算 270ms。
         assert report["video_without_gaps_ms"] == (650 if case == "verified" else None)
+
+
+def test_media_thread_yields_when_other_session_starts(tmp_path: Path) -> None:
+    from finintel.db.models import MediaBlob
+    from finintel.recording.archive_check import check_run
+    from finintel.recording.flv_retry import RecordingBusy, idle_probe
+    from finintel.recording.lease import Video
+
+    async def verify() -> None:
+        database = MagicMock(spec=Database)
+        tx = database.session.return_value.__aenter__.return_value
+        tx.scalar.side_effect = [None] * 4 + [uuid4()]
+        run = RecordingRun(
+            id=uuid4(),
+            state="STOPPED",
+            process_info={
+                "media_gap_validation": "VERIFIED",
+                "start_ms": 0,
+            },
+        )
+        (tmp_path / run.id.hex).mkdir()
+        rows = [(Video("video-000000.mkv", "0" * 64, 10, 0, 1000), MediaBlob())]
+        with (
+            patch("finintel.recording.media_discontinuity._packet_ranges") as read,
+            pytest.raises(RecordingBusy),
+        ):
+            await asyncio.to_thread(check_run, tmp_path, run, rows, check_idle=idle_probe(database))
+        read.assert_not_called()
+        assert database.session.call_count == 2
+
+    asyncio.run(verify())
