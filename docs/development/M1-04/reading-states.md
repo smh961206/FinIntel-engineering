@@ -7,7 +7,15 @@ M1-11、UI-042。按用户确认，将同日的空态规则扩展到各处理阶
 - 最初浏览器验证发现仅有取消任务、尚无汇总和正文时，总结回退至「暂无」。已显示取消及任务链接。新增测试对调度等待的任务范围最初期望错误，核实后按本场全部任务断言。音频核验与调度都按本场查看，分章与排队按总结类型筛选。保留并行提交 `74e7f36d` 对已有正文的简化。
 - 在 apps/web 运行 `node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/pages/live/{ReadingIndicators,SummaryStatus,LiveSummary,LiveWorkbench,LiveWorkbench.editions,LiveWorkbench.readingScope}.test.tsx src/pages/LivePage.test.tsx`，7 文件 272 项通过。Vite 临时构建、`pnpm typecheck`、`pnpm docs:sync`、`pnpm docs:check` 退出 0，生成清单无差异。后端 `.venv/bin/python -B -m pytest -q tests/test_web_current.py ../scripts/test_task_context.py` 16 项通过。
 - 本机临时目录 `/private/tmp/fi-read-style.3lYGhP` 的 `verify.py` 仅用合成数据和隔离 Chrome。检查 320、390、1440 像素宽度的浅深主题。每组覆盖四张反馈图的总结阶段，以及三个页签各自的等待、运行、失败、待对账、取消、暂无和读取失败，共 150 个画面。检查插图和操作、标题、动画及溢出，退出 0。
-- 沿用下方整站回归未完成记录，本轮只计阅读区定向通过。未部署，未验自然实播和移动真机。无需数据库迁移，回退本次 Web 修改即可。
+- 改动文件 ESLint 与 Prettier 通过。隔离快照设计检查通过。沿用下方整站回归未完成记录，本轮只计阅读区定向通过和本机 Web 发布。自然实播与移动真机待验。
+
+### 本机 Web 发布
+
+2026-12-29 北京时间 22:01:58，finintel-demo 的 Web 从 `6e44e86f` 切换到 `e758a521`，包含空态插图与 `74e7f36d` 的正文提示精简。首次切换前发现主线变化，检查停止，未操作实例。确认 `26557782` 只新增文档改动，Web 目录树相同。发布包由 Git 快照重建，51 个非映射文件与上述 Chrome 验收包逐字节一致。
+
+- 在本机发布锁内执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service web`，22:01:06、22:01:45、22:01:54、22:02:09 均无受保护对象。核对原包 1944 文件、实例、镜像、网络、端口、挂载、配置与回退包。通过 `up -d --no-deps --no-build --pull never --wait --wait-timeout 95 web` 仅更新 Web 静态目录只读挂载，保留已有资源。
+- 新实例 `82f40402b8b2` 的 1990 个文件核对通过，HTTP 校验 51 个运行文件与 10 条路由，Web、API、数据库健康，其他八实例不变。录制器 `a28314ac2600` 启动时间为北京时间 14:24:03，重启 0 次，挂载不变。未操作 Worker、录制器或数据库。未使用真实账号触发任务。
+- 证据在本机 `data/releases/reading-e758a521-3lYGhP/web.verified.json`。无迁移。回退前重新持锁核对门禁、实际版本与回退清单，使用同目录 `web.rollback.json` 仅恢复上一版 Web 挂载。
 
 ## 2026-12-29 移除正文上方的任务提示条
 
