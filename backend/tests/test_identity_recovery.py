@@ -825,3 +825,48 @@ def test_live_transport_cannot_continue_during_explicit_identity_restriction(
         operation.assert_not_awaited()
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+@pytest.mark.parametrize("direct", [False, True])
+@pytest.mark.parametrize("change", ["revoke", "rotate", "expire", "invalidate", "unchanged"])
+def test_request_rechecks_credential_after_target_guard(
+    platform: Platform, direct: bool, change: str
+) -> None:
+    """排队后的账号复核期间可以撤权或换号。首次只读调用也必须在外发前重新确认。"""
+
+    async def exercise() -> None:
+        clock = Mock(return_value=100.0)
+        record = ActiveCredential(platform, uuid4(), "fixture", b"cipher", "VALID", None)
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(return_value=record)
+        store.decrypt.return_value = b"fixture"
+        store.record_check = AsyncMock(return_value=True)
+        identity = Mock(spec=IdentityAdapter)
+        identity.verify = AsyncMock(return_value=Verdict.VALID)
+        sessions = PlatformSessions(
+            store, identity, clock=clock, douyin_direct=direct, bilibili_direct=direct
+        )
+        lease = await (sessions.acquire_direct if direct else sessions.acquire)(platform)
+        operation = AsyncMock(return_value="fresh")
+
+        async def guard() -> None:
+            await asyncio.sleep(0)
+            if change == "revoke":
+                store.active.return_value = None
+            elif change == "rotate":
+                store.active.return_value = replace(record, id=uuid4(), ciphertext=b"changed")
+            elif change == "expire":
+                clock.return_value = lease.deadline
+            elif change == "invalidate":
+                sessions.invalidate(lease)
+
+        if change == "unchanged":
+            assert await sessions.request(platform, lease, operation, guard=guard) == "fresh"
+            operation.assert_awaited_once_with(b"fixture")
+        else:
+            with pytest.raises(SessionBlocked, match="STALE"):
+                await sessions.request(platform, lease, operation, guard=guard)
+            operation.assert_not_awaited()
+
+    asyncio.run(exercise())
