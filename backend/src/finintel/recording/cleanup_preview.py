@@ -14,6 +14,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import LiveSession, RecordingRun, Setting, Task
 from finintel.db.pagination import page_snapshot
@@ -204,6 +205,27 @@ def _verification_blocks(run: RecordingRun) -> list[str]:
     return [f"第 {run.run_no} 次运行 · {reason}" for reason in reasons]
 
 
+async def dependency_blocks(db: AsyncSession, live: LiveSession) -> list[str]:
+    """只查询登记状态。缺少逐文件证明时不得据此放行。"""
+    sid = live.id
+    checks = protections(sid)
+    blocks = [
+        label
+        for label, value in zip(
+            checks, (await db.execute(select(*checks.values()))).one(), strict=True
+        )
+        if value is not False
+    ]
+    if await recording_media_delete_blocker(db, live):
+        blocks.append("媒体仍受锁定、占用或隔离保护")
+    states = set(
+        await db.scalars(select(Task.state).where(Task.content_id == live.content_id).distinct())
+    )
+    if states != {"SUCCESS"}:
+        blocks.append("尚未确认相关任务全部成功")
+    return blocks
+
+
 async def _snapshot(database: Database, sid: UUID) -> tuple[list[str], list[RecordingRun]]:
     async with database.session() as db:
         await page_snapshot(db)
@@ -232,14 +254,7 @@ async def _snapshot(database: Database, sid: UUID) -> tuple[list[str], list[Reco
         )
         if not runs or len(runs) > _MAX_RUNS:
             return ["无录制记录或运行次数超过预览上限"], []
-        checks = protections(sid)
-        blocks = [
-            label
-            for label, value in zip(
-                checks, (await db.execute(select(*checks.values()))).one(), strict=True
-            )
-            if value is not False
-        ]
+        blocks = await dependency_blocks(db, live)
         details = [reason for run in runs for reason in _verification_blocks(run)]
         keys = {ENVELOPE_PREFIX + str(run.id): run.run_no for run in runs}
         for key, state in await db.execute(
@@ -250,15 +265,6 @@ async def _snapshot(database: Database, sid: UUID) -> tuple[list[str], list[Reco
                 details.append(f"第 {keys[key]} 次运行{reason}，保留全部副本")
         if RECOVERY_BLOCK in blocks or details:
             return ["封存或恢复证据不完整，已跳过文件检查", *details, *blocks], []
-        if await recording_media_delete_blocker(db, live):
-            blocks.append("媒体仍受锁定、占用或隔离保护")
-        states = set(
-            await db.scalars(
-                select(Task.state).where(Task.content_id == live.content_id).distinct()
-            )
-        )
-        if states != {"SUCCESS"}:
-            blocks.append("尚未确认相关任务全部成功")
         return blocks, runs
 
 

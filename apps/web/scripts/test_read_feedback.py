@@ -1,6 +1,7 @@
 """任务、博主和授权读取提示的跨页面沙箱验收。"""
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -287,15 +288,34 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
             return getComputedStyle(list).borderRightWidth === "1px"
                 && divider.offsetWidth === 1 && divider.offsetHeight > 0;
         }"""), "滚动标签和右侧操作之间、搜索和切换菜单之间均应有固定分隔线"
+
+        def check_tab_edges() -> None:
+            page.wait_for_function("""() => {
+                const list = document.querySelector('[role=tablist]');
+                const left = list.firstElementChild.getBoundingClientRect().right;
+                const right = list.getBoundingClientRect().right - 1;
+                return [...list.children].slice(1).every(tab => {
+                    const rect = tab.getBoundingClientRect();
+                    return rect.right <= left + 1 || rect.left >= right - 1 ||
+                        (rect.left >= left - 1 && rect.right <= right + 1);
+                });
+            }""")
+            assert switcher.evaluate("""el => [...el.querySelectorAll("span")].every(
+                span => span.offsetHeight <= 20 && span.scrollWidth <= span.clientWidth
+            )"""), "标签菜单与两位数量应保持单行"
+
+        check_tab_edges()
         tabs.hover()
         page.mouse.wheel(0, -3000)
         page.wait_for_function(
             "() => document.querySelector('[role=tablist]').scrollLeft === 0"
         )
-        page.mouse.wheel(0, 160)
+        page.mouse.wheel(0, 40)
         page.wait_for_function(
             "() => document.querySelector('[role=tablist]').scrollLeft > 0"
         )
+        check_tab_edges()
+        assert tabs.evaluate("el => el.scrollLeft > 0")
         expect(tabs.get_by_role("tab", name="博主管理", exact=True)).to_have_attribute(
             "aria-selected", "true"
         )
@@ -340,6 +360,11 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         assert settings.locator("span").evaluate("n=>n.scrollWidth<=n.clientWidth"), (
             "系统设置标题不应出现省略号"
         )
+        page.set_viewport_size({"width": 990, "height": height})
+        expect(switcher).to_contain_text(re.compile(r"\+\d{2}"))
+        check_tab_edges()
+        page.set_viewport_size({"width": width, "height": height})
+        check_tab_edges()
         settings.click(button="right")
         page.get_by_role("menuitem", name="固定标签", exact=True).click()
         expect(settings).to_have_attribute("data-pinned", "true")

@@ -284,3 +284,14 @@ docker exec finintel-demo-scheduler-1 python -B -m finintel.recording.closeout_p
 - 本机 pcm-guard-71d1fd79 三份候选基于实际 live-quality-921e0660 逐字节核对，只有两个业务文件变化。镜像断网导入、高低电平判定及回退包通过。按部署锁、主线 check_live_recovery.py --service batch-worker-1 和 worker_rollout.py 的计划、排空及 --no-deps 独立切换，15:26:54 仅批 1 切换至 26b58554255d。新实例健康，重启 0 次。其余八台未变化，录制器 a28314ac2600 的实例、启动时间、重启次数、挂载不变。15:32:14 李大霄 B 站直播监控受到保护，15:33:16 及 15:33:59 复查已清零。监控保护不代表已实播。15:33:18 按切换窗口查询自然样本为空。
 - **发布阻塞**。切换后验收与 --verify 返回 3。原基线 PT-026 评测 8425516c 失败，尝试所属进程与本次批 1 新旧进程均不同。窗口内另有 PT-010 评测 502e4603 失败。15:35 复查两笔预留均已 settled、各有一笔账本，原始失败仍为 PROMPT_REVIEW_UNKNOWN_USAGE，不能推断实际供应商扣款。worker_backlog.py verify --baseline 对原 pending 仍报 blocked、failed、reconciliation_required。保留交接证据，未改状态或重发。两项均非本场转写，本场 1444 份转写任务没有新增。批 2 和主 Worker 尚未切换，批 1 仅消费 batch_analysis，实时转写 realtime_asr 尚未生效。本次不需发布 API、Web、Scheduler 或录制器。
 - **解除条件与待验**。按 M1-14 和 ADR-315 处理两项评测失败和外部调用证据，原始交接 --verify 通过后才可继续。不能通过丢弃基线、改写费用或强制重发放行。重核运行基线、回退和录制保护后逐实例交接，回退同样逐台执行且不回写历史费用。待新版实时 Worker 生效后用自然空响应核实无变化只调一次、有效增益最多两次、每片唯一结算、未知费用先对账。抖音、B 站各连续两场和真实在途续接继续待验。
+
+### 16:08 实时转写和批处理已上线（M1-03、M1-14）
+
+上节记录的是 15:35 时的阻塞。按用户批准的 [ADR-315](../adr/ADR-315.md) 专项复核解除，常规门禁保持原判，五单外部评测仍为失败。未重发、未改账、未主动调用平台或模型。
+
+- 批 1 的两单由批 2 执行，按预留上限人工对账，实际供应商扣款仍不能据此确定。核对 [ADR-331](../adr/ADR-331.md) 两笔证据及原始异常，15:55:54 已单独归档。没有重复切换批 1。
+- 15:57:28 实时 Worker 切换为 `c8e4cabeac56`，接单队列包含 `realtime_asr`。窗口新增六单，三单成功。另三单分段、整场和主题评测均由批 1 执行，单次派发、无重发，五笔报告用量均已结算。后两单分别对同份输入比较两个版本。复核 Web 从 7a0a29f3 至 1272689b 的回执及完整指纹，其余实例一致。16:07:36 单独归档。
+- 两次常规复验均返回 3。分别以 `backend/.venv/bin/python -B scripts/review_handoff_1229.py` 和 `backend/.venv/bin/python -B scripts/review_realtime_handoff.py` 只读核对，退出 0。前一份归档由并行发布完成并复核，后一份持锁加 `--archive` 重验退出 0。原记录位于本机 data/worker-rollout 下以 external-failures-reviewed-4ad226b0 和 external-failures-reviewed-3b290d2d 开头的目录，两份均保留 `release_passed=false`。复核变更 23e2f29c。
+- 逐台持发布锁运行 `scripts/check_live_recovery.py --service <目标>` 和 `scripts/worker_rollout.py --execute --expect-plan <摘要>`，按服务排空、核对回退、独立切换。16:08:31 批 2 切换为 `22dc256cf109`，常规验证退出 0，其他八台未变。16:08:53 复核无录制保护对象。三台 Worker 实际源码摘要均为 `d909071308e5…`，进程正常接单、零重启，无待交接目录，健康接口正常。录制器实例、启动时间、重启数及挂载均未变。本轮未切换其他服务。无迁移，回退仍须持锁逐台排空并恢复各自原挂载。
+- 离线回归运行 `python -B -m pytest -q scripts/test_{worker_backlog,worker_rollout,worker_rollout_contract,review_handoff_1229}.py` 179 项通过，专项 `scripts/test_review_realtime_handoff.py` 8 项通过，另有 25 项临时合成复核用例通过。新增脚本与复核脚本 Ruff、格式、mypy 退出 0。修正 PostgreSQL 多行 JSON 的边界解析并覆盖异常分隔。运行中的实时容器用内存 WAV 测试静音、增益门槛、有效变化、无变化及已有正文共 7 例通过。
+- `scripts/check_live_samples.py --by-session --since 2026-12-29T15:57:19+08:00` 于 16:08:55 返回空，新增转写任务 0。李大霄原场仍为 1444 单。待自然空响应核对字节未变仅一次调用、有效增益最多再调一次、结算与检查点一致。抖音和 B 站各连续两场、真实在途交接及异常恢复保留待验。

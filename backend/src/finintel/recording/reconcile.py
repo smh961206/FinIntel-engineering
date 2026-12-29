@@ -436,7 +436,13 @@ async def recover_real_prefix(
         account_id = live.account_id
         scope = original_lock_scope(live, snapshot)
     if idle_retry:
-        from .flv_retry import RecordingBusy, RecoveryEvidenceChanged, eligible, require_idle
+        from .flv_retry import (
+            RecordingBusy,
+            RecoveryEvidenceChanged,
+            eligible,
+            idle_probe,
+            require_idle,
+        )
 
         if (
             expired
@@ -447,10 +453,7 @@ async def recover_real_prefix(
         ):
             raise LeaseConflict("非关场 FLV 独立重试")
         await require_idle(database)
-        loop = asyncio.get_running_loop()
-
-        def check_idle() -> None:
-            asyncio.run_coroutine_threadsafe(require_idle(database), loop).result()
+        check_idle = idle_probe(database)
 
     with (
         claim_existing(root, scope, account_scope=account_id) as (fd, lock_id),

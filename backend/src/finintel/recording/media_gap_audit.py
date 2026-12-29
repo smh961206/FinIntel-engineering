@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -20,14 +21,16 @@ from finintel.db.models import (
     MediaBlob,
     MediaSegment,
     RecordingGap,
-    RecordingLease,
     RecordingRun,
     ResourceRevision,
 )
 from finintel.db.session import Database
 
+from .access import media_directory
+from .flv_retry import RecordingBusy, idle_probe, require_idle
 from .lease import Video
 from .media_discontinuity import MEDIA_DISCONTINUITY, scan_media_gaps
+from .reclaim_status import recording_protected
 from .retirement import session_has_retired_recording
 from .rolling import sealed_digest
 from .tail import _final
@@ -47,12 +50,8 @@ async def _closed(db: AsyncSession, sid: UUID, *, lock: bool = False) -> None:
         raise ValueError("仅核验已正式关闭的直播")
     if await session_has_retired_recording(db, sid):
         raise ValueError("本场含已删除的录制，无法核验整场缺口")
-    if await db.scalar(
-        select(RecordingLease.id).where(
-            RecordingLease.session_id == sid, RecordingLease.expires_at > func.clock_timestamp()
-        )
-    ):
-        raise ValueError("录制租约仍有效")
+    if await recording_protected(db):
+        raise RecordingBusy("录制受保护，暂缓缺口核验")
 
 
 async def _videos(db: AsyncSession, run_id: UUID) -> tuple[Video, ...]:
@@ -75,7 +74,17 @@ async def _videos(db: AsyncSession, run_id: UUID) -> tuple[Video, ...]:
     return tuple(videos)
 
 
-def _prepare(root: Path, run: RecordingRun, videos: tuple[Video, ...]) -> Plan:
+def _prepare(
+    root: Path, run: RecordingRun, videos: tuple[Video, ...], check_idle: Callable[[], None]
+) -> Plan:
+    check_idle()
+    with media_directory(root / run.id.hex):
+        return _prepare_locked(root, run, videos, check_idle)
+
+
+def _prepare_locked(
+    root: Path, run: RecordingRun, videos: tuple[Video, ...], check_idle: Callable[[], None]
+) -> Plan:
     info = run.process_info
     folder = root / run.id.hex
     if run.state != "STOPPED" or not run.ended_at or info.get("manifest") != "manifest.json":
@@ -90,15 +99,18 @@ def _prepare(root: Path, run: RecordingRun, videos: tuple[Video, ...]) -> Plan:
             "input_capture": info.get("input_capture"),
         },
     )
-    verified, _, _ = _final(folder, identity, info["manifest_sha256"])
+    verified, _, _ = _final(folder, identity, info["manifest_sha256"], check_idle=check_idle)
     if not videos or videos != verified:
         raise ValueError("已登记录像与最终清单不一致")
     for video in videos:
+        check_idle()
         path = folder / video.name
         if path.stat().st_size != video.size or sealed_digest(path) != video.digest:
             raise ValueError("录像原件摘要不符")
     joins: list[list[int]] = []
-    evidence = scan_media_gaps(folder, videos, info["start_ms"], audio_joins=joins)
+    evidence = scan_media_gaps(
+        folder, videos, info["start_ms"], audio_joins=joins, check_idle=check_idle
+    )
     return Plan(run, videos, [asdict(gap) for gap in evidence], joins)
 
 
@@ -115,9 +127,13 @@ async def audit_media_gaps(
             )
         ).all()
         snapshots = [(run, await _videos(db, run.id)) for run in runs]
+    check_idle = idle_probe(database)
     plans = [
-        await asyncio.to_thread(_prepare, root, run, videos) for run, videos in snapshots if videos
+        await asyncio.to_thread(_prepare, root, run, videos, check_idle)
+        for run, videos in snapshots
+        if videos
     ]
+    await require_idle(database)
     if not plans or any(run.ended_at is None for run, _ in snapshots):
         raise ValueError("缺少完整关闭的录像运行")
     evidence = [

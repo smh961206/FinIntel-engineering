@@ -77,7 +77,7 @@ it("主题起点显示分段刻度，悬停展示指针时间与小标题并高�
   });
 
   hover(39_500);
-  expect(screen.getByRole("tooltip")).toHaveTextContent(/^00:00:39 黑寡妇的坚守$/);
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/^预览 00:00:39 黑寡妇的坚守$/);
   hover(25_000);
   expect(screen.getByRole("tooltip")).toHaveTextContent("00:00:25 开场");
   expect(screen.getByRole("tooltip")).not.toHaveTextContent("先交代本场背景");
@@ -88,17 +88,17 @@ it("主题起点显示分段刻度，悬停展示指针时间与小标题并高�
   expect(screen.getByRole("tooltip")).not.toHaveTextContent("黑寡妇的坚守");
 
   hover(47_000);
-  expect(screen.getByRole("tooltip")).toHaveTextContent(/^00:00:47 黑寡妇的坚守$/);
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/^预览 00:00:47 黑寡妇的坚守$/);
 
   hover(50_000);
   expect(screen.getByRole("tooltip")).toHaveTextContent("录像缺口 · 00:00:49 – 00:00:51");
   expect(screen.getByRole("tooltip")).not.toHaveTextContent("缺口内主题");
   expect(view.container.querySelector("[data-topic-range]")).toBeNull();
   hover(56_000);
-  expect(screen.getByRole("tooltip")).toHaveTextContent(/^00:00:56 黑寡妇的坚守$/);
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/^预览 00:00:56 黑寡妇的坚守$/);
   expect(screen.getByRole("tooltip")).not.toHaveTextContent("围绕持仓逻辑");
   hover(60_000);
-  expect(screen.getByRole("tooltip")).toHaveTextContent(/^00:01:00$/);
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/^预览 00:01:00$/);
   expect(view.container.querySelector("[data-topic-range]")).toBeNull();
   fireEvent.pointerLeave(rail);
   expect(screen.queryByRole("tooltip")).toBeNull();
@@ -242,7 +242,7 @@ it("进度条只显示最多十五字且不带省略号的短主题名", () => {
   const tooltip = screen.getByRole("tooltip");
   expect(tooltip).toHaveTextContent("00:00:15 开篇闲谈");
   expect(tooltip).not.toHaveTextContent("建议留后路");
-  expect(tooltip).toHaveClass("w-max", "flex-col", "@min-[18rem]:flex-row");
+  expect(tooltip).toHaveClass("w-max", "flex-col", "@min-[22rem]:flex-row");
   expect(screen.getByText("开篇闲谈")).toHaveClass("whitespace-nowrap");
   expect(screen.getByText("开篇闲谈")).not.toHaveClass("truncate");
 });
@@ -283,7 +283,7 @@ it("拖动时只为停留的可播点请求静音预览，跨缺口或取消不�
     expect(probe.muted).toBe(true);
     fireEvent.loadedMetadata(probe);
     expect(probe.currentTime).toBe(4);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("00:00:04原始主题");
+    expect(screen.getByRole("tooltip")).toHaveTextContent("预览 00:00:04原始主题");
     move("26000");
     expect(load).toHaveBeenCalledOnce();
     expect(screen.getByRole("tooltip")).toHaveTextContent("录像缺口");

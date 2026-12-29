@@ -4,6 +4,7 @@ import hashlib
 import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -99,7 +100,11 @@ def _packets(path: Path, container: str, *, decode: bool = True) -> list[str]:
 
 
 def _tracks(
-    parts: list[tuple[Path, int, int]], container: str, *, replay: Path | None = None
+    parts: list[tuple[Path, int, int]],
+    container: str,
+    *,
+    replay: Path | None = None,
+    check_idle: Callable[[], None] | None = None,
 ) -> tuple[Track, Track]:
     # 整组片段只扣一次封装起点。两轨共用原点，不得逐片或逐轨归零掩盖偏移。
     origin: Fraction | None = None
@@ -111,6 +116,8 @@ def _tracks(
         raise ValueError("缺少分片")
     config: list[str] | None = None
     for path, left, right in parts:
+        if check_idle:
+            check_idle()
         lines = _packets(path, container)
         # 同封装逐片比较精确时间字段，不对跨容器的时钟差设容差。
         if (
@@ -249,7 +256,9 @@ class NativeComparison:
     input_equal: bool
 
 
-def verify_native_replicas(folder: Path, run: RecordingRun) -> NativeComparison:
+def verify_native_replicas(
+    folder: Path, run: RecordingRun, *, check_idle: Callable[[], None] | None = None
+) -> NativeComparison:
     """完整解码三种封装，按原录制方式证明时间映射。仅用于离线诊断。"""
     if run.state != "STOPPED" or _verification_blocks(run):
         raise ValueError("录制未正常结束或仍有待核验证据")
@@ -267,9 +276,12 @@ def verify_native_replicas(folder: Path, run: RecordingRun) -> NativeComparison:
             [(folder / v.name, v.start_ms - start, v.end_ms - start) for v in videos],
             "matroska",
             replay=target,
+            check_idle=check_idle,
         )
-        ts = _tracks(spools, "mpegts", replay=target)
-        raw = _tracks([(source, 0, videos[-1].end_ms - start)], "flv", replay=target)
+        ts = _tracks(spools, "mpegts", replay=target, check_idle=check_idle)
+        raw = _tracks(
+            [(source, 0, videos[-1].end_ms - start)], "flv", replay=target, check_idle=check_idle
+        )
         if _parts(folder, run) != (manifest, videos, spools):
             raise ValueError("录制文件核验期间发生变化")
         verify_input(

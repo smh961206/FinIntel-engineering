@@ -106,15 +106,19 @@ def check_pair(evidence: Json, report: Json, rows: list[str]) -> None:
 
 
 def verify_workers_and_web(root: Path, ev: Json) -> None:
+    verify_web_change(root, ev, SERVICE, "quality-web-0691ef5d", "563cf967")
+
+
+def verify_web_change(
+    root: Path, ev: Json, service: str, previous: str, revision: str
+) -> None:
     # 此后 Web 独立更新过一次。两次 Web 发布回执要与交接前后两个完整指纹同时吻合。
     releases = root / "data/releases"
-    prior = roll.receipt(
-        roll.read_record(releases / "quality-web-0691ef5d/web.verified.json")
-    )
-    updated = releases / "tabs-web-563cf967"
+    prior = roll.receipt(roll.read_record(releases / previous / "web.verified.json"))
+    updated = releases / f"tabs-web-{revision}"
     proof = roll.receipt(roll.read_record(updated / "web.verified.json"))
     preflight = roll.receipt(roll.read_record(updated / "preflight.json"))
-    current, peers = roll.inventory(SERVICE)
+    current, peers = roll.inventory(service)
     web = peers["web"]
     live = {k: asdict(v) for k, v in peers.items()}
     worker = asdict(current)
@@ -129,12 +133,12 @@ def verify_workers_and_web(root: Path, ev: Json) -> None:
         and not web.restarts
         and proof["others_unchanged"] == 8
         and proof["health"] == "ok"
-        and proof["revision"] == "563cf967"
+        and proof["revision"] == revision
         and proof["candidate"] == web.mounts[static]["Source"]
-        and proof["after"] == roll.fingerprint({**live, SERVICE: worker})
+        and proof["after"] == roll.fingerprint({**live, service: worker})
         and proof["peers"]
         == roll.fingerprint(
-            {k: v for k, v in {**live, SERVICE: worker}.items() if k != "web"}
+            {k: v for k, v in {**live, service: worker}.items() if k != "web"}
         ),
         "Web 独立发布回执或运行实例不符",
     )
@@ -146,7 +150,7 @@ def verify_workers_and_web(root: Path, ev: Json) -> None:
     before = {**live, "web": old_web}
     require(
         roll.fingerprint(before) == ev["peers"]
-        and roll.fingerprint({**before, SERVICE: worker}) == preflight["inventory"],
+        and roll.fingerprint({**before, service: worker}) == preflight["inventory"],
         "Web 变更不能完整解释交接以来的实例差异",
     )
     require(

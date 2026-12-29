@@ -8,6 +8,7 @@ import subprocess
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -111,10 +112,11 @@ async def _late_hold(
     resume = threading.Event()
     loop = asyncio.get_running_loop()
 
-    def pause(folder: Path, run: RecordingRun) -> None:
-        _archive(folder, run)
+    def pause(folder: Path, run: RecordingRun) -> tuple[dict[str, Any], tuple[Video, ...]]:
+        verified = _archive(folder, run)
         loop.call_soon_threadsafe(checked.set)
         assert resume.wait(10)
+        return verified
 
     hold = MediaHold(artifact_id=artifact, reason=reason)
     with patch.object(reclaim, "_archive", pause):
