@@ -129,7 +129,7 @@ async def freeze_task_route(db: AsyncSession, manifest: dict[str, object]) -> No
                 raise ValueError("仅真实评测可收紧单次输出上限")
     quality = "quality_batch" in manifest
     if quality:
-        from finintel.quality_batch import OUTPUT_CAP, validate_batch
+        from finintel.quality_batch import LAST_SESSION, OUTPUT_CAP, validate_batch
 
         batch = manifest["quality_batch"]
         if (
@@ -140,8 +140,21 @@ async def freeze_task_route(db: AsyncSession, manifest: dict[str, object]) -> No
             or code not in OUTPUT_CAP
         ):
             raise ValueError("重算缺少场次或阶段身份")
-        validate_batch(batch)
+        session = validate_batch(batch)
         cap = OUTPUT_CAP[code]
+        if session == LAST_SESSION and code == "PT-003" and spec.get("page", -1) >= 18:
+            cap = min(cap, 1280)
+        if "quality_output_cap" in manifest:
+            requested = manifest["quality_output_cap"]
+            if (
+                session != LAST_SESSION
+                or code != "PT-010"
+                or type(requested) is not int
+                or "stage_root" in spec
+                or not 1 <= requested <= cap
+            ):
+                raise ValueError("整场收紧上限与阶段不符")
+            cap = requested
     if cap is None and code not in ("PT-003", "PT-010", "PT-025", "PT-026"):
         return
     if code == "PT-010" and isinstance(spec, dict) and spec.get("stage_root"):

@@ -27,6 +27,9 @@ if TYPE_CHECKING:
 
 BATCH_ID = "88ffb254-8fa5-43fa-a7f9-93ad92787362"
 LIMIT = Decimal("5.00")
+LAST_SESSION = UUID("697109fc-55e0-4ec5-b614-9951675a2ceb")
+# 第 18 窗上限核账后的批次累计与用户批准的最终新增上限。
+FINAL_LIMIT = min(LIMIT, Decimal("4.63922576") + Decimal("0.360774"))
 CONTENT_BY_SESSION = {
     UUID("832deed5-5633-4e7c-8d42-5ab04e4ee6d4"): UUID("908ada3a-84e0-4af9-af02-01dcab17fcd5"),
     UUID("697109fc-55e0-4ec5-b614-9951675a2ceb"): UUID("d511a5f3-e0db-4336-aaa2-c2daea31b8d0"),
@@ -196,7 +199,9 @@ async def admit_quality_call(
         raise ValueError("历史重算调用与冻结范围不符")
     await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(BATCH_ID, 0))))
     await check_quality_batch(db, batch, code, task.content_id)
-    await batch_spend(db, amount)
+    spent = await batch_spend(db, amount)
+    if task.content_id == CONTENT_BY_SESSION[LAST_SESSION] and spent + amount > FINAL_LIMIT:
+        raise ValueError("最后一场剩余授权不足")
 
 
 async def batch_open(db: AsyncSession, content_id: UUID) -> bool:

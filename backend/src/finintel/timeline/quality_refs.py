@@ -8,8 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.models import AgentRequest, PromptEnvelope
-from finintel.db.models import AgentRun, Task, TaskAttempt, UsageLedger, UsageReservation
-from finintel.quality_batch import CONTENT_BY_SESSION, validate_batch
+from finintel.db.models import AgentRun, AuditLog, Task, TaskAttempt, UsageLedger, UsageReservation
+from finintel.quality_batch import BATCH_ID, CONTENT_BY_SESSION, LAST_SESSION, validate_batch
 from finintel.runtime.service import TaskDraft
 
 from .final_store import FINAL_EXCERPT_HEADING
@@ -83,6 +83,28 @@ def restore_refs(output: dict[str, Any], ids: tuple[UUID, ...], style: object) -
     return {**output, "operations": [{**ops[0], "entry": entry}]}
 
 
+def unanswered(task: Task) -> bool:
+    """只判定同场允许核账的范围。派发摘录还须逐笔通过 settled_failure。"""
+    m = task.input_manifest
+    spec = m["semantic_inputs"]
+    page = spec.get("page")
+    batch = m.get("quality_batch", {})
+    failure = task.result_manifest.get("failure", {})
+    return (
+        task.kind == "live.topics"
+        and task.content_id == CONTENT_BY_SESSION[LAST_SESSION]
+        and batch.get("batch_id") == BATCH_ID
+        and batch.get("session_id") == str(LAST_SESSION)
+        and batch == spec.get("quality_batch")
+        and spec.get("session_id") == str(LAST_SESSION)
+        and type(page) is int
+        and 17 <= page < 38
+        and spec.get("pages") == 38
+        and (page > 17 or task.id == UUID("5ae29b3b-8aec-4ac0-a18c-e243715fbf5e"))
+        and failure.get("side_effect_state") == "unknown"
+    )
+
+
 def rejected(task: Task) -> bool:
     meta = task.input_manifest["semantic_inputs"]
     failure = task.result_manifest.get("failure", {})
@@ -92,15 +114,20 @@ def rejected(task: Task) -> bool:
         and task.input_manifest.get("external_side_effects") is True
         and meta.get(FORMAT) in (SHORT, ALTERNATE)
         and not any(k in meta for k in (SOURCE, EXCERPT))
-        and failure.get("reason")
-        in ("MODEL_JSON", "MODEL_SCHEMA", "MODEL_SEMANTIC", "MODEL_TRUNCATED")
-        and failure.get("side_effect_state") == "confirmed"
+        and (
+            unanswered(task)
+            or (
+                failure.get("reason")
+                in ("MODEL_JSON", "MODEL_SCHEMA", "MODEL_SEMANTIC", "MODEL_TRUNCATED")
+                and failure.get("side_effect_state") == "confirmed"
+            )
+        )
         and not task.result_manifest.get("result_version_ids")
     )
 
 
 def step_spec(prior: Task, spec: dict[str, Any], source_run: UUID) -> dict[str, Any]:
-    if REPLACEMENT in prior.input_manifest["semantic_inputs"]:
+    if REPLACEMENT in prior.input_manifest["semantic_inputs"] or unanswered(prior):
         return {**spec, EXCERPT: str(prior.id), "excerpt_source_run": str(source_run)}
     return {**spec, FORMAT: ALTERNATE, REPLACEMENT: str(prior.id)}
 
@@ -109,7 +136,7 @@ def paired(prior: Task, task: Task) -> bool:
     prev = prior.input_manifest["semantic_inputs"]
     spec = task.input_manifest["semantic_inputs"]
     base = {k: v for k, v in prev.items() if k not in (FORMAT, REPLACEMENT)}
-    if REPLACEMENT in prev:
+    if REPLACEMENT in prev or unanswered(prior):
         source = task.result_manifest.get("run_id")
         return bool(
             source
@@ -139,10 +166,12 @@ async def settled_failure(db: AsyncSession, source: Task) -> UUID:
     if not rows or len(rows) > (1 if repeat else 2):
         raise ValueError("失败窗口调用次数不符")
     key = rows[0][0].id
+    lost = unanswered(source)
     for i, (run, res, bill) in enumerate(rows, 1):
+        missing = lost and i == len(rows)
         if (
             run.id != key
-            or run.state != "FAILED"
+            or run.state != ("UNKNOWN_EXTERNAL" if lost else "FAILED")
             or run.agent_kind != "PT-003"
             or run.model_snapshot.get("provider") != "deepseek"
             or run.model_snapshot.get("model_id") != "deepseek-flash"
@@ -152,13 +181,33 @@ async def settled_failure(db: AsyncSession, source: Task) -> UUID:
             or res.state != "settled"
             or res.request_key != f"{key}:chat:{i}"
             or not bill
-            or bill.quality != "reported"
+            or bill.quality != ("reconciled" if missing else "reported")
             or bill.budget_currency != "CNY"
             or bill.budget_amount < 0
             or bill.usage.get("real_supplier_spend") is not True
             or bill.usage.get("simulated") is not False
         ):
             raise ValueError("原失败单缺少已结账的真实模型凭据")
+        if missing and (
+            bill.usage.get("manual_reconciliation") is not True
+            or bill.budget_amount != res.estimated_amount
+            or not await db.scalar(
+                select(AuditLog.id).where(
+                    AuditLog.actor == "operator",
+                    AuditLog.operation == "live.unknown_reconciled",
+                    AuditLog.object_id == source.id,
+                    AuditLog.changes.contains(
+                        {
+                            "ledger_id": str(bill.id),
+                            "reservation_id": str(res.id),
+                            "amount": str(bill.budget_amount),
+                            "basis": "reserved_upper_bound",
+                        }
+                    ),
+                )
+            )
+        ):
+            raise ValueError("时间轴未回执请求缺少上限核账审计")
     return key
 
 

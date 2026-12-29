@@ -147,3 +147,34 @@ def test_only_scoped_content_blocks_ordinary_dispatch() -> None:
     asyncio.run(guard_dispatch(db, basic))
     with pytest.raises(ValueError, match="身份不符"):
         asyncio.run(guard_dispatch(db, replace(basic, input_manifest={"quality_batch": batch()})))
+
+
+def test_last_call_reserve_caps_never_raise_policy() -> None:
+    from finintel.quality_batch import FINAL_LIMIT, LAST_SESSION
+
+    assert FINAL_LIMIT - Decimal("4.63922576") == Decimal("0.360774")
+    db = AsyncMock()
+    db.scalar.return_value = None
+    b = {**batch(), "session_id": str(LAST_SESSION)}
+
+    def make(code: str) -> dict[str, Any]:
+        return {
+            "runtime_handler": "live.analysis",
+            "quality_batch": b,
+            "semantic_inputs": {"code": code, "page": 18, "quality_batch": b},
+        }
+
+    m = make("PT-003")
+    asyncio.run(freeze_task_route(db, m))
+    assert m["chat_policy"]["route"]["max_tokens"] <= 1280
+    m = make("PT-010")
+    m["quality_output_cap"] = 12000
+    asyncio.run(freeze_task_route(db, m))
+    assert (
+        FrozenRoute.model_validate(m["chat_policy"]).route.resolve("overview").max_tokens <= 12000
+    )
+    for bad in (True, 0, 24577):
+        with pytest.raises(ValueError, match="收紧"):
+            asyncio.run(freeze_task_route(db, {**make("PT-010"), "quality_output_cap": bad}))
+    with pytest.raises(ValueError, match="收紧"):
+        asyncio.run(freeze_task_route(db, {**make("PT-003"), "quality_output_cap": 900}))

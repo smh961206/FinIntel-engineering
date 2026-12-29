@@ -133,3 +133,83 @@ def test_unsettled_source_cannot_be_replaced() -> None:
     db.execute.return_value = result
     with pytest.raises(ValueError, match="已结账"):
         asyncio.run(qr.settled_failure(db, source))
+
+
+def test_last_unanswered_only_after_manual_accounting_goes_straight_to_excerpt() -> None:
+    from decimal import Decimal
+
+    from finintel.quality_batch import BATCH_ID, LAST_SESSION
+
+    d, failed = _source()
+    sid = str(LAST_SESSION)
+    scope = {**binding(), "session_id": sid, "batch_id": BATCH_ID}
+    base = bind_quality_batch(
+        replace(
+            d,
+            content_id=CONTENT_BY_SESSION[LAST_SESSION],
+            semantic_inputs={"session_id": sid, "page": 17, "pages": 38, "code": "PT-003"},
+        ),
+        scope,
+    )
+    ids = (uuid4(), uuid4())
+    db = AsyncMock(spec=AsyncSession)
+    first = asyncio.run(qr.next_window(db, base, ids, None))
+    failed.id = UUID("5ae29b3b-8aec-4ac0-a18c-e243715fbf5e")
+    failed.input_manifest = first.manifest()
+    failed.content_id = base.content_id
+    failed.idempotency_key = first.idempotency_key()
+    failed.result_manifest = {
+        "failure": {"side_effect_state": "unknown", "reason": "CORRECTION_HTTP_UNKNOWN"}
+    }
+    assert qr.rejected(failed)
+    r = Mock(
+        id=uuid4(),
+        state="UNKNOWN_EXTERNAL",
+        agent_kind="PT-003",
+        model_snapshot={"provider": "deepseek", "model_id": "deepseek-flash"},
+        input_manifest={"prompt_version_ids": scope["prompt_ids"]},
+    )
+    usage = {"real_supplier_spend": True, "simulated": False}
+    cost = Decimal("0.10745200")
+    res = Mock(id=uuid4(), state="settled", request_key=f"{r.id}:chat:2", estimated_amount=cost)
+    bill = Mock(
+        id=uuid4(),
+        quality="reconciled",
+        usage={**usage, "manual_reconciliation": True},
+        budget_currency="CNY",
+        budget_amount=cost,
+    )
+    db.execute.return_value = Mock()
+    db.execute.return_value.all.return_value = [
+        (
+            r,
+            Mock(state="settled", request_key=f"{r.id}:chat:1"),
+            Mock(
+                quality="reported",
+                budget_currency="CNY",
+                budget_amount=Decimal("0.00833992"),
+                usage=usage,
+            ),
+        ),
+        (r, res, bill),
+    ]
+    db.scalar.return_value = None
+    with pytest.raises(ValueError, match="核账审计"):
+        asyncio.run(qr.next_window(db, base, ids, failed))
+    db.scalar.return_value = uuid4()
+    local = asyncio.run(qr.next_window(db, base, ids, failed))
+    assert not local.external_side_effects
+    assert local.semantic_inputs[qr.EXCERPT] == str(failed.id)
+    assert qr.REPLACEMENT not in local.semantic_inputs
+    assert qr.paired(
+        failed,
+        Task(
+            input_manifest=local.manifest(),
+            result_manifest={"run_id": str(r.id), "timeline_warning": "QUALITY_WINDOW_EXCERPT"},
+        ),
+    )
+    bill.budget_amount = Decimal("0.01")
+    with pytest.raises(ValueError, match="核账审计"):
+        asyncio.run(qr.next_window(db, base, ids, failed))
+    failed.id = uuid4()
+    assert not qr.rejected(failed)
