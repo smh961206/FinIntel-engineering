@@ -117,6 +117,8 @@ if [[ "${1:-}" == --task-scope ]]; then
 fi
 if [[ "${1:-}" == --archive-audio ]]; then
   PYTHONPATH="$PWD/tests:$PYTHONPATH" python -m pytest -q --tb=short -m integration \
+    'tests/integration/test_recording_tail.py::test_deferred_spool_recovers_independently_closed_video[False-True-False]' \
+    'tests/integration/test_recording_tail.py::test_deferred_spool_recovers_independently_closed_video[False-True-True]' \
     tests/integration/test_archive_audio_pg.py \
     tests/integration/test_timeline.py::test_timeline_transaction_does_not_block_recording_heartbeat \
     tests/integration/test_recording_reconcile.py

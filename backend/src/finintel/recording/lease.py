@@ -34,6 +34,10 @@ class LeaseConflict(RuntimeError):
     """旧进程、租约或场次不允许本轮接管。"""
 
 
+class RecordingLockBusy(LeaseConflict):
+    """录制文件锁仍在使用，未进入解码或登记，允许下轮重新核验。"""
+
+
 class RecordingDatabaseBusy(RuntimeError):
     """录制短事务因数据库争用连续回滚，不能继续以旧租约写入。"""
 
@@ -76,6 +80,11 @@ class Video:
     size: int
     start_ms: int
     end_ms: int
+
+
+def matching_video_end(recorded: object, expected: object) -> bool:
+    """空值相等、布尔和浮点数值相等均不能证明录像终点一致。"""
+    return type(recorded) is int and recorded > 0 and type(expected) is int and recorded == expected
 
 
 # 首个 MKV 尚未封存时，人工恢复使用独立文件，保留原 video-000000.mkv。
@@ -289,7 +298,9 @@ class PgLeaseStore:
                 MediaSegment.run_id == prior.id, MediaSegment.track == "video"
             )
         )
-        if not end or end != (recovered or prior.process_info.get("last_end_ms")):
+        if end is None or not matching_video_end(
+            end, recovered or prior.process_info.get("last_end_ms")
+        ):
             raise LeaseConflict("录像登记终点不一致")
         if recovered:
             live = await db.get(LiveSession, session_id)

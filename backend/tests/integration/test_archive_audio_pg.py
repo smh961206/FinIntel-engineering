@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
@@ -38,11 +39,12 @@ pytestmark = [
 ]
 
 
-def test_archive_resume(tmp_path: Path) -> None:
-    asyncio.run(_resume(tmp_path))
+@pytest.mark.parametrize("probe_fails", [False, True])
+def test_archive_resume(tmp_path: Path, probe_fails: bool) -> None:
+    asyncio.run(_resume(tmp_path, probe_fails=probe_fails))
 
 
-async def _resume(root: Path) -> None:
+async def _resume(root: Path, *, probe_fails: bool) -> None:
     from test_archive_audio import media
 
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
@@ -150,6 +152,39 @@ async def _resume(root: Path) -> None:
             peer.ended_at = datetime.now(UTC)
             peer.state = "CLOSED"
             peer.platform_state = "OFFLINE"
+        # 第一次超时后另一账号开播，本轮不允许再次读文件或确认完成。
+        from finintel.recording.flv_retry import RecordingBusy
+
+        with (
+            patch(
+                "finintel.recording.audio_review.preview",
+                side_effect=subprocess.TimeoutExpired("ffprobe", 12),
+            ) as interrupted,
+            patch("finintel.recording.audio_review.require_idle", side_effect=RecordingBusy),
+            pytest.raises(RecordingBusy),
+        ):
+            await scan()
+        assert interrupted.await_count == 1
+        async with database.session() as db:
+            assert await db.scalar(pending_audio(sid)) == rid
+        if probe_fails:
+            with patch(
+                "finintel.recording.audio_review.preview",
+                side_effect=subprocess.TimeoutExpired("ffprobe", 12),
+            ) as failed:
+                await scan()
+                assert failed.await_count == 2
+                await scan()
+                assert failed.await_count == 2
+            report = await check_once(database, {}, session_id=sid)
+            assert report
+            assert not report["待处理"]["音频"]
+            review = report["登记毫秒"]["各轮核验"][0]
+            assert review["状态"] == "UNVERIFIED"
+            assert review["未核原因"] == "PROBE_TIMEOUT"
+            assert review["补片数"] == 0
+            assert report["当前材料"]["音频缺口"]["毫秒"] > 0
+            return
         with (
             patch(
                 "finintel.recording.audio_review.enqueue_asr",
@@ -180,6 +215,10 @@ async def _resume(root: Path) -> None:
         assert not checked["待处理"]["音频"]
         assert checked["转写"] == "处理中"
         assert checked["登记毫秒"]["多任务音频片数"] == 0
+        assert checked["登记毫秒"]["开播到发现"] is None
+        assert checked["登记毫秒"]["发现到首份媒体"] is None
+        assert checked["登记毫秒"]["双轨已证实缺口"] is None
+        assert not checked["登记毫秒"]["双轨核验完整"]
         assert checked["登记毫秒"]["音频受影响的录制缺口数"] == 0
         assert checked["登记毫秒"]["各轮核验"][0]["状态"] == "APPENDED"
         assert not checked["整场总结"]["本轮可读"]
@@ -213,7 +252,7 @@ async def _resume(root: Path) -> None:
             with pytest.raises(ValueError, match="在途文字"):
                 await ready_coverage(db, sid)
             snapshot = done.process_info
-            for extent in (3300, "3200"):
+            for extent in (3300, "3200", 3200.0):
                 done.process_info = {**snapshot, "recovered_video_end_ms": extent}
                 await db.flush()
                 assert not audio_dispatch_confirmed(done.process_info)

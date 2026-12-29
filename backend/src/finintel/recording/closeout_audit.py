@@ -10,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import (
     AgentRun,
+    Document,
+    DocumentVersion,
     LiveSession,
     MediaHold,
     MediaSegment,
@@ -21,13 +23,18 @@ from finintel.db.models import (
     UsageLedger,
     UsageReservation,
 )
+from finintel.db.models import Report as PublishedReport
 from finintel.live_health import StageHealth, stage_overview
+from finintel.summary_phases import LOCAL_ASSEMBLY_NOTE, LOCAL_CHAPTER_NOTE
 from finintel.timeline.audio_gaps import audio_gaps
 from finintel.timeline.closeout import pending_archive, pending_audio, pending_text
 from finintel.timeline.coverage import Span, _duration, _merge, _subtract
 from finintel.timeline.progress import SummarySnapshot, _current_summary, read_progress
+from finintel.timeline.transcript_final import WORKFLOW
 
 from .audio_status import audio_dispatch_confirmed
+from .media_discontinuity import MEDIA_DISCONTINUITY
+from .quality import _elapsed, summarize
 
 type Report = dict[str, Any]
 
@@ -49,6 +56,7 @@ def reason(code: str) -> str:
             "RECONNECT",
             "MANUAL_STOP",
             "NO_COMMON_EDGE",
+            "PROBE_TIMEOUT",
             "MISSING_TRACK",
             "RECORDING_GAP",
         }
@@ -229,6 +237,8 @@ async def _media(db: AsyncSession, live: LiveSession) -> Report:
         reviews.append(
             {
                 "运行": run.run_no,
+                "录制状态": run.state,
+                "已恢复独立录像": bool(info.get("independent_video_recovery")),
                 "状态": status,
                 "未核原因": reason(review.get("reason", "")) if status == "UNVERIFIED" else None,
                 "补片数": len(clips),
@@ -238,10 +248,25 @@ async def _media(db: AsyncSession, live: LiveSession) -> Report:
         )
     gaps = list(
         await db.execute(
-            select(RecordingGap.start_ms, RecordingGap.end_ms, RecordingGap.reason)
+            select(
+                RecordingGap.start_ms,
+                RecordingGap.end_ms,
+                RecordingGap.reason,
+                RecordingGap.precision,
+            )
             .where(RecordingGap.session_id == live.id)
             .order_by(RecordingGap.start_ms, RecordingGap.id)
         )
+    )
+    # 与录制详情共用双轨核验和首份媒体计时，登记差集和双轨缺口不能相加。
+    quality = summarize(
+        live.detected_at,
+        (run.process_info for run in runs),
+        (
+            (a, b)
+            for a, b, code, precision in gaps
+            if code == MEDIA_DISCONTINUITY and precision == "PTS" and b is not None
+        ),
     )
     # 与冻结逐字稿共用投影。原录像边界仍单列，不能把两组区间相加。
     projected = sorted(await audio_gaps(db, live.id), key=lambda g: (g.start_ms, g.id))
@@ -254,14 +279,58 @@ async def _media(db: AsyncSession, live: LiveSession) -> Report:
     )
     return {
         **tracks(video, audio),
+        "开播到发现": _elapsed(live.started_at, live.detected_at),
+        "发现到首份媒体": quality.first_media_ms if quality else None,
+        "双轨已证实缺口": quality.verified_gap_ms
+        if quality and (quality.verified_gap_count or not quality.incomplete)
+        else None,
+        "双轨核验完整": bool(quality and not quality.incomplete and video),
         "末尾未证实": tail or any(g[1] is None for g in gaps) or not runs,
         "录制缺口数": len(gaps),
         "音频受影响的录制缺口数": len(projected),
         "前十处音频投影": [(g.start_ms, g.end_ms, reason(g.reason)) for g in projected[:10]],
-        "前十处录制缺口": [(a, b, reason(code)) for a, b, code in gaps[:10]],
+        "前十处录制缺口": [(a, b, reason(code)) for a, b, code, _ in gaps[:10]],
         "未建转写任务": ranges(unregistered),
         "多任务音频片数": multi,
         "各轮核验": reviews,
+    }
+
+
+async def publication_times(db: AsyncSession, live: LiveSession, task: UUID) -> Report:
+    """仅在本轮正式稿已经核实可读后采集落库时间。首版和当前修订分别计时。"""
+    d, v, r = Document, DocumentVersion, PublishedReport
+    rows = await db.execute(
+        select(v.revision, v.created_at, d.current_version_id == v.id)
+        .select_from(r)
+        .join(d, d.id == r.document_id)
+        .join(v, v.document_id == d.id)
+        .where(
+            r.report_key == f"{WORKFLOW}:{live.id}",
+            r.kind == "live_transcript",
+            r.content_id == live.content_id,
+            d.content_id == live.content_id,
+            d.state == "active",
+            d.kind == "report",
+            v.origin == "ai",
+            v.schema_version == WORKFLOW,
+            v.payload["simulated"].astext == "false",
+            v.payload["view"]["session_id"].astext == str(live.id),
+            v.payload["view"]["content_id"].astext == str(live.content_id),
+            (v.revision == 1) | (v.id == d.current_version_id),
+            (v.id != d.current_version_id) | (v.payload["task_id"].astext == str(task)),
+        )
+    )
+    first = current = revision = None
+    for number, stamp, active in rows:
+        if number == 1:
+            first = _elapsed(live.ended_at, stamp)
+        if active:
+            current = _elapsed(live.ended_at, stamp)
+            revision = number
+    return {
+        "首版落库毫秒": first if revision else None,
+        "当前版落库毫秒": current,
+        "当前版次": revision,
     }
 
 
@@ -278,6 +347,9 @@ async def inspect_session(db: AsyncSession, live: LiveSession, platform: str) ->
         summary = await _current_summary(db, sid, cid, progress.task_id)
         if summary:
             frozen = {
+                **await publication_times(db, live, progress.task_id),
+                "本地摘录": LOCAL_CHAPTER_NOTE in summary.limitations,
+                "本地汇编": LOCAL_ASSEMBLY_NOTE in summary.limitations,
                 "引用数": len(summary.citations),
                 "缺口数": len(summary.gaps),
                 "前十处": [(g.start_ms, g.end_ms, reason(g.reason)) for g in summary.gaps[:10]],
@@ -323,6 +395,8 @@ async def inspect_session(db: AsyncSession, live: LiveSession, platform: str) ->
             h.kind: {
                 "状态": h.state,
                 "在途": h.pending + h.running,
+                "重试次数": h.retries,
+                "已恢复失败": h.failures - h.unrecovered_failures,
                 "未恢复失败": h.unrecovered_failures,
                 "待对账": h.reconciling,
             }
@@ -331,7 +405,7 @@ async def inspect_session(db: AsyncSession, live: LiveSession, platform: str) ->
         "整场总结": {
             "状态": progress.summary_state,
             "等待": progress.summary_wait_reason,
-            "本轮可读": progress.summary_state == "READY",
+            "本轮可读": frozen is not None,
             "冻结材料": frozen,
         },
         "本地费用": await _fees(db, cid),

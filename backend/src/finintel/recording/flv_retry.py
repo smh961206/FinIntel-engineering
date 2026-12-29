@@ -12,7 +12,7 @@ from finintel.db.models import LiveSession, MediaSegment, RecordingLease, Record
 from finintel.db.session import Database
 from finintel.history import visible
 
-from .lease import LeaseConflict
+from .lease import LeaseConflict, RecordingLockBusy
 from .reclaim_status import recording_protected
 from .retirement import recording_files_retired
 
@@ -98,6 +98,9 @@ async def retry_closed_flv(database: Database, root: Path, attempted: set[UUID])
             continue
         try:
             await recover_real_prefix(database, root, live.id, run.id, idle_retry=True)
+        except RecordingLockBusy:
+            # 录制子进程还未放锁。尚未解码，不消耗恢复机会，也不挡住其他账号。
+            continue
         except RecordingBusy:
             return
         except (

@@ -120,3 +120,23 @@ def test_session_must_be_unique() -> None:
         monitor.session_filter([a, b], "12345678")
     with pytest.raises(ValueError, match="格式"):
         monitor.session_filter([a, b], "1234%")
+
+
+def test_revision_latency_is_never_substituted_for_first_publication() -> None:
+    from finintel.db.models import LiveSession
+    from finintel.recording.closeout_audit import publication_times
+
+    ended = datetime.now(UTC)
+    live = LiveSession(id=uuid4(), content_id=uuid4(), ended_at=ended)
+    first = (1, ended + timedelta(seconds=15), False)
+    latest = (3, ended + timedelta(seconds=45), True)
+    db = MagicMock()
+    db.execute = AsyncMock(return_value=[latest, first])
+    assert asyncio.run(publication_times(db, live, uuid4())) == {
+        "首版落库毫秒": 15000,
+        "当前版落库毫秒": 45000,
+        "当前版次": 3,
+    }
+    for rows in ([latest], [first], [(1, ended - timedelta(seconds=1), True)]):
+        db.execute.return_value = rows
+        assert asyncio.run(publication_times(db, live, uuid4()))["首版落库毫秒"] is None

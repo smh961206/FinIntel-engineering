@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-from sqlalchemy import ColumnElement, and_, func, or_
+from sqlalchemy import ColumnElement, Text, and_, func, or_
 
 from finintel.db.models import RecordingRun
 
@@ -12,6 +12,7 @@ def confirmed_audio_clause() -> ColumnElement[bool]:
     info = RecordingRun.process_info
     digest = info["manifest_sha256"]
     review = info["audio_review_v1"]
+    extent = func.coalesce(info["recovered_video_end_ms"], info["last_end_ms"])
     return func.coalesce(
         and_(
             func.jsonb_typeof(info["audio_dispatch_complete"]) == "boolean",
@@ -26,8 +27,9 @@ def confirmed_audio_clause() -> ColumnElement[bool]:
                     review["manifest"] == digest,
                     func.jsonb_typeof(review["end_ms"]) == "number",
                     review["end_ms"].astext.regexp_match("^[0-9]+$"),
-                    review["end_ms"]
-                    == func.coalesce(info["recovered_video_end_ms"], info["last_end_ms"]),
+                    # JSONB 数字比较把 3200.0 和 3200 视作相同。两侧均须是整数毫秒。
+                    func.jsonb_typeof(extent) == "number",
+                    review["end_ms"].astext == extent.cast(Text),
                 ),
             ),
         ),

@@ -306,7 +306,16 @@ async def review_audio(
             await _finish(runtime, run, "UNVERIFIED", reason="NO_COMMON_EDGE")
             return []
         try:
-            tail = await preview(runtime, root, run, last, clip)
+            try:
+                tail = await preview(runtime, root, run, last, clip)
+            except subprocess.TimeoutExpired:
+                # 仅重试无副作用的本地提取。若其他账号开播，保留待核状态。
+                await require_idle(database)
+                tail = await preview(runtime, root, run, last, clip)
+        except subprocess.TimeoutExpired:
+            await require_idle(database)
+            await _finish(runtime, run, "UNVERIFIED", reason="PROBE_TIMEOUT")
+            return []
         except (
             ValueError,
             KeyError,

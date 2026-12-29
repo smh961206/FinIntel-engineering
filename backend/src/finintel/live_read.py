@@ -56,6 +56,7 @@ from finintel.live_health import (
 )
 from finintel.processing_results import ProcessingSnapshot
 from finintel.progress_reuse import Completed, CompletedProgress
+from finintel.recording.lease import matching_video_end
 from finintel.recording.live_hls import published_tail
 from finintel.recording.quality import (
     RecordingQuality,
@@ -886,8 +887,7 @@ def _recovered_tail(view: SessionView, row: Any) -> bool:
             and videos
             and len(videos) == info.get("recovered_videos")
             and isinstance(videos[-1], dict)
-            and type(info.get("recovered_video_end_ms")) is int
-            and videos[-1].get("end_ms") == info["recovered_video_end_ms"]
+            and matching_video_end(videos[-1].get("end_ms"), info.get("recovered_video_end_ms"))
         )
     recovery = info.get("video_tail_recovery")
     return bool(
@@ -895,7 +895,7 @@ def _recovered_tail(view: SessionView, row: Any) -> bool:
         and recovery.get("after_live_end") is True
         and type(recovery.get("added")) is int
         and recovery["added"] > 0
-        and recovery.get("end_ms") == info.get("recovered_video_end_ms")
+        and matching_video_end(recovery.get("end_ms"), info.get("recovered_video_end_ms"))
     )
 
 

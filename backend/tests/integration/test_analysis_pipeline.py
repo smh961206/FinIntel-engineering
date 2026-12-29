@@ -434,6 +434,16 @@ async def automatic_report(
             assert version.payload["view"]["citations"]
             return publisher
 
+        async def audit_summary(db: AsyncSession) -> dict[str, Any]:
+            from finintel.recording.closeout_audit import inspect_session
+
+            live = await db.get(LiveSession, session)
+            assert live
+            audit = await inspect_session(db, live, "douyin")
+            assert "原始语句" not in str(audit)
+            result: dict[str, Any] = audit["整场总结"]
+            return result
+
         async def execute(live: bool) -> None:
             produced.clear()
 
@@ -722,6 +732,9 @@ async def automatic_report(
                             publisher = await assert_published(db, UUID(recovered["task_id"]))
                             assert publisher.result_manifest["source_task_id"] == str(held_id)
                             assert not publisher.result_manifest["run_ids"]
+                            receipt_summary = await audit_summary(db)
+                            assert receipt_summary["本轮可读"]
+                            assert receipt_summary["冻结材料"]["本地汇编"]
                         assert (
                             await worker.runtime.get_task(held_id)
                         ).task.state == "RETRY_WAITING"
@@ -748,6 +761,9 @@ async def automatic_report(
                             waiting = await read_stage(db, session, coverage.content_id)
                             assert waiting.summary_state == "WAITING"
                             assert waiting.summary_wait_reason == "CONTINUE"
+                            incomplete = await audit_summary(db)
+                            assert not incomplete["本轮可读"]
+                            assert incomplete["冻结材料"] is None
                             assert waiting.summary_idle_seconds is not None
                             assert waiting.summary_idle_seconds >= 0
                     parallel_layout = i in (0, 2) and not two_pages
@@ -803,6 +819,14 @@ async def automatic_report(
                     assert all(not t.result_manifest.get("result_version_ids") for t in rows[:-1])
                     assert view["task_id"] == str(rows[-1].id)
                     await assert_published(db, rows[-1].id)
+                    audit = await audit_summary(db)
+                    assert audit["本轮可读"]
+                    proof = audit["冻结材料"]
+                    assert proof["当前版次"] == 1
+                    assert proof["首版落库毫秒"] == proof["当前版落库毫秒"]
+                    assert proof["首版落库毫秒"] >= 0
+                    assert not proof["本地汇编"]
+                    assert proof["缺口数"] == len(coverage.gaps)
                     ledger = list(
                         await db.scalars(
                             select(UsageLedger)

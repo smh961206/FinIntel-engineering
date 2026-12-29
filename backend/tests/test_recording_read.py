@@ -938,3 +938,22 @@ def test_closed_independent_recovery_requires_registration_and_matching_evidence
     assert data["recording_state"] == ("INTERRUPTED" if missing else "RECOVERED")
     assert data["recording_validation_state"] == "PARTIAL"
     assert row["recording_state"] == "INTERRUPTED"
+
+
+@pytest.mark.parametrize("end", [None, False, 0, -1, 10000.0, "10000"])
+def test_invalid_recovery_end_cannot_hide_interrupt(end: object) -> None:
+    data = retryable_row()
+    data.update(
+        session_state="CLOSED",
+        ended_at=DETECTED,
+        recording_state="INTERRUPTED",
+        registered=True,
+        recorded_ms=10000,
+        run_info={
+            "recovered_video_end_ms": end,
+            "video_tail_recovery": {"after_live_end": True, "added": 1, "end_ms": end},
+        },
+    )
+    client, db = api()
+    db.execute.return_value.mappings.return_value = [data]
+    assert client.get("/live-sessions").json()["items"][0]["recording_state"] == "INTERRUPTED"

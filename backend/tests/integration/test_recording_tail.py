@@ -651,6 +651,11 @@ def test_deferred_spool_recovers_independently_closed_video(
                 async with database.session() as db:
                     busy = await recording_protected(db)
                 if not busy:
+                    # 子进程尚持原文件锁时不消耗唯一一次独立录像核验。
+                    with _claim(tmp_path, creator):
+                        await retry_closed_flv(database, tmp_path, attempted)
+                    assert not attempted
+                    assert not (await playback_index(database, session)).items
                     # 开始核验后另一账号开播，必须在读取下一个批次前让行，且不消耗重试。
                     with (
                         patch(

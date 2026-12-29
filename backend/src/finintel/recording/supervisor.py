@@ -19,7 +19,15 @@ from finintel.db.models import LiveSession, RecordingRun
 from .capacity import reserve_capacity
 from .input_journal import InputEvidence
 from .input_recovery import recover_input
-from .lease import LeaseConflict, LeaseStore, PgLeaseStore, RecordingDatabaseBusy, Ticket, Video
+from .lease import (
+    LeaseConflict,
+    LeaseStore,
+    PgLeaseStore,
+    RecordingDatabaseBusy,
+    RecordingLockBusy,
+    Ticket,
+    Video,
+)
 from .media_discontinuity import media_gap_evidence
 from .packet_edges import edges
 from .rolling import (
@@ -91,7 +99,7 @@ def _claim(root: Path, scope: UUID) -> Iterator[tuple[int, str]]:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            raise LeaseConflict("录制进程仍持锁") from exc
+            raise RecordingLockBusy("录制进程仍持锁") from exc
         identity = os.read(fd, 64)
         if not identity:
             identity = uuid4().hex.encode()

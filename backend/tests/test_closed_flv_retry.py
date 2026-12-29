@@ -60,3 +60,12 @@ def test_new_protection_interrupts_before_decode_or_gap_probe(tmp_path: Path) ->
         with pytest.raises(RecordingBusy):
             media_gap_evidence(tmp_path, [video], 0, {}, check_idle=check)
         decoder.assert_not_called()
+
+
+@pytest.mark.parametrize("end", [None, 0, -1, False, "42", 42.0])
+def test_invalid_recovered_extent_stops_before_reading_media(tmp_path: Path, end: object) -> None:
+    from finintel.recording.tail import verify_tail
+
+    run = RecordingRun(id=uuid4(), process_info={"recovered_video_end_ms": end})
+    with pytest.raises(ValueError, match="录像恢复终点无效"):
+        verify_tail(tmp_path, run)

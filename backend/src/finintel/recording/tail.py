@@ -10,7 +10,7 @@ from typing import Any
 from finintel.db.models import RecordingRun
 
 from .input_journal import InputEvidence, verify_input
-from .lease import TS_VIDEO, Video
+from .lease import TS_VIDEO, Video, matching_video_end
 from .rolling import sealed_digest, spool_gaps
 from .session import Session
 
@@ -108,6 +108,10 @@ def verify_tail(
     root: Path, run: RecordingRun, *, check_idle: Callable[[], None] | None = None
 ) -> Tail:
     info = run.process_info
+    if "recovered_video_end_ms" in info:
+        end = info["recovered_video_end_ms"]
+        if type(end) is not int or end <= 0:
+            raise ValueError("录像恢复终点无效")
     folder = root / run.id.hex
     prefix = tuple(Video(**v) for v in info.get("sealed_videos", []))
     supplement = info.get("video_backfill")
@@ -131,7 +135,7 @@ def verify_tail(
         if (
             not videos
             or videos[: len(prefix)] != prefix
-            or videos[-1].end_ms != info.get("recovered_video_end_ms")
+            or not matching_video_end(videos[-1].end_ms, info.get("recovered_video_end_ms"))
         ):
             raise ValueError("独立录像核验范围不符")
     if recovery:
@@ -145,9 +149,11 @@ def verify_tail(
             raise ValueError("首段恢复与已有录像冲突")
         video = Video(**recovery["video"])
         recovery_end = (
-            tail_recovery["original_end_ms"] if tail_recovery else info["recovered_video_end_ms"]
+            tail_recovery["original_end_ms"]
+            if tail_recovery
+            else info.get("recovered_video_end_ms")
         )
-        if video.end_ms != recovery_end or video.start_ms != info["start_ms"]:
+        if not matching_video_end(video.end_ms, recovery_end) or video.start_ms != info["start_ms"]:
             raise ValueError("首段恢复边界不符")
         videos = (video,)
     if supplement:
@@ -161,7 +167,7 @@ def verify_tail(
         ):
             raise ValueError("补登记来源与原始前缀不符")
         videos += tuple(Video(**v) for v in supplement["videos"])
-        if videos[-1].end_ms != info["recovered_video_end_ms"]:
+        if not matching_video_end(videos[-1].end_ms, info.get("recovered_video_end_ms")):
             raise ValueError("补登记终点不符")
     if tail_recovery:
         if (
@@ -170,12 +176,12 @@ def verify_tail(
             or not run.ended_at
             or not videos
             or info.get("pending_final_sha256")
-            or tail_recovery["original_end_ms"] != videos[-1].end_ms
+            or not matching_video_end(tail_recovery["original_end_ms"], videos[-1].end_ms)
             or not tail_recovery["videos"]
         ):
             raise ValueError("完整尾片自动恢复来源与原始前缀不符")
         videos += tuple(Video(**v) for v in tail_recovery["videos"])
-        if videos[-1].end_ms != info["recovered_video_end_ms"]:
+        if not matching_video_end(videos[-1].end_ms, info.get("recovered_video_end_ms")):
             raise ValueError("完整尾片自动恢复终点不符")
     raw_recovery = info.get("raw_recovery")
     if raw_recovery and not info.get("pending_final_sha256") and run.state == "INTERRUPTED":
@@ -185,7 +191,9 @@ def verify_tail(
         if tail_recovery and videos != prefix + raw_videos:
             raise ValueError("原始输入恢复与追加尾片证据不一致")
         videos = prefix + raw_videos
-        if not videos or videos[-1].end_ms != info.get("recovered_video_end_ms"):
+        if not videos or not matching_video_end(
+            videos[-1].end_ms, info.get("recovered_video_end_ms")
+        ):
             raise ValueError("原始输入恢复终点不符")
         _verify_raw_recovery(folder, run, videos, raw_recovery)
     final = {}
