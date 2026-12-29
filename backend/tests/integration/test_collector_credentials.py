@@ -1511,6 +1511,92 @@ def test_monitor_cooldown_rechecks_waiters_across_accounts(
 
 @pytest.mark.usefixtures("collector_env")
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+@pytest.mark.parametrize("source", ["live", "publication", "overlap", "late"])
+def test_monitor_cooldown_survives_unlink(platform: Platform, source: str) -> None:
+    """AT-058：解绑清除监控状态，保留平台等待，迟到的 429 也不能重建在监控账号。"""
+    from sqlalchemy import delete, select
+
+    from finintel.collection.accounts import archive_account
+    from finintel.collection.live_poll import LivePoll
+    from finintel.collection.monitor_limits import platform_cooldown
+    from finintel.db.models import Creator, MonitorCursor
+
+    async def exercise() -> None:
+        context = await RuntimeContext.build(Role.COLLECTOR)
+        owner = Creator(id=uuid4(), name=f"解绑限频 {uuid4()}")
+        account = PlatformAccount(
+            id=uuid4(),
+            creator_id=owner.id,
+            platform=platform,
+            external_uid=str(uuid4().int),
+            live_enabled=True,
+            publication_enabled=True,
+        )
+        query = select(MonitorCursor).where(MonitorCursor.account_id == account.id)
+        base = datetime.now(UTC) + timedelta(days=2)
+        deadline = base + timedelta(seconds=90)
+        try:
+            async with context.database.session_factory.begin() as db:
+                db.add(owner)
+                await db.flush()
+                db.add(account)
+                await db.flush()
+                for kind in ("live", "publication"):
+                    data = {"checkpoint": "old", "last_known": "LIVE"}
+                    if source == kind:
+                        data["reason"] = "LIMITED"
+                    elif source == "overlap" and kind == "live":
+                        data.update(reason="VERIFY", limited_until=deadline.isoformat())
+                    db.add(
+                        MonitorCursor(
+                            account_id=account.id,
+                            kind=kind,
+                            state="UNKNOWN",
+                            cursor_data=data,
+                            next_poll_at=deadline if source == kind else None,
+                            last_success_at=base - timedelta(minutes=1),
+                        )
+                    )
+            async with context.database.session_factory.begin() as db:
+                row = await db.get(PlatformAccount, account.id, with_for_update=True)
+                assert row
+                await archive_account(db, row)
+            async with context.database.session() as db:
+                if source == "late":
+                    assert not await db.scalar(query)
+                else:
+                    assert await db.scalar(
+                        platform_cooldown(platform, base + timedelta(seconds=89))
+                    )
+            sessions = await context.platform_sessions(FixtureAdapter())
+            poll = LivePoll(context.database, sessions, Profiles(), platform)
+            with patch("finintel.collection.live_poll.datetime", wraps=datetime) as clock:
+                clock.now.return_value = base
+                if source == "late":
+                    await poll.capture_limited(account, 90)
+                await poll.capture_limited(account, 5)
+            async with context.database.session() as db:
+                cursors = list(await db.scalars(query))
+                assert cursors
+                for cursor in cursors:
+                    assert cursor.state == "ARCHIVED"
+                    assert cursor.next_poll_at is None
+                    assert cursor.last_success_at is None
+                    assert set(cursor.cursor_data) == {"limited_until"}
+                assert await db.scalar(platform_cooldown(platform, base + timedelta(seconds=89)))
+                assert not await db.scalar(platform_cooldown(platform, deadline))
+        finally:
+            async with context.database.session_factory.begin() as db:
+                await db.execute(
+                    delete(MonitorCursor).where(MonitorCursor.account_id == account.id)
+                )
+            await context.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.usefixtures("collector_env")
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
 def test_runtime_interval_only_applies_to_idle_accounts(platform: Platform) -> None:
     from sqlalchemy import delete, select
 
