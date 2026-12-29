@@ -93,6 +93,8 @@ PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B scripts/check_closed_
 
 M2-01 与 M1-02 联合回归在主线录制保护通过后运行 `bash scripts/test_m1_pipeline.sh --monitor-dispatch`。使用隔离 PG17，检验双向 429、授权与账号排队后变更、重启、预取与重连。另跑[调度与验证测试](M2-01/monitor-20261230.md#可复核运行)。仍须单独验收正式作品监听和自然本人验证。
 
+M2-01 的[分 P 复查与任务登记](M2-01/replay-20261230.md)在主线录制保护通过后单独执行 `bash scripts/test_m1_pipeline.sh --bili-replay`。使用隔离 PG17、模拟授权、合成数据和真实任务登记逻辑，验证跨连接的可见性、重放与故障回滚。未接入正式分 P 表和消费者。
+
 ## Worker 发布和自动续接
 
 依据 [ADR-315](../adr/ADR-315.md) 和 [M1-14 分项报告](M1-14.md)，先在当前主线执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py`。本批重测只由集成负责人串行执行。录制保护未通过或资源余量不明时只做轻量离线检查。

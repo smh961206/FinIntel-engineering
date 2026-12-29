@@ -9,6 +9,15 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIOS = {
+    "bili_replay_pg": [
+        "test_full_pages_and_known_bv",
+        *(
+            f"test_atomic_registration[{step}]"
+            for step in ("version", "outbox", "receipt", "cursor", "ack")
+        ),
+        *(f"test_concurrent_refresh[{mode}]" for mode in ("same", "stale")),
+        *(f"test_media_reversion[{config}]" for config in ("fixture", "changed")),
+    ],
     "monitor_dispatch_pg": [
         *(
             f"test_joint_media[{platform}-{stage}]"
@@ -198,6 +207,7 @@ def test_existing_modes_are_still_accepted(tmp_path: Path, command: str) -> None
         "--worker-window",
         "--audio-batches",
         "--monitor-dispatch",
+        "--bili-replay",
         "",
         "--live-recovery",
     ],
@@ -262,6 +272,7 @@ def test_isolated_selection_and_teardown(
             ("--worker-window", "worker_window_pg"),
             ("--audio-batches", "audio_batches_pg"),
             ("--monitor-dispatch", "monitor_dispatch_pg"),
+            ("--bili-replay", "bili_replay_pg"),
         )
         for case in ("", *SCENARIOS[module])
     ],
