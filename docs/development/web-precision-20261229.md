@@ -14,3 +14,11 @@ M0-08 · UI-040。与 `50af5a1c` 的[模型设置与 A/B 评测](M3-01/report.md
 - `pnpm --dir apps/web typecheck`、`pnpm --dir apps/web lint`、改动 Python 脚本的 Ruff 检查与格式校验、`backend/.venv/bin/python -B scripts/adr_relations.py --check` 和隔离归档的 `scripts/validate_final_design.py` 均退出 0。
 - 在 `apps/web` 运行 `pnpm exec vitest run --maxWorkers=1` 首轮退出 1，1564/1574 通过。3 项用例超时，7 项在等待期内未找到页面元素。同参数复跑 TaskTrace、BillingPage、CreatorMonitoringState、GlossaryPage、OverviewPage、date-range-picker 六个失败文件以及 SceneRoutes，151/151 通过，退出 0。未修改超时和失败用例断言。
 - `bash apps/web/scripts/check_ui.sh` 退出 0，14 组隔离 Chrome 回归全部通过。账单 320、390、768、1440px 均检查简洁与精确值切换、状态与 Token 布局。任务六档、提示词五档宽度通过。使用临时构建包和合成数据。
+
+## 本机发布与回退
+
+北京时间 2026-12-29 17:53，finintel-demo Web 从 `f5069210` 切换至 `1554c6ce`。核对前两轮提交均为该版本祖先，Web API 客户端及依赖未变。提交归档通过静态设计校验，`pnpm exec vite build` 退出 0，全部 50 份非映射资源与 Chrome 回归包逐字节一致。
+
+- 持本机发布锁，按主线 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service web` 在预检、准备、切换前和切换后复查，四次退出 0，均无受保护对象。在用 1632 份文件与旧清单一致。沿用镜像与端口，仅更新 Web 只读挂载，Compose 使用 `up -d --no-deps --no-build --pull never --wait web`。
+- 新 Web 实例 `285ee708ba0d` 健康。含兼容资源的 1719 个文件、50 个 HTTP 资源及 10 条路由核验通过。其余八个实例未变，录制器 `a28314ac2600` 启动时间、挂载和 0 次重启均不变。未操作 Worker、API、数据库或录制器。
+- 本机证据在 `data/releases/precision-web-1554c6ce/web.verified.json`。回退包及配置已核对，未执行回退。如需回退，须在发布锁内重查版本、门禁和挂载，按同目录 `web.rollback.json` 只回退 Web。真实登录后交互未复测。

@@ -1411,7 +1411,7 @@ tasks:
     preview_20261228: bdc8c58c 合入，首场自然实播只读跟踪待样本，详见 docs/development/M1-05.md。
     remaining: 待 M1-02 正式通过、符合条件的双平台真实长场封装与独立重建、业务卷故障和长场资源验证、逐文件依赖与回放、CAP-10、DB-08、AT-014。封装超限、空间不足或证据存疑时保留。真实回收仍须单独授权。
   M1-06:
-    web_ui_332: 调用记录为状态和用量预留列宽，费用与来源分行。仅离线，未部署。见 docs/development/web-ui-332.md。
+    web_ui_332: 调用记录为状态和用量预留列宽，费用与来源分行。已随 1554c6ce 发布本机 Web，发布记录见 docs/development/web-precision-20261229.md。见 docs/development/web-ui-332.md。
     credential_migration_20261229: 本机新增三家财经凭据 V1，DeepSeek 沿用 V1。四家六项回读一致，清理四个源文件。财经适配器实际加载与调用待验。见 docs/development/M1-06/provider-migration-20261229.md。
     d09_release_20261229: 三台 Worker 切换后，ASR、Flash、Pro、共享凭据发布与加载标记分别为 1、2、2、1，真实调用、轮换及供应商对账另验。见 docs/development/M1-transition-20261229.md。
     handoff_20261229: 共享凭据与各服务独立价目轮换离线验证通过，实账待验。见 docs/development/M1-14.md。
@@ -1441,7 +1441,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-328.md, docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
     evidence: [docs/development/M1-live-reading-quality.md, docs/development/M1-07-finance-focus.md, docs/development/M1-unattended-20261229.md, docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-07-gap-20261228.md, docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
-    web_ui_332: 取消更多详情加宽，保留三区定位与长文放大。仅离线，未部署。见 docs/development/web-ui-332.md。
+    web_ui_332: 取消更多详情加宽，保留三区定位与长文放大。已随 1554c6ce 发布本机 Web，发布记录见 docs/development/web-precision-20261229.md。见 docs/development/web-ui-332.md。
     list_performance_20261228: 0bae7c11 已独立发布本机 API 和 Web。18,537 条任务，含统计首页 HTTP 五次中位数从 4645 降至 924 ms，同库交替实测从 1421 降至 719 ms。默认页、第二页及不含统计的对照组结果一致。
     task_drawer_20261228: UI-037 更多详情导航随宽度及滚动更新，调用结算状态单行，窄屏全屏。7d408704 已于 21:32 独立部署本机 Web，六种宽度合成回归、49 项资源摘要及五个入口通过，其他八个实例不变。登录态与真机待验。见 docs/development/M1-08/task-center.md。
     pending_review_20261228: UI-037 ef46d8f2 已部署本机 API 和 Web。旧时间轴 3 条核验归档，8 条已补交保留原响应待核，1 条交付待核。无额外调用。测试范围和实查见 docs/development/M1-08.md。
@@ -1574,7 +1574,7 @@ tasks:
       - docs/architecture/capture-media.md
       - docs/ai/ai-workflows.md
   M3-00:
-    web_ui_332: 移除桌面目录单独收起功能，保留专注模式和窄屏入口。仅离线，未部署。见 docs/development/web-ui-332.md。
+    web_ui_332: 移除桌面目录单独收起功能，保留专注模式和窄屏入口。已随 1554c6ce 发布本机 Web，发布记录见 docs/development/web-precision-20261229.md。见 docs/development/web-ui-332.md。
     status: passed
     history: docs/history/progress/M3-00.yaml
     acceptance:
@@ -1591,7 +1591,7 @@ tasks:
       - apps/web/src/pages/PromptsPage.test.tsx
       - apps/web/scripts/test_prompts_browser.py
   M3-01:
-    prompt_dialogs_1229: 模型费用按来源分行，模型参数与人工对照分区，A/B 评测标明版本和两次调用共用的费用上限。PT-003、PT-010 已做离线浏览器检查，未部署。见 docs/development/M3-01/report.md。
+    prompt_dialogs_1229: 模型费用按来源分行，模型参数与人工对照分区，A/B 评测标明版本和两次调用共用的费用上限。PT-003、PT-010 已做离线浏览器检查，已随 1554c6ce 发布本机 Web，发布记录见 docs/development/web-precision-20261229.md。见 docs/development/M3-01/report.md。
     reading_quality_329: 四模板已发布，三台 Worker 已部署。评测已结束，36 单占用 1.59601688 元，含上限核账 0.31316800 元。五场只读计划通过，实际重算另计。 见 docs/development/M3-01/quality-delivery-1229.md。
     status: in_progress
     task_center_321: 已接入当前版本的正式使用与评测任务入口，离线核对目录和模板返回。真实历史与样本侧定位待验。见 docs/development/M1-08/task-center.md。
@@ -1694,7 +1694,7 @@ tasks:
       evidence: [AGENTS.md, START-HERE.md, docs/development/coding-standards.md, docs/development/open-source.md, docs/development/delivery-plan.md]
     evidence: [docs/development/alignment-334.md]
   M0-08:
-    web_precision_20261229: UI-040 常规时间简化到分钟，费用按量级显示，账单可查精确值。验收和发布记录见 docs/development/web-precision-20261229.md。
+    web_precision_20261229: UI-040 常规时间简化到分钟，费用按量级显示，账单可查精确值。1554c6ce 已在本机独立发布 Web，14 组浏览器回归通过，其他八实例不变。见 docs/development/web-precision-20261229.md。
     tab_layout_20261229: UI-040 取代上版徽标及阴影，桌面标签整格对齐、悬停显示关闭、切换菜单标明标签。test_read_feedback.py 合成 Chrome 390、990、1440 宽，test_tab_navigation.py 四档宽度，导航搜索与文档 23 项、Ruff、ESLint、tsc、Vite 通过。16:05 本机 Web 7a0a29f3 → 1272689b，四次保护检查无保护对象，其他八实例未变。1547 个文件、49 个 HTTP 资源及 10 条路由通过。见 data/releases/tabs-web-1272689b/web.verified.json 和 web.rollback.json。真实触控板手感待验。
     tab_boundary_20261229: UI-040 标签区固定分隔线与阴影、搜索与切换菜单短分隔线、数量徽标。合成 Chrome test_read_feedback 390、1440 宽及 15 项导航搜索单测、Ruff、ESLint、tsc 和构建通过。15:57 本机 Web 563cf967 → 7a0a29f3，四次保护检查均无保护对象，其余八实例不变，1504 个文件、49 个 HTTP 资源及 10 条路由核验通过。见 data/releases/tabs-web-7a0a29f3/web.verified.json 和 web.rollback.json。真实设备手感待验。
     tab_scroll_20261229: UI-040 应用标签自适应收窄、滚轮横移、切换菜单显示未完整露出的数量。离线 Chrome test_read_feedback.py、test_tab_navigation.py 通过，覆盖 320、390、820、1440 宽。WorkspaceNavigation 和 CommandPalette 15 项、docs:check 8 项、ESLint、tsc 和 Vite 通过。真机触控板待验。 15:52 本机 finintel-demo Web 0691ef5d → 563cf967，门禁四次无保护对象，核对 1461 个文件、49 个 HTTP 资源、10 条路由和健康状态，其余八实例不变。证据及回退见 data/releases/tabs-web-563cf967/web.verified.json 和 web.rollback.json。
@@ -1713,7 +1713,7 @@ tasks:
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，直播分析按 ADR-330 撤下手动重做。
     remaining: ADR-326 P0-05 登录后隔离模拟快照 503、403 及真实恢复通过。后续核对导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。已验临时 PG17 合成分页与费用排序，仍待核实大集合开销。登录后的真实长场原句、实际版本与自动恢复、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
-    web_ui_332: 重点收藏箭头仅显示图标时为正圆。仅离线，未部署。见 docs/development/web-ui-332.md。
+    web_ui_332: 重点收藏箭头仅显示图标时为正圆。已随 1554c6ce 发布本机 Web，发布记录见 docs/development/web-precision-20261229.md。见 docs/development/web-ui-332.md。
     web_regression_20261229: f5069210 已独立发布 Web。补齐 rail_preview_20261229 的 9 项单测和 3 组浏览器回归，修复返回进度弹窗时的焦点恢复。最终 1571 项单测、14 组离线 Chrome 全通过。实场、真机与其他验收状态不变。见 docs/development/web-regression-20261229.md。
     rail_preview_20261229:
       scope: UI-042。d0c5b1df 已部署本机 Web。预览时间单独标注，悬停静止 2.6 秒自动收起，拖动和键盘缺口说明保留。字幕仍按实际播放位置显示。
