@@ -73,15 +73,14 @@ export function TabSwitcher({
         <Button
           variant="ghost"
           size="compact"
-          className="h-11 self-center px-2 md:h-8 md:w-16 md:gap-1 pointer-coarse:min-w-11 pointer-coarse:h-11"
+          className="h-11 self-center px-2 md:h-8 whitespace-nowrap md:w-24 md:gap-1 pointer-coarse:min-w-11 pointer-coarse:h-11"
           aria-label={`切换已打开的标签，共${items.length}个${hidden ? `，${hidden}个未完整显示` : ""}`}
           title="查看已打开的标签"
         >
           <span className="md:hidden">已打开 {items.length}</span>
+          <span className="hidden md:inline">标签</span>
           {hidden > 0 && (
-            <span className="hidden rounded-full bg-accent-soft px-1.5 py-0.5 text-xs font-semibold tabular-nums text-accent ring-1 ring-accent/25 md:inline">
-              +{hidden}
-            </span>
+            <span className="hidden text-xs font-medium tabular-nums md:inline">+{hidden}</span>
           )}
           <ChevronDown aria-hidden />
         </Button>

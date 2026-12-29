@@ -476,6 +476,70 @@ function AppTabs({
     return () => list.removeEventListener("wheel", wheel);
   }, []);
 
+  useLayoutEffect(() => {
+    const list = tabList.current;
+    const home = list?.firstElementChild;
+    if (!list || !home || typeof ResizeObserver === "undefined") return;
+
+    // 总览固定在左侧。剩余宽度按完整标签分配，长详情可以占两格。
+    const activeTab = list
+      .querySelector('[aria-selected="true"]')
+      ?.closest<HTMLElement>("[data-sort-tab]");
+    let width = 0;
+    let slots = 0;
+    const resize = () => {
+      const available = list.clientWidth - home.getBoundingClientRect().width;
+      if (available <= 0) return;
+      slots = Math.max(1, Math.floor(available / 140));
+      width = available / slots;
+      list.style.setProperty("--tab-width", `${width}px`);
+      list.style.setProperty("--detail-width", `${(slots >= 3 ? 2 : 1) * width}px`);
+      revealTab(list.querySelector('[role="tab"][aria-selected="true"]'));
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(list);
+    observer.observe(home);
+    if (activeTab) observer.observe(activeTab);
+    resize();
+
+    // 连续滚动中保持跟手，停稳后才对齐，避免两端各露半个图标。
+    let timer = 0;
+    let lastStop = list.scrollLeft;
+    const align = () => {
+      window.clearTimeout(timer);
+      if (
+        !width ||
+        list.scrollLeft <= 0 ||
+        list.scrollLeft >= list.scrollWidth - list.clientWidth
+      ) {
+        lastStop = list.scrollLeft;
+        return;
+      }
+      timer = window.setTimeout(() => {
+        const offset = list.scrollLeft;
+        const direction = Math.sign(offset - lastStop);
+        let slot = Math.round(offset / width);
+        // 鼠标单格滚轮也能前进，不能每次又回到原处。
+        if (Math.abs(slot * width - lastStop) < 1 && Math.abs(offset - lastStop) > 12) {
+          slot += direction;
+        }
+        // 两格宽的详情不能从中间截断。
+        if (activeTab && activeTab.offsetWidth > width + 1) {
+          const middle = Math.round((activeTab.offsetLeft - home.clientWidth) / width) + 1;
+          if (slot === middle || slot + slots === middle) slot += direction;
+        }
+        list.scrollLeft = slot * width;
+        lastStop = list.scrollLeft;
+      }, 140);
+    };
+    list.addEventListener("scroll", align);
+    return () => {
+      observer.disconnect();
+      list.removeEventListener("scroll", align);
+      window.clearTimeout(timer);
+    };
+  }, [currentIdentity]);
+
   // 关闭、恢复、排序后才轮到下一帧。此时用户可能已打开新的菜单或对话框。
   function overlayHasFocus() {
     return document.activeElement?.closest('[role="dialog"], [role="menu"]');
@@ -717,7 +781,7 @@ function AppTabs({
           ref={tabList}
           role="tablist"
           aria-label="应用标签页"
-          className="flex min-w-0 flex-1 items-stretch overflow-x-auto overflow-y-hidden overscroll-x-contain md:border-r md:border-muted/40 md:shadow-[4px_0_6px_-5px_rgba(15,23,42,0.5)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="relative flex min-w-0 flex-1 items-stretch overflow-x-auto overflow-y-hidden overscroll-x-contain md:border-r md:border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           onDragOver={handleTabDragOver}
           onDragLeave={(event) => {
             if (!(
@@ -744,18 +808,15 @@ function AppTabs({
                 role="presentation"
                 data-sort-tab={tab.path}
                 className={cn(
-                  "group relative flex min-w-28 max-w-52 items-center border-r border-border px-3 text-xs transition-[background-color,color] duration-150 ease-out",
-                  !home && !active && "md:min-w-24 md:px-2",
-                  active && "md:shrink-0",
-                  !home && (pinned || dirty) && "md:min-w-28",
-                  !home && pinned && dirty && "md:min-w-32",
-                  wide && "max-w-72",
-                  active ? "max-md:max-w-none max-md:flex-1 max-md:min-w-0" : "max-md:hidden",
-                  active ? "bg-canvas text-ink" : "text-secondary",
-                  !active && "hover:bg-surface-muted",
-                  home &&
-                    "sticky left-0 z-10 shrink-0 bg-sidebar shadow-[4px_0_8px_-6px_rgba(15,23,42,0.28)]",
-                  home && active && "bg-canvas",
+                  "group relative flex shrink-0 items-center gap-1 pr-2 pl-4 text-xs transition-colors",
+                  home
+                    ? "sticky left-0 z-10 w-20 justify-center bg-sidebar px-3"
+                    : wide && active
+                      ? "md:w-(--detail-width)"
+                      : "md:w-(--tab-width)",
+                  active
+                    ? "max-md:min-w-0 max-md:flex-1 bg-canvas font-medium text-accent md:shadow-[inset_0_-2px_currentColor]"
+                    : "text-secondary hover:bg-surface-muted max-md:hidden",
                   draggedTab === tab.path && "opacity-50",
                   dropTarget?.path === tab.path &&
                     dropTarget.side === "before" &&
@@ -787,7 +848,9 @@ function AppTabs({
                   tabIndex={active ? 0 : -1}
                   draggable={!home}
                   className={cn(
-                    "flex min-w-0 flex-1 items-center gap-1.5 truncate text-left",
+                    "flex min-w-0 flex-1 items-center gap-2 truncate text-left",
+                    home && "justify-center",
+                    (pinned || dirty) && "gap-1.5",
                     !home && "cursor-grab select-none active:cursor-grabbing",
                   )}
                   onDragStart={(event) => {
@@ -828,12 +891,19 @@ function AppTabs({
                     type="button"
                     aria-label={`关闭 ${title}`}
                     tabIndex={-1}
-                    className="ml-2 max-md:hidden grid size-5 place-items-center rounded-[4px] text-muted opacity-70 transition-[background-color,color,opacity,transform] duration-150 ease-out hover:bg-surface-muted hover:text-ink active:scale-90 group-hover:opacity-100"
+                    className={cn(
+                      "grid size-5 shrink-0 place-items-center rounded text-muted transition-opacity hover:bg-border hover:text-ink max-md:hidden",
+                      !active &&
+                        "pointer-fine:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+                    )}
                     onClick={() => closeSingleTab(index)}
                   >
                     <X aria-hidden="true" className="size-3.5" />
                   </button>
                 ) : null}
+                {!active && index < tabs.length - 1 && (
+                  <span aria-hidden className="absolute right-0 h-4 w-px bg-border" />
+                )}
               </div>
             );
           })}
@@ -857,12 +927,12 @@ function AppTabs({
           size="iconCompact"
           aria-label="新建搜索标签"
           title="打开全局搜索"
-          className="self-center max-md:hidden pointer-coarse:size-11"
+          className="mx-1 self-center max-md:hidden pointer-coarse:size-11"
           onClick={onSearch}
         >
           <Plus aria-hidden="true" />
         </Button>
-        <span aria-hidden className="hidden h-5 w-px shrink-0 self-center bg-muted/30 md:block" />
+        <span aria-hidden className="hidden h-4 w-px shrink-0 self-center bg-border md:block" />
         <TabSwitcher
           tabList={tabList}
           items={labeledTabs}
