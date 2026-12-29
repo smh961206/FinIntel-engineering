@@ -1706,6 +1706,7 @@ export function Playback({
             />
             <PlaybackOptions
               compact={compact}
+              captionVisible={captionVisible}
               theater={theater}
               toggleTheater={
                 changeModeView && !audio && !fullscreen
