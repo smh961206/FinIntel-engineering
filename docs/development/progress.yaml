@@ -1169,6 +1169,7 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
+    coverage_archive_20261229: c13d7d68 已发布。证据变化与超时允许空闲退避重查，空白末片可在严格核验后只登记前缀。隔离库 11 项通过，双平台各 0/2，自动重查和部分回放待自然异常。见 docs/development/M1-unattended-20261229.md。
     ldx_p0_20261229: 50b337b7 已上线。李大霄 9b49fdcc 独立恢复 128 片，实机网页首中尾及跨片通过，11 卷原件从拒绝变为通过。版本 5 直接封存、无重启遇锁恢复及双平台各两场待验。见 docs/development/M1-unattended-20261229.md。
     unattended_20261229: 原锁占用时保留独立恢复机会，核对终点类型和双轨缺口。待双平台连续场次、回放及断流实证。本机 p0-live-e4e79d5c 已分服务上线，见 docs/development/M1-unattended-20261229.md。
     unified_20261229: 0fa8acbf 新录制器与下播核验已部署，六个监控游标离线，自然实播待验。见 docs/development/release-20261229.md。
@@ -1260,6 +1261,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-03:
+    coverage_archive_20261229: 核对 9b49fdcc 全部 1444 片，474 片无正文合计 2628.150 秒，14 片疑似语音已听辨。录像恢复后正文 65.42%，末尾 10.258 秒另有确认漏转的告别语。保留冻结报告，未付费重跑。见 docs/development/M1-unattended-20261229.md。
     reading_quality_329: 离线验证，未上线。保护词对和整片动作、条件、归属。待核听术语和跨片转写。见 docs/development/M1-live-reading-quality.md。
     ldx_p0_20261229: 9b49fdcc 转写 1444、校对 970、排版 208 成功，41 主题覆盖 970 个有效锚点。音频中间缺 401 毫秒，录像尾部 10258 毫秒未登记为转写音频，冻结后未付费重跑。见 docs/development/M1-unattended-20261229.md。
     unattended_20261229: 同源尾音核验超时仅额外复查一次，持续超时保留未核实范围。待真实补片到转写、校对及账本。本机 p0-live-e4e79d5c 已分服务上线，见 docs/development/M1-unattended-20261229.md。
@@ -1475,6 +1477,7 @@ tasks:
       - backend/tests/integration/test_task_delivery_pg.py
       - backend/src/finintel/runtime/task_timeline.py
   M1-09:
+    coverage_archive_20261229: c13d7d68 已发布。封存异常与转写尾差分别提醒，隔离库通知回归 19 项通过。真实尾差两场各一条，待实际收件与自然解除。见 docs/development/M1-unattended-20261229.md。
     unattended_20261229: e4e79d5c 补授权失效、在播无场次和媒体盘分级预警，109 项离线及 19 项隔离库通过。调度器已上线，真实异常送达及恢复待验。见 docs/development/M1-unattended-20261229.md。
     tail_p0_20261228: 5c92bb12 已发布同场探测时序及收尾过滤，停滞与应录未录均有双平台回归。真实新场次误告警待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     replay_recovery_20261228: 下播前停滞首次提醒增加同场探测复核，本机调度器已发布。修复后自然下播告警待验。见 docs/development/M1-02/ldx-replay-20261228.md。
@@ -1680,6 +1683,7 @@ tasks:
     completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
     remaining: ADR-326 P0-05 登录后隔离模拟快照 503、403 及真实恢复通过。后续核对导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。已验临时 PG17 合成分页与费用排序，仍待核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
+    coverage_archive_20261229: 87b7c251 与 1c95d8cb Web 已上线，合并阶段与覆盖，实场 5/5、三个缺口、定位末片及跨片可播。345 项回归和五组合成 Chrome 验证通过，移动真机待验。见 docs/development/M1-unattended-20261229.md。
     reading_quality_329: 离线验证，未上线。精简纯应答生成说明，保留定位和引语。待实际页面回看。见 docs/development/M1-live-reading-quality.md。
     ldx_p0_20261229: 457feccd Web 已上线。实场核对进度弹窗不再闪简版，已发布报告读取失败可重读。231 项回归、5 组 Chrome 合成及本机真实回放通过，移动真机待验。见 docs/development/M1-unattended-20261229.md。
     verification_history_20261229: e694d796 本机 Web 已发布。录制核验分栏，AI 历史展开去重并分列执行次数与任务数。合成回归通过，真机与实播交互待验。见 docs/development/ADR-326-P1-reading.md。
