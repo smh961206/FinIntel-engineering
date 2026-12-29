@@ -1262,6 +1262,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-03:
+    empty_gain_20261229: 71d1fd79 已合入。9b49fdcc 的 474 片未发现可靠漏转讲解。两片增益前后音频相同，修复通过 73 项离线和 9 项隔离库测试。实时 Worker 未切换，待实播核对请求和账单。 见 docs/development/M1-unattended-20261229.md。
     late_tail_20261229: 本机已上线。新增尾片复用同清单来源及 ASR 身份，保留旧冻结，未知费用先对账。9b49fdcc 只读验得 10.217 秒，余 41 毫秒未补。待新实播补片与校对、分段核账。 见 docs/development/M1-unattended-20261229.md。
     coverage_archive_20261229: 核对 9b49fdcc 全部 1444 片，474 片无正文合计 2628.150 秒，14 片疑似语音已听辨。录像恢复后正文 65.42%，末尾 10.258 秒另有确认漏转的告别语。保留冻结报告，未付费重跑。见 docs/development/M1-unattended-20261229.md。
     reading_quality_329: 离线验证，未上线。保护词对和整片动作、条件、归属。待核听术语和跨片转写。见 docs/development/M1-live-reading-quality.md。
@@ -1760,6 +1761,7 @@ tasks:
     evidence: [docs/development/M1-transition-20261229.md]
     remaining: ADR-326 增量待验，核验服务、提示词与词库的主操作、评测样本及版本反馈。UI-044 三类工程与下播提速。逐项核验 decisions 范围，并保留原任务验收。
   M1-14:
+    empty_gain_20261229: 增益去重仅批 1 已切换。交接期两项独立评测失败，费用已入账但复验仍为 3。保留 pending，批 2 与主 Worker 暂缓。 见 docs/development/M1-unattended-20261229.md。
     late_tail_20261229: 本机已上线。三台按批 1、批 2、主分别排空检查与交接，真实在途和积压续接待验。 见 docs/development/M1-unattended-20261229.md。
     ldx_p0_20261229: 本机三台 Worker 按批 1、批 2、主逐台排空交接。快照各 21586 项，总量稳定，无在途、积压和未结，空闲交接不计真实续接。见 docs/development/M1-unattended-20261229.md。
     unattended_20261229: 批量过期租约遇锁让行，保留按代次复核及费用阻断。待真实在途、积压和费用核对。本机 p0-live-e4e79d5c 已分服务上线，见 docs/development/M1-unattended-20261229.md。
