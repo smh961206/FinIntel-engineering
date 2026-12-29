@@ -40,3 +40,7 @@ MYPYPATH=tests python -m mypy src/finintel/ai/prompt_review.py src/finintel/entr
 ### 15:30 对账更新
 
 调度方获授权按 ADR-241 保守入账。只读复核 27 日 PT-026 预留已转 settled，账本 82b37018-d41e-408b-9db0-eec240065d08 为 reconciled，金额 0.08264000 元，实际供应商费用仍不可确认。与前五笔合计 0.12572064 元，不重复计算。独立整场评测 502e4603 在 181.758 秒后也出现 UNKNOWN_EXTERNAL，触发停止条件，未再建单、重发或发布。整场评测费用另计。
+
+### 调度结果补记
+
+以上保留各次评测当时的状态。两笔未知预留均已获逐笔批准按上限记账，未重发。校对 V5 已发布，其余三项保留原版。最终记录见[五场交付](quality-delivery-1229.md)。
