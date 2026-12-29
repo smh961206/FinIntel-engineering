@@ -1450,7 +1450,7 @@ tasks:
     remaining: 八区概况版已上线。财经凭据本机可读，正式业务适配器的逐进程加载和真实调用待验，补验实账边界、来源追溯、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
     evidence: [docs/development/M1-06/settings-repair-20261229.md, docs/development/M1-06/system-settings-20261229.md, docs/development/M1-06/settings-20261229.md, docs/development/M1-03/retry-evidence-20261228.md, docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
-    summary_recovery_334: Web 6e44e86f 已上线，在后续 e758a521 复验 27 日和 29 日午场，分别可读 34 章和 25 章。后端 d814bf2c 已通过离线回归、隔离 PG17 验证并部署到本机 API、Scheduler 和三台 Worker。12 月 29 日 22:35 三台均通过空闲交接和合成场次验证。未调用付费 API，未做评测、建草稿或重算历史场次。自然新场整场质量与真实失败接续待验。见 docs/development/M1-07-summary-recovery-1229.md。
+    summary_recovery_334: Web 6e44e86f 恢复阅读，e758a521 复验通过。12 月 29 日 22:54 在已部署的 a2ed4373 实际打开 27 日、29 日午场，34 章和 25 章的卡片、待补全说明、搜索与复制通过，报告版本及正文未变。旧版也存在的 320 像素播放菜单遮字幕断言未通过。后端 d814bf2c 已部署，三台 Worker 通过空闲交接与合成场次验证。未新增付费调用、评测、草稿或重算。自然新场质量与真实失败接续待验。见 docs/development/M1-07-summary-recovery-1229.md。
     late_tail_20261229: 本机已上线。新增正文按原预算生成新整场版本，等待校对交接，空结果、仅覆盖变化或历史冻结不自动重算。隔离库复测两版及引用，待实播首次与迟到修订。 见 docs/development/M1-unattended-20261229.md。
     reading_quality_329: 整场 V36 已发布。五份新报告已回读，共 3875 条引用。三份有正式概览和详述，27 日午、29 日午为标注汇编。未执行新直播质量验收。 见 docs/development/M3-01/quality-delivery-1229.md。
     finance_focus_328: PT-010 1.3.8 和财经短稿已做离线对照，六场只读核对输入范围及历史展示。本机代码已部署，模板未切换，真实成稿待验。见 docs/development/M1-07-finance-focus.md。

@@ -20,6 +20,7 @@
 |---|---|---|---|
 |M1-07，关联 M1-04、M1-11，Web `6e44e86f`|直播详情的总结、时间轴|两场从只显示开头恢复到下表的章节数量，末章可搜索。见 [ADR-334](../adr/ADR-334.md)|已独立部署 Web。在后续 Web `e758a521` 再次登录复核通过|
 |M1-07，新自动整场生成与接续|整场任务、报告来源和冻结引用|已验步骤保留，综合修复次数跨请求共享，缺项登记不会提前显示已恢复。见下方回归|后端 `d814bf2c` 已在本机上线，运行包的合成输入验证通过。真实新场质量待验|
+|M1-07，章节摘要排版，Web `a2ed4373`|直播详情的总结、检索与复制|复用整场专题卡片，保留待补全说明。27 日 34 章、29 日 25 章均逐章核对|主线 `2a2a9a62`，已单独部署 Web 并登录实测两场，见下方记录|
 
 ### 已发布历史内容的浏览器验收
 
@@ -113,3 +114,14 @@ tests/test_worker_charge_resume_stages.py
 本机凭据在 `data/releases/summary-recovery-d814bf2c/delivery-334.json`、`worker-baseline-2.json` 和对应的 `<服务>.verified.json`。API 以 `summary-recovery-d814bf2c-r2` 的凭据为准。汇总表中的 Scheduler 源码摘要和完成时间指本次总结更新，最终实例的全量源码摘要另见 `live-resume-9c3100d5/scheduler.verified.json`。无需迁移。回退须先核对最新挂载，在发布锁内复查门禁并逐台排空，保留并行更新和已冻结任务，使用匹配的 `<服务>.rollback.json`，不得用早期整包覆盖后续修复。
 
 待验项为后续符合授权的自然新场。按真实任务核对综合策略、概览和详述是否完整、失败后接续及原文引用、报告可读性、时延和费用。部署验收不计作新场质量通过。
+
+### 章节摘要排版和两场实测
+
+12 月 29 日追加授权优化章节排版并部署，不修改报告、提示词或生成流程。对应 AT-005、UI-038。原有章节使用普通分节，完整总结使用专题卡片。按[直播阅读规范](../design/ui-ux/live.md)在 `summaryLayout.ts` 单独标识纯章节版，`LiveSummary.tsx` 共用专题卡片，保留章数、待补全提示和单列阅读。正常总结的专题仍按可用宽度排列。编号拆成色块后，复制整行再搜索曾漏掉结果，已在 `ReadingNavigation.tsx` 保留连续标题匹配，`LiveSummary.test.tsx` 覆盖 32 节和 42 节、检索、复制、去重及普通专题。
+
+- 在 apps/web 执行 `pnpm lint`、`pnpm typecheck`、`pnpm docs:sync`、`pnpm api:check`、改动文件的 `pnpm exec prettier --check` 和 `pnpm exec vite build` 均通过，现行清单未变。构建有包体积提醒。`pnpm exec vitest run --maxWorkers=1` 通过 104 个文件共 1639 项。在 backend 执行 `.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/test_web_current.py` 通过 4 项。
+- `bash apps/web/scripts/check_ui.sh` 14 组通过，52 个运行资源与发布包逐字节一致。`test_summary_brief_browser.py` 用隔离 Chrome 和合成内容验证 390、1440 宽度的正常总结，两组通过。另跑 `test_live_lookup.py` 在 320 宽度因播放选项遮挡字幕断言退出 1，原线上包 `settings-design-a8c74b75` 在同一断言复现。该脚本后续项目未执行，暂缓播放器问题。
+- 持发布锁核对主线 `scripts/check_live_recovery.py --service web`，准备、切换前后均无受保护对象。仅以 `--no-deps --no-build --pull never` 更新 Web，`d7c325a8ec5a` → `3415bdecf7ad`。22:53:50 核对 2189 个静态文件、52 个 HTTP 资源及 17 条路由，服务健康。其余八个实例未变，录制器 `4757334966c0` 的启动时间、挂载、重启计数 0 均未变化。
+- 22:54:11 用隔离 Chrome 实际登录本机，打开上表两场。对 1440、820、390、320 像素四种视口逐章核对单列、绿橙交替编号、浅底、虚线、分点正文和横向溢出，均通过。两场末章单独搜索和带编号整行搜索均定位到正文。点击复制并在页面内存核对首末章、编号总数及待补全提示，未写系统剪贴板。业务写请求和页面错误均为 0。窄屏为浏览器模拟。
+- 22:53:27 至 22:54:27 只读复核两份 V2 版本及正文摘要未变，模型运行、账本、预留、评测、提示词版本、整场任务均无新增。本机 `data/releases/chapter-cards-a2ed4373/` 保存 `web.verified.json` 和 `article-verify.json`。无迁移。如需回退，先持锁复查门禁与当前挂载，按同目录 `web.rollback.json` 仅回退 Web，保留后续并行更新。
+- 无凭据快照的 `scripts/validate_final_design.py` 和 12 项任务上下文用例通过。合跑 `scripts/test_ui_docs.py` 与 `scripts/test_adr_relations.py` 时通过 10 项，决策关系索引测试失败 1 项。`scripts/adr_relations.py --check` 同样停在 `docs/adr/relations.md` 第 145 行。原始主线将系统设置 ADR-336 与两份既有决定的关系登记为「补充」，检查器只识别「局部修订」和「明确替代」。本次未更改该索引或校验器，保留待处理。
