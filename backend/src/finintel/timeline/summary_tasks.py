@@ -443,7 +443,7 @@ class SummaryStage:
         async with self.handler.stack.runtime.database.session() as db:
             if (
                 await self.handler.allowed(db, self.coverage.session_id, False) != self.plan.content
-                or await ready_coverage(db, self.coverage.session_id, frozen=True) != self.coverage
+                or await ready_coverage(db, self.coverage.session_id) != self.coverage
             ):
                 raise TaskSuperseded("总结授权或冻结输入已变化")
             stage = self.plan.draft.semantic_inputs.get("summary_stage")
@@ -928,8 +928,7 @@ class SummaryStage:
                 or task.content_id != self.plan.content
                 or await self.handler.allowed(db, self.coverage.session_id, False, lock=True)
                 != self.plan.content
-                or await ready_coverage(db, self.coverage.session_id, lock=True, frozen=True)
-                != self.coverage
+                or await ready_coverage(db, self.coverage.session_id, lock=True) != self.coverage
             ):
                 raise ValueError("总结发布基线已变化")
             if self.chapter_plan is not None:

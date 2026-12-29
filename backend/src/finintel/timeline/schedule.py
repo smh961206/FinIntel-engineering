@@ -61,7 +61,7 @@ async def schedule_page(
             ~non_synthetic.exists(),
             ~pending_archive(LiveSession.id).exists(),
             ~pending_audio(LiveSession.id).exists(),
-            ~pending_text(LiveSession.content_id).exists(),
+            ~pending_text(LiveSession.content_id, wait_layout=True).exists(),
             ~busy.exists(),
             ~manual.exists(),
             select(TranscriptSegment.id)

@@ -1,4 +1,4 @@
-"""D09-12 现状评估。用合成行执行阅读投影、冻结和 PT-010 调度，不连接数据库。"""
+"""D09-12 回归。用合成行执行阅读投影、冻结和 PT-010 调度，不连接数据库。"""
 
 import asyncio
 from dataclasses import replace
@@ -77,6 +77,9 @@ class SessionFixture:
             snapshot("PT-004"),
             global_layer=summary.global_layer,
             finance_layer=summary.finance_layer,
+        )
+        self.stack.prompts.published_snapshot = AsyncMock(
+            side_effect={"PT-004": rebuild, "PT-010": summary}.__getitem__
         )
         monkeypatch.setattr(self.handler, "allowed", AsyncMock(return_value=self.content))
         monkeypatch.setattr(
@@ -210,17 +213,18 @@ def case(monkeypatch: pytest.MonkeyPatch) -> SessionFixture:
     return SessionFixture(monkeypatch)
 
 
-def test_current_first_summary_waits_for_layout_but_same_request_resumes(
+def test_first_summary_runs_during_layout_and_same_request_resumes(
     case: SessionFixture,
 ) -> None:
     case.running = LAYOUT
-    # 517d6130 的已知缺口。D09-12 落地时改断言为允许首次分章。
-    with pytest.raises(ValueError, match="仍有在途文字任务"):
-        asyncio.run(transcript_final.freeze_report(case.stack, case.session))
-    assert case.plan() is None
-    case.running = None
+    frozen = asyncio.run(transcript_final.freeze_report(case.stack, case.session))
     first = case.plan()
     assert first
+    assert first.frozen == frozen
+    case.running = None
+    completed = case.plan()
+    assert completed
+    assert completed.draft.idempotency_key() == first.draft.idempotency_key()
     assert first.draft.semantic_inputs["request_key"] == "chapter_page:0"
     case.records.append(_task(first, "RUNNING"))
     case.running = LAYOUT
@@ -351,8 +355,16 @@ def test_changed_evidence_invalidates_frozen_summary_before_request_and_publish(
     assert first.draft.idempotency_key() != updated.draft.idempotency_key()
 
 
-@pytest.mark.parametrize(("running", "reason"), [(LAYOUT, "TEXT"), (None, "DISPATCH")])
-def test_current_progress_attributes_layout_only_wait_to_text(
+@pytest.mark.parametrize(
+    ("running", "reason"),
+    [
+        (LAYOUT, "DISPATCH"),
+        ("live_segment.correct", "TEXT"),
+        ("live_segment.asr", "TEXT"),
+        (None, "DISPATCH"),
+    ],
+)
+def test_summary_progress_waits_only_for_text_changes(
     case: SessionFixture, running: str | None, reason: str
 ) -> None:
     view = LiveAnalysisProgress(

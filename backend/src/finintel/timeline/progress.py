@@ -33,7 +33,7 @@ from finintel.task_stages import STAGE_LABELS, task_stage, task_stage_clause
 from finintel.transcription.provenance import correction_source
 from finintel.transcription.reading_query import current_layouts
 
-from .closeout import pending_archive, pending_audio, pending_text
+from .closeout import SUMMARY_TEXT_KINDS, pending_archive, pending_audio, pending_text
 from .coverage import AUDIO_CLOCK_NOTE, _duration, _merge, _subtract, verified_empty_asr
 from .summary_view import (
     LOCAL_ASSEMBLY_NOTE,
@@ -370,9 +370,7 @@ async def closeout_wait(
         return
     now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
     waiting_kinds = (
-        "live_segment.asr",
-        "live_segment.correct",
-        "transcript.reading_layout",
+        *SUMMARY_TEXT_KINDS,
         "live.analysis",
         "live.summary",
     )
@@ -417,7 +415,7 @@ async def closeout_wait(
     elif not view.task_id:
         if await db.scalar(pending_text(content)):
             view.summary_wait_reason = "TEXT"
-            view.summary_message = "正在等待直播转写、逐字稿校对和语义分段收尾。"
+            view.summary_message = "正在等待直播转写和逐字稿校对收尾。"
         elif view.transcript_bps in (None, 0):
             # 所有自动文字任务都已结束却没有可用正文。不能反复用“等待收尾”
             # 掩盖输入缺失，也不自动追加第三次付费识别。
@@ -612,13 +610,7 @@ async def read_progress(
     if view.summary_state in ("WAITING", "PROCESSING") and view.summary_wait_reason != "RECONCILE":
         await closeout_wait(db, session, content, view)
         if view.summary_wait_reason in ("DISPATCH", "CONTINUE", "QUEUE"):
-            target = (
-                Task.id == view.task_id
-                if view.task_id
-                else Task.kind.in_(
-                    ("live_segment.asr", "live_segment.correct", "transcript.reading_layout")
-                )
-            )
+            target = Task.id == view.task_id if view.task_id else Task.kind.in_(SUMMARY_TEXT_KINDS)
             age = await db.scalar(
                 select(
                     func.extract("epoch", func.clock_timestamp() - func.max(Task.updated_at))

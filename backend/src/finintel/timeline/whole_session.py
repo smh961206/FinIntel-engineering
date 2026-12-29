@@ -184,9 +184,7 @@ class WholeSessionRunner:
         summary = await self.stack.prompts.historical_snapshot(
             "PT-010", version_ids(versions.get("PT-010"))
         )
-        frozen = await freeze_report(
-            self.stack, self.session, rebuild=rebuild, summary=summary, recheck=True
-        )
+        frozen = await freeze_report(self.stack, self.session, rebuild=rebuild, summary=summary)
         if frozen.digest != self.spec.get("digest"):
             raise TaskSuperseded("下播总结输入已变化")
         async with self.stack.runtime.database.session() as db:
@@ -245,7 +243,7 @@ class WholeSessionRunner:
             _, head = await report_current(db, self.session, self.content)
             if (head.id if head else None) != self.base:
                 raise TaskSuperseded("下播总结基线已变化")
-            if await ready_coverage(db, self.session, frozen=True) != self.frozen.coverage:
+            if await ready_coverage(db, self.session) != self.frozen.coverage:
                 raise TaskSuperseded("下播覆盖已变化")
 
     def _total_steps(self) -> int:
@@ -396,10 +394,7 @@ class WholeSessionRunner:
                 async def publish(db: Any) -> UUID:
                     assert self.frozen is not None
                     assert self.content is not None
-                    if (
-                        await ready_coverage(db, self.session, lock=True, frozen=True)
-                        != self.frozen.coverage
-                    ):
+                    if await ready_coverage(db, self.session, lock=True) != self.frozen.coverage:
                         raise TaskSuperseded("下播覆盖已变化")
                     if (
                         await self.handler.allowed(db, self.session, False, lock=True)

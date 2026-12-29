@@ -96,17 +96,18 @@ async def _run() -> None:
             await db.flush()
             with pytest.raises(ValueError, match="在途"):
                 await ready_coverage(db, session)
-            # 冻结后 PT-026 只产生独立阅读断点，原始转写与校对仍会影响报告。
+            # 首次冻结与复核时 PT-026 只产生独立阅读断点，原始转写与校对仍会影响报告。
             for kind in ("live_segment.asr", "live_segment.correct", "transcript.reading_layout"):
                 waiting.kind = kind
                 await db.flush()
-                with pytest.raises(ValueError, match="在途"):
-                    await ready_coverage(db, session)
-                if kind == "transcript.reading_layout":
-                    assert await ready_coverage(db, session, frozen=True, lock=True) == coverage
-                else:
-                    with pytest.raises(ValueError, match="在途"):
-                        await ready_coverage(db, session, frozen=True, lock=True)
+                for lock in (False, True):
+                    if kind == "transcript.reading_layout":
+                        assert await ready_coverage(db, session, lock=lock) == coverage
+                        with pytest.raises(ValueError, match="在途"):
+                            await ready_coverage(db, session, wait_layout=True, lock=lock)
+                    else:
+                        with pytest.raises(ValueError, match="在途"):
+                            await ready_coverage(db, session, lock=lock)
             await db.rollback()
         (line,) = coverage.lines
         lines = tuple(

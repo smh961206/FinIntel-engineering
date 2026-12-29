@@ -276,7 +276,7 @@ def test_scanner_resumes_a_failed_v13_chapter_then_dispatches_overview_and_detai
     records: list[Task] = []
     db.scalars.return_value = records
     stack.runtime.database.session.return_value.__aenter__.return_value = db
-    # 同场尚无冻结请求时，排版在途须等待。已有同一摘要与基线后可继续。
+    # 首次派发前新增转写或校对须等待，已有同一摘要与基线后可继续复核。
     db.scalar.side_effect = ["CLOSED", uuid4(), "CLOSED", None]
     assert asyncio.run(handler.plan(live=False, selected=coverage.session_id)) is None
     plan = asyncio.run(handler.plan(live=False, selected=coverage.session_id))

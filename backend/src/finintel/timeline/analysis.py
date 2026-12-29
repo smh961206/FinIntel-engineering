@@ -464,8 +464,6 @@ class AnalysisHandler:
                 session,
                 rebuild=rebuild,
                 summary=summary,
-                # 取得真实输入摘要后再区分首次派发与已冻结任务接续。
-                recheck=True,
             )
         except TranscriptUnavailable:
             # 详情投影会把该终态显示为 UNAVAILABLE；扫描器不再把预期输入缺失
@@ -548,8 +546,7 @@ class AnalysisHandler:
                     )
                 )
             )
-            # 仅同场、同摘要、同发布基线的既有总结可在 PT-026 补尾期间继续。
-            # 首次派发仍与离线报告、进度诊断共用完整的文字收尾门槛。
+            # 首次派发前再次核对冻结期间有无新增转写或校对，纯排版独立推进。
             started = any(
                 spec.get("session_id") == str(session)
                 and spec.get("code") in ("PT-004", "PT-010")
@@ -960,7 +957,7 @@ class AnalysisHandler:
                 or await self.allowed(db, session, True, lock=True) != plan.content
             ):
                 raise ValueError("最终时间轴汇编范围已失效")
-            if await ready_coverage(db, session, lock=True, frozen=True) != plan.frozen.coverage:
+            if await ready_coverage(db, session, lock=True) != plan.frozen.coverage:
                 raise ValueError("最终时间轴覆盖已变化")
             entries = final_timeline_entries(
                 plan.frozen.coverage, plan.finals, policy=FINAL_TIMELINE_POLICY
@@ -1292,7 +1289,7 @@ class AnalysisHandler:
                 return published
             if (
                 not plan.frozen
-                or await ready_coverage(db, session, lock=True, frozen=True) != plan.frozen.coverage
+                or await ready_coverage(db, session, lock=True) != plan.frozen.coverage
             ):
                 raise ValueError("重建窗口已失效")
             return {"output": output, "run_id": str(run)}

@@ -64,9 +64,9 @@ def _key(session_id: UUID) -> str:
 
 
 async def _snapshot(
-    db: AsyncSession, session_id: UUID, *, lock: bool = False, frozen: bool = False
+    db: AsyncSession, session_id: UUID, *, lock: bool = False, wait_layout: bool = False
 ) -> tuple[Coverage, Snapshot, Document | None, DocumentVersion | None]:
-    coverage = await ready_coverage(db, session_id, lock=lock, frozen=frozen)
+    coverage = await ready_coverage(db, session_id, lock=lock, wait_layout=wait_layout)
     flags = (
         await db.scalars(
             select(RecordingRun.process_info).where(RecordingRun.session_id == session_id)
@@ -112,7 +112,7 @@ async def _snapshot(
 async def enqueue_partial_report(runtime: TaskRuntime, session_id: UUID) -> TaskView:
     """显式离线入口。相同覆盖快照复用上次发布任务，迟到结果按新基线建立任务。"""
     async with runtime.database.session() as db:
-        _, spec, _, head = await _snapshot(db, session_id)
+        _, spec, _, head = await _snapshot(db, session_id, wait_layout=True)
         if head and head.input_hash == spec.digest:
             task_id = UUID(head.payload["task_id"])
             existing = await db.get(Task, task_id)
@@ -314,7 +314,7 @@ async def partial_report_review_request(
                 raise ValueError("本场总结授权已失效")
         elif pilot.session_id != session_id:
             raise ValueError("超出单场分析授权")
-        coverage = await ready_coverage(db, session_id)
+        coverage = await ready_coverage(db, session_id, wait_layout=True)
         if not coverage.lines:
             raise ValueError("样本没有可引用的逐字稿")
         source_as_of = datetime.fromisoformat(str(run.input_manifest["as_of"]))
@@ -356,7 +356,7 @@ class PartialReportHandler:
                 raise ValueError("仅允许离线报告")
             spec = Snapshot.model_validate(context.manifest["semantic_inputs"])
             async with self.runtime.database.session() as db:
-                coverage, current, _, _ = await _snapshot(db, spec.session_id, frozen=True)
+                coverage, current, _, _ = await _snapshot(db, spec.session_id)
             if current != spec:
                 raise ValueError("报告输入已变更")
             request = _request(
@@ -399,7 +399,7 @@ class PartialReportHandler:
 async def _publish(
     db: AsyncSession, task_id: UUID, spec: Snapshot, run_id: UUID, output: dict[str, Any]
 ) -> dict[str, object]:
-    coverage, current, doc, head = await _snapshot(db, spec.session_id, lock=True, frozen=True)
+    coverage, current, doc, head = await _snapshot(db, spec.session_id, lock=True)
     if current != spec:
         raise ValueError("覆盖清单或报告基线已变化")
     if not doc:

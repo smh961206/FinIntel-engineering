@@ -133,7 +133,7 @@ async def prepare(db: AsyncSession, sid: UUID, req: LiveReprocessRequest) -> Pre
         report = ReplayReport.model_validate(
             {k: head.payload[k] for k in ReplayReport.model_fields}
         )
-        if report.coverage != await ready_coverage(db, sid):
+        if report.coverage != await ready_coverage(db, sid, wait_layout=True):
             raise RerunNotAllowed("逐字稿或缺口已经变化，请等待自动更新。")
         base = head.id
         extra["report"] = str(base)

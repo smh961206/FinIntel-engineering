@@ -750,9 +750,9 @@ async def automatic_report(
                             assert waiting.summary_wait_reason == "CONTINUE"
                             assert waiting.summary_idle_seconds is not None
                             assert waiting.summary_idle_seconds >= 0
-                    late_layout = i == 2 and not two_pages
-                    if late_layout:
-                        # 已冻结的详述接续、执行与发布期间，排版任务不改变原文、摘要和费用。
+                    parallel_layout = i in (0, 2) and not two_pages
+                    if parallel_layout:
+                        # 首次分章与详述接续、执行和发布期间，排版任务不改变原文、摘要和费用。
                         layout_id = uuid4()
                         async with database.session_factory.begin() as db:
                             db.add(
@@ -767,7 +767,7 @@ async def automatic_report(
                     await execute(False)
                     if i < 2:
                         assert (await client.get(path)).status_code == 204
-                    if late_layout:
+                    if parallel_layout:
                         async with database.session_factory.begin() as db:
                             layout = await db.get(Task, layout_id)
                             assert layout

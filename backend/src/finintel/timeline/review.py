@@ -121,7 +121,7 @@ async def analysis_request(
             raise ValueError("超出单场分析授权")
         manifest = run.input_manifest
         source = tuple(UUID(key) for key in manifest["input_version_ids"])
-        coverage = await ready_coverage(db, sid)
+        coverage = await ready_coverage(db, sid, wait_layout=True)
         lines = tuple(line for line in coverage.lines if line.raw_version_id in source)
         if not lines:
             raise ValueError("未找到历史逐字稿")

@@ -41,14 +41,17 @@ def pending_audio(session: UUID | SQLColumnExpression[UUID]) -> Select[UUID]:
     )
 
 
+# D09-12：PT-026 只写阅读断点，首次冻结和续接均只等待能改动文字的任务。
+SUMMARY_TEXT_KINDS = ("live_segment.asr", "live_segment.correct")
+
+
 def pending_text(
-    content: UUID | SQLColumnExpression[UUID], *, frozen: bool = False
+    content: UUID | SQLColumnExpression[UUID], *, wait_layout: bool = False
 ) -> Select[UUID]:
-    # 首次调度仍等分段收尾。已冻结的报告只消费原稿和校对版本，
-    # PT-026 只写独立的阅读断点，不会改变逐字稿、引用或媒体覆盖。
-    kinds: tuple[str, ...] = ("live_segment.asr", "live_segment.correct")
-    if not frozen:
-        kinds += ("transcript.reading_layout",)
+    # 离线部分报告首次建单、历史复核及人工预览保留原门槛。
+    kinds = (
+        (*SUMMARY_TEXT_KINDS, "transcript.reading_layout") if wait_layout else SUMMARY_TEXT_KINDS
+    )
     # 仅为下播预留而暂停且无在途副作用的任务不能反过来阻塞总结。
     return (
         select(Task.id)
