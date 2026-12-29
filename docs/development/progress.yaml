@@ -1411,7 +1411,7 @@ tasks:
     preview_20261228: bdc8c58c 合入，首场自然实播只读跟踪待样本，详见 docs/development/M1-05.md。
     remaining: 待 M1-02 正式通过、符合条件的双平台真实长场封装与独立重建、业务卷故障和长场资源验证、逐文件依赖与回放、CAP-10、DB-08、AT-014。封装超限、空间不足或证据存疑时保留。真实回收仍须单独授权。
   M1-06:
-    settings_20261229: ADR-326 P1-26～28 完成三个分区的离线实现。70b819f0、7cb3dd61 已通过两组临时 PG17、全站 1583 项前端及 14 组浏览器回归，未上线。配置按发布与加载证据核对，密钥轮换前复核当前会话及影响。日月入账与筛选内调用分开统计，保留待对账、来源、历史计价和未知项。见 docs/development/M1-06/settings-20261229.md。
+    settings_20261229: ADR-326 P1-26～28 完成三个分区的离线实现。70b819f0、7cb3dd61 已通过两组临时 PG17、全站 1583 项前端及 14 组浏览器回归。18:32～18:33 已按 7df1721e 的设置改动依次更新本机 API 和 Web，健康及静态资源核验通过。配置按发布与加载证据核对，密钥轮换前复核当前会话及影响。日月入账与筛选内调用分开统计，保留待对账、来源、历史计价和未知项。见 docs/development/M1-06/settings-20261229.md。
     web_ui_332: 调用记录为状态和用量预留列宽，费用与来源分行。已随 1554c6ce 发布本机 Web，发布记录见 docs/development/web-precision-20261229.md。见 docs/development/web-ui-332.md。
     credential_migration_20261229: 本机新增三家财经凭据 V1，DeepSeek 沿用 V1。四家六项回读一致，清理四个源文件。财经适配器实际加载与调用待验。见 docs/development/M1-06/provider-migration-20261229.md。
     d09_release_20261229: 三台 Worker 切换后，ASR、Flash、Pro、共享凭据发布与加载标记分别为 1、2、2、1，真实调用、轮换及供应商对账另验。见 docs/development/M1-transition-20261229.md。
@@ -1420,7 +1420,7 @@ tasks:
     status: in_progress
     history: docs/history/progress/M1-06.yaml
     requirement_documents: [docs/adr/ADR-159.md, docs/adr/ADR-160.md, docs/adr/ADR-163.md, docs/adr/ADR-179.md, docs/adr/ADR-182.md, docs/adr/ADR-302.md, docs/adr/ADR-326.md, docs/product/simplification.md]
-    remaining: ADR-326 P0-04 登录实测 4 项生效、2 项未配置，真实轮换和调用待验。三个分区改版待上线及登录核对，需实测账单含义、来源及管理入口。已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
+    remaining: ADR-326 P0-04 登录实测 4 项生效、2 项未配置，真实轮换和调用待验。三个分区改版已在本机上线，待登录核对，需实测账单含义、来源及管理入口。已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
     evidence: [docs/development/M1-06/settings-20261229.md, docs/development/M1-03/retry-evidence-20261228.md, docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
     late_tail_20261229: 本机已上线。新增正文按原预算生成新整场版本，等待校对交接，空结果、仅覆盖变化或历史冻结不自动重算。隔离库复测两版及引用，待实播首次与迟到修订。 见 docs/development/M1-unattended-20261229.md。
@@ -1787,7 +1787,7 @@ tasks:
     completed_scope: 在途子项已合并并通过离线回归。博主账号绑定、授权入口、停用确认及监控状态文案。
     remaining: ADR-326 P0-01、02 隔离验证通过，配套录制器已在四类保护对象清零后独立发布。真实换绑和双平台停用未试。后续核对主页添加、列表及授权返回。UI-043 已有子项的离线前置满足，后续实施仍排 R3。平台请求与尝试追溯、通知、授权冲突与容量保护仍待核验，保留全部正式依赖。
   M1-13:
-    settings_20261229: ADR-326 P1-29～30 的服务分区采用按需展开、版本差异与独立加载反馈。提示词和词库的工程联验仍待开展。见 docs/development/M1-06/settings-20261229.md。
+    settings_20261229: ADR-326 P1-29～30 的服务分区采用按需展开、版本差异与独立加载反馈。已随本机 API 和 Web 上线，登录后待验。提示词和词库的工程联验仍待开展。见 docs/development/M1-06/settings-20261229.md。
     d09_release_20261229: 5beb2999 离线比较续批等待与输入组数，未折算真实时延或费用。见 docs/development/M1-transition-20261229.md。
     closeout_20261229: UI-044 已启动跨模块延迟、输入量和重复计费评测。页面联验、真实质量与费用对照待验。见 docs/development/M1-transition-20261229.md。
     branch_audit_20261229: acd189ca 当时仅有离线评估，首次总结仍等排版。见 docs/development/branch-audit-20261229.md。
