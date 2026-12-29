@@ -11,7 +11,7 @@ export function CredentialDialog({
   children,
 }: {
   target: string;
-  name?: string;
+  name?: string | undefined;
   primary?: boolean;
   children: (finish: () => void) => ReactNode;
 }) {
@@ -27,6 +27,7 @@ export function CredentialDialog({
       <DialogTrigger asChild>
         <Button
           size="compact"
+          className="pointer-coarse:min-h-11"
           variant={primary ? "primary" : "secondary"}
           data-service-target={target}
           aria-label={name ? name + " 管理密钥" : "管理密钥"}

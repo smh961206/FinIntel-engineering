@@ -1,6 +1,7 @@
+import { DeepSeekCredentialCard } from "./DeepSeekCredentialCard";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, SlidersHorizontal } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   loadDeepSeekCredential,
@@ -37,6 +38,64 @@ import { runtimeChanges } from "./runtimeChanges";
 import { useOverview } from "./systemQueries";
 import { ServiceRuntimeConfig } from "./ServiceRuntimeConfig";
 
+export function RuntimeAction({
+  service,
+  serviceKey,
+  state,
+  activity,
+}: {
+  service: ServiceCatalogEntry;
+  serviceKey: RuntimeServiceKey;
+  state: RuntimeServiceState | undefined;
+  activity: ExternalServicesState["activity"] | undefined;
+}) {
+  const [edit, setEdit] = useState(false);
+  const saving =
+    useIsMutating({ mutationKey: ["save-draft", "service-runtime-draft:" + serviceKey] }) > 0;
+  const editable =
+    (!!state && state.published.key === serviceKey) || (!state && serviceKey === "deepseek.pro");
+  return editable ? (
+    <Dialog
+      open={edit}
+      onOpenChange={(value) => {
+        if (!saving) setEdit(value);
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button
+          size="compact"
+          data-service-target={serviceKey}
+          aria-label={service.name + " 编辑参数"}
+          className="pointer-coarse:min-h-11"
+        >
+          编辑参数
+        </Button>
+      </DialogTrigger>
+      {edit && (
+        <DialogContent
+          motion="right-sheet"
+          className="w-full sm:w-[min(42rem,100vw)]"
+          onInteractOutside={(event) => event.preventDefault()}
+        >
+          <DialogHeader>
+            <DialogTitle icon={SlidersHorizontal}>{service.name} 参数</DialogTitle>
+            <DialogDescription>
+              发布前可核对差异。关闭后保留本标签内未发布的参数。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            <ServiceRuntimeConfig serviceKey={serviceKey} activity={activity} />
+          </DialogBody>
+        </DialogContent>
+      )}
+    </Dialog>
+  ) : (
+    <span tabIndex={-1} data-service-target={serviceKey} className="text-xs text-warning">
+      配置不完整，暂不可编辑
+    </span>
+  );
+}
+
 function RuntimeRow({
   service,
   serviceKey,
@@ -51,9 +110,6 @@ function RuntimeRow({
   item: ReadinessItem | undefined;
 }) {
   const [draft] = useTabState<unknown>("service-runtime-draft:" + serviceKey, null);
-  const [edit, setEdit] = useState(false);
-  const saving =
-    useIsMutating({ mutationKey: ["save-draft", "service-runtime-draft:" + serviceKey] }) > 0;
   const previous = state?.versions.find(
     (version) => version.key === serviceKey && version.revision === state.loaded_revision,
   );
@@ -61,8 +117,6 @@ function RuntimeRow({
     state && previous && state.loaded_revision !== state.published.revision
       ? runtimeChanges(previous.values, state.published.values)
       : [];
-  const editable =
-    (!!state && state.published.key === serviceKey) || (!state && serviceKey === "deepseek.pro");
   return (
     <div className="px-4 py-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -80,46 +134,12 @@ function RuntimeRow({
               " · 价目 " + state.published.values.price_version}
           </p>
         </div>
-        {editable ? (
-          <Dialog
-            open={edit}
-            onOpenChange={(value) => {
-              if (!saving) setEdit(value);
-            }}
-          >
-            <DialogTrigger asChild>
-              <Button
-                size="compact"
-                data-service-target={serviceKey}
-                aria-label={service.name + " 编辑参数"}
-                className="pointer-coarse:min-h-11"
-              >
-                编辑参数
-              </Button>
-            </DialogTrigger>
-            {edit && (
-              <DialogContent
-                motion="right-sheet"
-                className="w-full sm:w-[min(42rem,100vw)]"
-                onInteractOutside={(event) => event.preventDefault()}
-              >
-                <DialogHeader>
-                  <DialogTitle icon={SlidersHorizontal}>{service.name} 参数</DialogTitle>
-                  <DialogDescription>
-                    发布前可核对差异。关闭后保留本标签内未发布的参数。
-                  </DialogDescription>
-                </DialogHeader>
-                <DialogBody>
-                  <ServiceRuntimeConfig serviceKey={serviceKey} activity={activity} />
-                </DialogBody>
-              </DialogContent>
-            )}
-          </Dialog>
-        ) : (
-          <span tabIndex={-1} data-service-target={serviceKey} className="text-xs text-warning">
-            配置不完整，暂不可编辑
-          </span>
-        )}
+        <RuntimeAction
+          service={service}
+          serviceKey={serviceKey}
+          state={state}
+          activity={activity}
+        />
       </div>
       {changes.length > 0 && (
         <details className="mt-2 text-xs leading-5">
@@ -137,7 +157,13 @@ function RuntimeRow({
   );
 }
 
-export function RuntimePage({ data }: { data: ExternalServicesState }) {
+export function RuntimePage({
+  data,
+  sources,
+}: {
+  data: ExternalServicesState;
+  sources: ReactNode;
+}) {
   const client = useQueryClient();
   const overview = useOverview();
   const rules = overview.data?.limits;
@@ -198,15 +224,12 @@ export function RuntimePage({ data }: { data: ExternalServicesState }) {
       <section className="surface-panel divide-y divide-border">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
           <PanelHeading icon={SlidersHorizontal}>运行配置</PanelHeading>
-          {configured && (
-            <Link
-              to="/settings/providers"
-              className="inline-flex items-center text-xs text-accent hover:underline pointer-coarse:min-h-11"
-            >
-              管理密钥
-            </Link>
-          )}
         </div>
+        {shared.isSuccess && !shared.isPaused && (
+          <div className="px-4">
+            <DeepSeekCredentialCard data={data} />
+          </div>
+        )}
         {shared.isError || shared.isPaused ? (
           <div className="p-4">
             <ReadFailure name="共享密钥" retry={() => void shared.refetch()} />
@@ -216,9 +239,6 @@ export function RuntimePage({ data }: { data: ExternalServicesState }) {
         ) : !configured ? (
           <div className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
             <p>配置 DeepSeek 共享密钥后，可发布转写和文本服务参数。</p>
-            <Button size="compact" asChild variant="primary">
-              <Link to="/settings/providers?service=deepseek">配置密钥</Link>
-            </Button>
           </div>
         ) : runtime.isError || runtime.isPaused || !services.length ? (
           <div className="p-4">
@@ -254,18 +274,7 @@ export function RuntimePage({ data }: { data: ExternalServicesState }) {
         )}
       </section>
       <section className="surface-panel divide-y divide-border text-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-          <div className="space-y-1">
-            <h3 className="font-medium">财经数据来源</h3>
-            <p className="text-xs text-secondary">
-              A 股 · {data.a_share_provider === "hithink" ? "同花顺" : "Tushare"} · 已发布 V
-              {data.published.revision}
-            </p>
-          </div>
-          <Button size="compact" asChild>
-            <Link to="/settings/providers">调整来源</Link>
-          </Button>
-        </div>
+        {sources}
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
           <h3 className="font-medium">场景模型与评测</h3>
           <Button size="compact" asChild>

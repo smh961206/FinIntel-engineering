@@ -711,13 +711,11 @@ it("配置状态页提示缺项，并说明录制仍可使用", async () => {
   render(<App />);
   expect(await screen.findByText("尚未配置共享密钥", {}, { timeout: 5000 })).toBeVisible();
   expect((await screen.findAllByText("配置未齐")).length).toBeGreaterThan(0);
-  expect(screen.queryByRole("link", { name: "A 股数据源 · 管理密钥" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /同花顺.*管理密钥/ })).toBeNull();
   expect(screen.getAllByText("目录或凭据状态不完整，请重新核对")).toHaveLength(2);
   expect(screen.getAllByText(/录制和已有内容仍可使用/).length).toBeGreaterThan(0);
-  expect(screen.getByRole("link", { name: "DeepSeek 密钥 · 管理密钥" })).toHaveAttribute(
-    "href",
-    "/settings/providers?service=deepseek",
-  );
+  expect(screen.getByRole("button", { name: "DeepSeek 密钥 管理密钥" })).toBeEnabled();
+  expect(screen.queryByRole("link", { name: /管理密钥/ })).toBeNull();
   await waitFor(() =>
     expect(screen.getByTestId("config-readiness-trigger")).toHaveAttribute(
       "href",
@@ -763,11 +761,7 @@ it("配置状态直达密钥并还焦，轮换时会话变化则清空输入且�
   const user = userEvent.setup();
   window.history.replaceState({}, "", "/settings/status");
   render(<App />);
-  const source = "DeepSeek 密钥 · 管理密钥";
-  await user.click(await screen.findByRole("link", { name: source }));
-  const target = await screen.findByRole("button", { name: "管理密钥" });
-  expect(target).toHaveFocus();
-  expect(window.location.search).toBe("?service=deepseek");
+  const target = await screen.findByRole("button", { name: "DeepSeek 密钥 管理密钥" });
   await user.click(target);
   const dialog = within(await screen.findByRole("dialog", { name: "设置 DeepSeek 密钥" }));
   const input = dialog.getByLabelText("DeepSeek API Key");
@@ -795,9 +789,24 @@ it("配置状态直达密钥并还焦，轮换时会话变化则清空输入且�
   expect(writes).toBe(0);
   await user.keyboard("{Escape}");
   await waitFor(() => expect(target).toHaveFocus());
-  await user.click(screen.getByRole("link", { name: "返回系统概况" }));
-  expect(await screen.findByRole("link", { name: source })).toHaveFocus();
+  expect(window.location.pathname + window.location.search).toBe("/settings/status");
   expect(JSON.stringify(useLayoutStore.getState())).not.toContain(dummy);
+});
+
+it("旧概况定位仍指向对应按钮，返回后保留焦点且不自动进入密钥表单", async () => {
+  window.history.replaceState(
+    { usr: { from: "config-status" } },
+    "",
+    "/settings/providers?service=deepseek",
+  );
+  render(<App />);
+  const target = await screen.findByRole("button", { name: "管理密钥" });
+  await waitFor(() => expect(target).toHaveFocus());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await userEvent.click(screen.getByRole("link", { name: "返回系统概况" }));
+  const row = await screen.findByRole("button", { name: "DeepSeek 密钥 管理密钥" });
+  await waitFor(() => expect(row).toHaveFocus());
+  expect(window.location.pathname).toBe("/settings/status");
 });
 
 it("拒绝带重复参数的服务定位，绝不自动打开凭据输入", async () => {

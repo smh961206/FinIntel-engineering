@@ -1,3 +1,4 @@
+import type { ApiSchemas } from "../../api/client";
 import { useQuery } from "@tanstack/react-query";
 import { queryKeys } from "../../api/queryKeys";
 import { getHealth, getSnapshot, runtimeMode } from "../../api/session";
@@ -52,4 +53,15 @@ export function useOverview(includeMedia = false) {
     staleTime: 30_000,
     retry: false,
   });
+}
+
+export function verifiedBackup(data: ApiSchemas["SystemOverview"] | undefined) {
+  const record = data?.backup;
+  if (
+    record?.state !== "succeeded" ||
+    !record.finished_at ||
+    record.finished_at !== data?.last_backup_at
+  )
+    return;
+  return record.local_database_verified_at;
 }

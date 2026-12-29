@@ -12,20 +12,19 @@ import {
   type RuntimeServiceKey,
 } from "../../api/externalServices";
 
-type Result = "未配置" | "已保存，待生效" | "已生效" | "配置异常" | "状态待确认";
+type Result = "未配置" | "已保存，待生效" | "已生效" | "本机可读取" | "配置异常" | "状态待确认";
 export type ReadinessItem = {
   target: ServiceTarget;
   title: string;
   status: Result;
   detail: string;
   unavailable?: boolean;
-  savedOnly?: boolean;
   publishedAt?: string | null | undefined;
 };
 
 export function readinessTone(status: Result) {
   if (status === "配置异常") return "danger";
-  if (status === "已生效") return "success";
+  if (status === "已生效" || status === "本机可读取") return "success";
   return "warning";
 }
 
@@ -35,6 +34,7 @@ export const readinessOrder: Record<Result, number> = {
   "已保存，待生效": 2,
   状态待确认: 3,
   已生效: 4,
+  本机可读取: 4,
 };
 
 export function versionStatus(published: number | null, loaded: number | null): Result {
@@ -60,6 +60,18 @@ function versionItem(
     status,
     detail: published ? "已发布 V" + String(published) + " · " + current : "尚未取得发布版本",
   };
+}
+
+export function financialReadiness(
+  record: FinancialCredentialState,
+): Pick<ReadinessItem, "status" | "detail"> {
+  if (!record.revision) return { status: "未配置", detail: "尚未配置凭据" };
+  const saved = "已加密保存 V" + String(record.revision);
+  if (record.local_readable === false)
+    return { status: "配置异常", detail: saved + "，本机无法读取，请检查凭据" };
+  if (record.local_readable === true)
+    return { status: "本机可读取", detail: saved + "，未联网验证" };
+  return { status: "状态待确认", detail: saved + "，尚未核实能否读取" };
 }
 
 export function configurationItems(
@@ -131,31 +143,22 @@ export function configurationItems(
     }
   }
   for (const provider of [source, "longbridge"] as const) {
-    const name =
-      provider === "hithink"
-        ? "同花顺 Financial-API"
-        : provider === "tushare"
-          ? "Tushare"
-          : "Longbridge";
     const record = financial.find((item) => item.provider === provider);
+    const unavailable =
+      !record ||
+      !catalog?.some(
+        (entry) =>
+          entry.provider === provider &&
+          (provider !== "longbridge" || entry.key === "longbridge.financial"),
+      );
+    const info = record && !unavailable ? financialReadiness(record) : undefined;
     items.push({
       target: provider,
-      unavailable:
-        !record ||
-        !catalog?.some(
-          (entry) =>
-            entry.provider === provider &&
-            (provider !== "longbridge" || entry.key === "longbridge.financial"),
-        ),
-      savedOnly: !!record?.revision,
+      unavailable,
       publishedAt: record?.published_at,
-      title: provider === "longbridge" ? name : "A 股数据源",
-      status: record?.revision === 0 ? "未配置" : "状态待确认",
-      detail: !record
-        ? name + " 未取得凭据状态"
-        : record.revision
-          ? name + " 凭据已保存 V" + String(record.revision) + "，暂无后台加载证据"
-          : name + " 尚未配置凭据",
+      title: provider === "longbridge" ? "港美股数据" : "A 股数据源",
+      status: info?.status ?? "状态待确认",
+      detail: info?.detail ?? "未取得凭据状态",
     });
   }
   return items;
@@ -216,9 +219,12 @@ export function useReadiness(enabled = true, subscribeOnly = false) {
                 ? "配置待生效"
                 : has("状态待确认")
                   ? "配置待确认"
-                  : "配置已生效";
+                  : "配置已核对";
   return {
     items,
+    runtime: items.length ? runtime.data : undefined,
+    shared: items.length ? deepseek.data : undefined,
+    financial: items.length ? financial.data : undefined,
     data: items.length ? services.data : undefined,
     billing: enabled && services.isSuccess && !services.isPaused ? services.data : undefined,
     label,

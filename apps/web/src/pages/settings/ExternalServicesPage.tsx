@@ -95,7 +95,13 @@ function billingNote(provider: string) {
   return null;
 }
 
-function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
+function PolicyWorkspace({
+  data,
+  sourcesOnly = false,
+}: {
+  data: ExternalServicesState;
+  sourcesOnly?: boolean;
+}) {
   const { csrfToken, isCurrentSession } = useSession();
   const client = useQueryClient();
   const saveButton = useSaveShortcut();
@@ -173,7 +179,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
       : [];
   const [searchParams] = useSearchParams();
   const location = useLocation();
-  const serviceTarget = readServiceTarget(searchParams);
+  const serviceTarget = sourcesOnly ? undefined : readServiceTarget(searchParams);
   const from: unknown = location.state;
   const fromStatus =
     !!from && typeof from === "object" && "from" in from && from.from === "config-status";
@@ -385,45 +391,54 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
           </Link>
         </Button>
       )}
-      {((searchParams.has("service") && !serviceTarget) || missed === location.key) && (
-        <p role="alert" className="text-sm text-warning">
-          无法定位该服务，请核对目录和凭据状态。
-        </p>
-      )}
-      <section aria-label="密钥与服务" className="surface-panel overflow-clip">
-        <div className="px-4">
-          <DeepSeekCredentialCard data={data} />
-        </div>
-        {deepseekServices.length > 0 && (
-          <details className="group border-t border-border">
-            <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-4 py-2 text-sm text-secondary hover:bg-surface-muted">
-              <span>服务与计费详情 · {deepseekServices.length} 项</span>
-              <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
-            </summary>
-            <div className="divide-y divide-border border-t border-border">
-              {deepseekServices.map((service) => (
-                <ServiceDetails
-                  key={service.key}
-                  service={service}
-                  data={data}
-                  credential={
-                    !shared
-                      ? "状态未知"
-                      : shared.credential_configured
-                        ? shared.published_revision
-                          ? "共享密钥 V" + String(shared.published_revision)
-                          : "版本待确认"
-                        : "未配置"
-                  }
-                  readiness={readiness.find((item) => item.target === service.key)}
-                />
-              ))}
-            </div>
-          </details>
+      {!sourcesOnly &&
+        ((searchParams.has("service") && !serviceTarget) || missed === location.key) && (
+          <p role="alert" className="text-sm text-warning">
+            无法定位该服务，请核对目录和凭据状态。
+          </p>
         )}
-      </section>
-      <section className="surface-panel">
-        <div className="px-4 py-3">
+      {!sourcesOnly && (
+        <section aria-label="密钥与服务" className="surface-panel overflow-clip">
+          <div className="px-4">
+            <DeepSeekCredentialCard data={data} />
+          </div>
+          {deepseekServices.length > 0 && (
+            <details className="group border-t border-border">
+              <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-4 py-2 text-sm text-secondary hover:bg-surface-muted">
+                <span>服务与计费详情 · {deepseekServices.length} 项</span>
+                <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+              </summary>
+              <div className="divide-y divide-border border-t border-border">
+                {deepseekServices.map((service) => (
+                  <ServiceDetails
+                    key={service.key}
+                    service={service}
+                    data={data}
+                    credential={
+                      !shared
+                        ? "状态未知"
+                        : shared.credential_configured
+                          ? shared.published_revision
+                            ? "共享密钥 V" + String(shared.published_revision)
+                            : "版本待确认"
+                          : "未配置"
+                    }
+                    readiness={readiness.find((item) => item.target === service.key)}
+                  />
+                ))}
+              </div>
+            </details>
+          )}
+        </section>
+      )}
+      <section className={sourcesOnly ? "border-t border-border" : "surface-panel"}>
+        <div
+          className={
+            working && !preview
+              ? "sticky top-0 z-10 rounded-t-panel bg-surface px-4 py-3"
+              : "px-4 py-3"
+          }
+        >
           <VersionedEditorHeader
             icon={ChartCandlestick}
             title="财经数据"
@@ -536,7 +551,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
           disabled={preview !== null || pending}
         >
           <legend className="sr-only">A 股数据源（必选其一）</legend>
-          <p className="pt-3 text-xs text-secondary">A 股数据源 · 选择一家，保存后生效</p>
+          <p className="pt-3 text-xs text-secondary">A 股数据源选一家，保存设置后切换。</p>
           <div className="divide-y divide-border">
             {(["hithink", "tushare"] as const).map((source) => {
               const service = data.catalog.find((entry) => entry.provider === source);
@@ -582,7 +597,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
             })}
           </div>
         </fieldset>
-        {longbridge && (
+        {!sourcesOnly && longbridge && (
           <div className="border-t border-border px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
               <div>
@@ -753,6 +768,42 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   );
 }
 
+export function SourceSettings({
+  data,
+  children,
+}: {
+  data: ExternalServicesState;
+  children?: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const [draft] = useTabState<Draft | null>("external-service-policy-draft", null);
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+        {children ?? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <h3 className="font-medium">A 股数据源</h3>
+            <span className="text-secondary">
+              {data.a_share_provider === "hithink" ? "同花顺" : "Tushare"}
+            </span>
+          </div>
+        )}
+        {draft && <StatusBadge tone="warning">有未发布修改</StatusBadge>}
+        <Button
+          size="compact"
+          aria-expanded={open}
+          className="pointer-coarse:min-h-11"
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "收起" : "切换来源"}
+          <ChevronDown aria-hidden className={open ? "rotate-180" : ""} />
+        </Button>
+      </div>
+      {open && <PolicyWorkspace data={data} sourcesOnly />}
+    </div>
+  );
+}
+
 export function ExternalServicesPage({
   section = "providers",
 }: { section?: "runtime" | "providers" } = {}) {
@@ -792,7 +843,11 @@ export function ExternalServicesPage({
           retrying={query.isFetching}
         />
       )}
-      {section === "runtime" ? <RuntimePage data={data} /> : <PolicyWorkspace data={data} />}
+      {section === "runtime" ? (
+        <RuntimePage data={data} sources={<SourceSettings data={data} />} />
+      ) : (
+        <PolicyWorkspace data={data} />
+      )}
     </>
   );
 }
