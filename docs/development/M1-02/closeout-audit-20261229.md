@@ -178,8 +178,38 @@ docker exec -i finintel-demo-api-1 python -B - --since 2026-12-29T00:00:00+08:00
 ### 修复边界与验证
 
 - 按部署源码分别导入事发版、[已发布的 9c3100d5](reconnect-20261229.md) 和本次诊断修复。用内存 StreamReader 连续放入 10 个时间戳递增的合成标签，前 9 个交付后推进单调时钟 0 或 5030 毫秒。无停顿时三版均交付第 10 包。停顿时旧版报超时，仍可完整读出缓冲中的第 10 包。已发版和本次修复在守卫通过后都交付该包。六组均符合预期，退出 0。已证明并修复本地处理跨过截止时间导致的误断路径，不能还原当时网络缓存内容。
-- 本次增量仅修正失败路径的诊断缺失。[FLV 读取](../../../backend/src/finintel/recording/bili_trial.py)区分读前截止、读标签头和读剩余数据，记录是否已短读、上一轮本地等待及各轨距上次进展的时间。尚未收到该轨时从连接内读循环开始计时。[录制监管](../../../backend/src/finintel/recording/supervisor.py)和[异步封存](../../../backend/src/finintel/recording/deferred_archive.py)区分快速预约、TS 核验、同步封存和异步封存，保留异常类型和预约耗时。异常正文、文件路径、命令和媒体内容不入日志。未修改重连期限、授权检查、归档或回收条件。该增量未发布，不追写旧证据。
+- 本次增量仅修正失败路径的诊断缺失。[FLV 读取](../../../backend/src/finintel/recording/bili_trial.py)区分读前截止、读标签头和读剩余数据，记录是否已短读、上一轮本地等待及各轨距上次进展的时间。尚未收到该轨时从连接内读循环开始计时。[录制监管](../../../backend/src/finintel/recording/supervisor.py)和[异步封存](../../../backend/src/finintel/recording/deferred_archive.py)区分快速预约、TS 核验、同步封存和异步封存，保留异常类型和预约耗时。异常正文、文件路径、命令和媒体内容不入日志。未修改重连期限、授权检查、归档或回收条件。合入时尚未切换，后续已[单独发布](#取流和封存异常诊断发布)，不追写旧证据。
 - 新增 8 项断点时钟、积压、半包及核验回退测试，补强两项 TS 回退断言。在独立工作树 backend 目录运行 `python -B -m pytest -p no:cacheprovider -q --tb=short --maxfail=3 tests/test_flv_reconnect_boundary.py tests/test_flv_continuity.py tests/test_bili_trial.py tests/test_input_reservation.py tests/test_recording_rolling.py::test_continuous_capture_survives_pending_spool_and_seals_video tests/test_input_recovery.py tests/test_archive_check.py`。主线门禁空闲，沙箱未允许 nice 降优先级。236 项通过，1 项因临时 Unix 套接字 bind 被拒退出 1。按原断言在沙箱外单跑 `tests/test_bili_trial.py::test_bili_auto_serial_connections`，1 项通过，退出 0。共 237 项无跳过。首次 Ruff 报两处组合断言，拆分后所改 6 个 Python 文件的 Ruff 格式、静态检查和 mypy 均退出 0。
-- 未执行数据库迁移或切换服务。回退本次诊断只需撤回对应日志与测试。真实验收按 AT-001、AT-003 继续等待独立应录依据和修复后的双平台自然样本。[留存与回收判断](../M1-05-release-20261229.md#首轮末片复核与清点更正)单列。
+- 合入阶段未执行数据库迁移或切换服务。回退本次诊断只需撤回对应日志与测试。真实验收按 AT-001、AT-003 继续等待独立应录依据和修复后的双平台自然样本。[留存与回收判断](../M1-05-release-20261229.md#首轮末片复核与清点更正)单列。
 
 合入核对按主线 `b8679890` 和本次 9 个文件生成无凭据快照。运行 `scripts/validate_final_design.py`、`scripts/check_task_consistency.py --current` 和两项 `scripts/task_context.py` 均退出 0。任务、页面文档和 ADR 关联的 23 项脚本回归中 22 项通过，`test_real_register_and_two_way_query` 退出 1。在未应用本次补丁的同一主线上单跑也失败，原因为 `docs/adr/relations.md` 第 145 行的 ADR-336 使用了检查器不接受的关系类型。该系统设置决策由 M1-06 维护，本次未改其内容或放宽校验。
+
+## 取流和封存异常诊断发布
+
+2026-12-29 北京时间，`finintel-demo`。仅发布 `717b2aea` 的诊断。前一版 `9c3100d5` 已修复本地等待超过读期限时误断积压数据的路径。本次让下一次故障能够区分读前截止、读头、读剩余数据和各个封存阶段。没有调整重连策略、录制参数、回收许可或数据库。
+
+| 交付范围 | 核对入口 | 样本与未测 | 验证 | 录制影响与回退 | 用量及下一步 |
+|---|---|---|---|---|---|
+| M1-02，Collector | 本机 Collector 日志、监控游标及按场次验收 | 6 个账号，25 次离线观测，暂无新版开播 | 候选包 74 项通过，断网容器验证读取和封存失败分支 | 切换时四类保护均为零，旧包可核对 | 开发用量不可见，待双平台自然实播和独立应录清单 |
+
+### 发布检查与回退
+
+- 发布锁占用时未操作。取得 `/private/tmp/finintel-demo-deploy.lock` 后按在用包 `settings-design-a8c74b75` 复核，保留其轮询与运行配置。只替换 `finintel/recording/` 下的 `bili_trial.py`、`supervisor.py`、`deferred_archive.py`。主机与容器内 344 个源码文件逐件对照，清单摘要前缀由 `f9ec1d7294a8` 变为 `baf28ab1fc00`。
+- 准备时首次误在 Collector 核对 Scheduler 的回收许可，切换前中止，改在实际 Scheduler 容器核实。首次容器自检未接入标准输入，未得到完成标记，按失败处理。改用同一镜像 `docker run -i --pull=never --rm --network none --read-only`，只挂只读候选源码与接口契约，临时目录用内存盘。录制入口加载、5030 毫秒积压续读、标签头与剩余数据超时、模拟探测超时后的原件保留和日志脱敏检查均退出 0。
+- 确认 Python 实际从候选包加载三份模块，再通过 `pytest.main` 执行 `-q --tb=short -p no:cacheprovider -o pythonpath= backend/tests/test_flv_reconnect_boundary.py backend/tests/test_input_reservation.py backend/tests/test_flv_continuity.py`。74 项通过，无跳过，退出 0。预加载 anyio 有一条断言重写警告。与合入前回归有重合，不累计计数。
+- 在锁内以主线 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service collector` 于 22:51:00、22:51:12 和 22:51:40 复查。两平台所有账号均无未结束会话、受保护游标、未结束录制或有效租约。切换前无在途授权及待封存项。使用已核对的 Compose 配置执行 `docker compose -p finintel-demo -f - up -d --no-deps --no-build --pull never --wait --wait-timeout 95 collector`，退出 0。
+- 22:51:24.658 从 `b4a657f5eb8c` 切换为 `4757334966c0`。镜像、网络及除源码外的挂载不变。签收时 9 个服务健康，其他 8 个实例、启动时间、重启数和挂载均未变。6 个账号全部在新实例启动后刷新。22:53:42 Web 另行更新，22:59:28 复查录制器仍为签收实例，重启 0 次，9 个服务健康。
+- 本机签收、清单与回退配置保存在 `data/releases/recording-diagnostics-717b2aea/`，不进版本库。未执行回退。如需回退，先重新取得发布锁、比对实际版本和四类保护，核对授权与封存均空闲。基线未变才可单独切回原 Collector。后续如有发布，在最新基线上仅撤回本次三个文件的诊断差异，再按同一门禁独立切换。
+
+### 上线后的真实监控
+
+22:56:11.895 至 22:56:28.125，从本机数据库读取 9 次监控游标快照，按账号和完成时间去重，未发起额外平台请求。账号绑定版本一致，均为 OFFLINE，有后续计划，无观测重叠、错误或新增录制。耗时从本轮探测开始算至完成，按毫秒取整，分位数取有序样本的向上取整位次。
+
+| 平台 | 各账号观测次数 | 合计 | 探测耗时中位数 / P95 | 相邻完成间隔 |
+|---|---|---|---|---|
+| 抖音 | 4、4、4 | 12 | 495 / 846 毫秒 | 5454 至 5889 毫秒 |
+| B 站 | 4、4、5 | 13 | 115 / 170 毫秒 | 5106 至 5191 毫秒 |
+
+截至 22:59:28，`check_live_samples.snapshot` 按启动时间查询为 0 场，结果未截断。6 个账号均在近 30 秒成功刷新。未见新取流超时、上游重连或封存异常日志。AT-053、AT-054 仅补入后台离线观测，不能从中计算开播发现时延或证明直播连续性。本机另一套录制器的媒体和日志最新修改日期仍为 12 月 26 日，不能据此认定无漏录。AT-001、AT-003 保留独立应录对照、双平台连续实播、自然断流恢复与封存核验。申明辉 21:41 场次早于本版，仅计入[异常场次保护验证](../M1-05-release-20261229.md#诊断发布后的留存验证)。
+
+交付核对使用 `320efc2b` 加本次四份文档生成无凭据快照。`scripts/validate_final_design.py`、`scripts/check_task_consistency.py --current`、`scripts/task_context.py M1-02` 和 `scripts/task_context.py M1-05` 均退出 0。两项任务仍为 `in_progress`，M1-05 正式前置 M1-02 未通过。
