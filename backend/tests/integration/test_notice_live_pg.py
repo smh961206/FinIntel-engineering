@@ -25,6 +25,7 @@ from finintel.db.models import (
 from finintel.db.session import Database, DatabaseSettings
 from finintel.notice_inspection import inspect_once, publish_handoff, register_collector
 from finintel.notice_live import HANDOFF, VERIFY, LiveAssessment, live_signals
+from finintel.notice_storage import GIB, PRESSURE, UNKNOWN, Space
 from finintel.notices import sync_notices
 from finintel.timeline.progress import read_progress
 
@@ -55,7 +56,7 @@ async def _exercise() -> None:
         await publish_handoff(database, (now, "pending", True))
         await publish_handoff(database, (now, "claimed", True))
         await publish_handoff(database, (now, "pending", True))
-        await inspect_once(database)
+        await inspect_once(database, Space(100 * GIB, 30 * GIB, 70 * GIB))
         async with database.session() as db:
             note = (
                 await db.scalars(
@@ -293,6 +294,137 @@ async def _hidden_summary() -> None:
             assert hidden.summary_state == shown.summary_state
             assert hidden.summary_message == shown.summary_message
             assert str(summary.id) not in hidden.model_dump_json()
+            await db.rollback()
+    finally:
+        await database.dispose()
+
+
+def test_media_space_delivery_and_recovery() -> None:
+    asyncio.run(_space_delivery())
+
+
+async def _space_delivery() -> None:
+    import httpx
+    from test_notices import API, ORIGIN, _app
+
+    from finintel.db.models import DomainEvent
+
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    app = _app(database)
+
+    async def counts() -> list[int]:
+        async with database.session() as db:
+            return [
+                (await db.scalar(select(func.count()).select_from(model))) or 0
+                for model in (RecordingRun, Task, Outbox, UsageReservation)
+            ]
+
+    async def active() -> dict[str, Notification]:
+        async with database.session() as db:
+            rows = await db.scalars(
+                select(Notification).where(
+                    Notification.incident_key.startswith("storage:media:"),
+                    Notification.resolved_at.is_(None),
+                )
+            )
+            return {row.incident_key: row for row in rows if row.incident_key}
+
+    try:
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=ORIGIN, headers={"Origin": ORIGIN}
+            ) as client,
+        ):
+            assert (await client.get(API)).status_code == 401
+            await client.get("/api/v1/session")
+            before = await counts()
+            await inspect_once(database, Space(100 * GIB, 80 * GIB, 20 * GIB))
+            warning = (await active())[PRESSURE + "warning"]
+            await inspect_once(database, Space(100 * GIB, 82 * GIB, 18 * GIB))
+            repeated = (await active())[PRESSURE + "warning"]
+            assert repeated.id == warning.id
+            assert repeated.occurrences == repeated.revision == 1
+            await inspect_once(database, Space(100 * GIB, 95 * GIB, 5 * GIB))
+            urgent = (await active())[PRESSURE + "critical"]
+            assert urgent.read_at is None
+            assert urgent.id != warning.id
+            detail = (await client.get(f"{API}/{urgent.id}")).json()
+            assert detail["target"] == "system"
+            assert detail["severity"] == "critical"
+            assert detail["reason"] == "MEDIA_SPACE_CRITICAL"
+            assert (await client.get(API + "/health")).json()["critical"] >= 1
+            await inspect_once(database, None)
+            alerts = await active()
+            assert set(alerts) == {UNKNOWN, PRESSURE + "critical"}
+            assert alerts[PRESSURE + "critical"].id == urgent.id
+            assert (await client.get(API + "/health")).json()["status"] == "unknown"
+            await inspect_once(database, Space(100 * GIB, 60 * GIB, 40 * GIB))
+            assert not await active()
+            async with database.session() as db:
+                healed = await db.get(Notification, urgent.id)
+                assert healed
+                assert healed.resolved_at
+                assert healed.read_at is None
+                events = await db.scalars(
+                    select(DomainEvent.topic)
+                    .where(DomainEvent.object_id == urgent.id)
+                    .order_by(DomainEvent.event_id)
+                )
+                assert list(events) == ["notification.created", "notification.updated"]
+            assert await counts() == before
+    finally:
+        await database.dispose()
+
+
+def test_missing_session_and_registration_remain_independent() -> None:
+    asyncio.run(_missing_session())
+
+
+async def _missing_session() -> None:
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, _, sid = await create_live(database)
+        async with database.session() as db, db.begin():
+            session = await db.get(LiveSession, sid)
+            assert session
+            now = datetime.now(UTC)
+            session.ended_at = now
+            session.state = "CLOSED"
+            cursor = MonitorCursor(
+                account_id=session.account_id,
+                kind="live",
+                state="LIVE",
+                last_success_at=now,
+                cursor_data={"revision": 0, "provider_room_id": "fixture"},
+            )
+            db.add(cursor)
+            existing = await db.get(NoticeObservation, notice_live.COLLECTOR)
+            if existing:
+                await db.delete(existing)
+            await db.flush()
+            signals = await live_signals(db, now)
+            assert any(s.reason == "AUTH_INVALID" and s.platform == "bilibili" for s in signals)
+            db.add(
+                NoticeObservation(
+                    key=notice_live.COLLECTOR, data={"automatic": True}, observed_at=now
+                )
+            )
+            await db.flush()
+
+            async def missing(seconds: int) -> bool:
+                cursor.last_success_at = now + timedelta(seconds=seconds)
+                await db.flush()
+                rows = await live_signals(db, cursor.last_success_at)
+                return any(
+                    s.reason == "MONITOR_SESSION_MISSING" and s.object_id == session.account_id
+                    for s in rows
+                )
+
+            assert not await missing(0)
+            assert await missing(60)
+            cursor.state = "OFFLINE"
+            assert not await missing(65)
             await db.rollback()
     finally:
         await database.dispose()

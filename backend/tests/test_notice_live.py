@@ -1,6 +1,7 @@
 """双平台业务巡检按有效观测和录制事实判断，不访问真实平台。"""
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -24,6 +25,7 @@ from finintel.notice_live import (
     Watch,
     handoff_evidence,
     live_signals,
+    missing_session,
     monitor_signals,
     recording_signals,
 )
@@ -329,6 +331,7 @@ def test_initial_collector_wait_is_unknown_until_registration_and_persists_acros
     db = AsyncMock()
     db.add = MagicMock()
     db.get.return_value = None
+    db.execute.return_value = MagicMock()
     db.scalar.return_value = uuid4()
     scope = LiveAssessment()
     assert not asyncio.run(live_signals(db, NOW, assessment=scope))
@@ -526,3 +529,56 @@ def test_closing_waits_for_new_probe_before_missing_alarm(platform: str, reason:
         c.cursor_data["probe_started_at"] = (c.last_success_at - SECOND).isoformat()
         signals = recording_signals(a, live, run, None, False, memory, c.last_success_at)
         assert [item.reason for item in signals] == (["RECORDING_MISSING"] if age == 123 else [])
+
+
+@pytest.mark.parametrize("platform", ["douyin", "bilibili"])
+@pytest.mark.parametrize("state", ["EXPIRED", "UNREADABLE", None])
+def test_auth_is_checked_even_without_collector_registration(
+    platform: str, state: str | None
+) -> None:
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.scalar.return_value = uuid4()
+    db.get.return_value = None
+    db.execute.return_value = MagicMock()
+    db.execute.return_value.all.return_value = [(platform, 2, state, NOW)]
+    scope = LiveAssessment()
+    alerts = asyncio.run(live_signals(db, NOW, assessment=scope))
+    assert [(a.reason, a.platform) for a in alerts] == [("AUTH_INVALID", platform)]
+    assert "recording:" in scope.unverified_prefixes
+    assert "auth:" in scope.unverified_prefixes
+
+
+@pytest.mark.parametrize("platform", ["douyin", "bilibili"])
+def test_fresh_live_without_session_needs_repeated_matching_observations(platform: str) -> None:
+    w = replace(watch(platform), verified=True)
+    scope = LiveAssessment()
+    memory: dict[str, object] = {}
+    cursor = w.cursor
+    assert cursor
+    cursor.state = "LIVE"
+    cursor.cursor_data["provider_room_id"] = "fixture-room"
+    assert not missing_session(replace(w, verified=False), memory, NOW, scope)
+    assert not memory
+    assert not missing_session(w, memory, NOW, scope)
+    assert not missing_session(w, memory, NOW + 60 * SECOND, scope)
+    cursor.last_success_at = NOW + 59 * SECOND
+    assert not missing_session(w, memory, NOW + 60 * SECOND, scope)
+    cursor.last_success_at = NOW + 60 * SECOND
+    signal = missing_session(w, memory, NOW + 60 * SECOND, scope)
+    assert signal
+    assert signal.reason == "MONITOR_SESSION_MISSING"
+    assert signal.object_id == w.account
+    assert "fixture-room" not in repr(signal)
+    cursor.state = "UNKNOWN"
+    assert not missing_session(w, memory, NOW + 61 * SECOND, scope)
+    assert signal.key in scope.unverified_prefixes
+    cursor.state = "LIVE"
+    cursor.last_success_at = NOW + 62 * SECOND
+    cursor.cursor_data["provider_room_id"] = "other"
+    assert not missing_session(w, memory, NOW + 62 * SECOND, scope)
+    cursor.last_success_at = NOW + 150 * SECOND
+    assert not missing_session(w, memory, NOW + 150 * SECOND, scope)
+    cursor.state = "OFFLINE"
+    assert not missing_session(w, memory, NOW + 151 * SECOND, scope)
+    assert not memory

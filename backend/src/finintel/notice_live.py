@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, case, select
+from sqlalchemy import ColumnElement, and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.live_poll import probe_started_after
@@ -69,6 +69,7 @@ class Watch:
     revision: int
     cursor: MonitorCursor | None
     since: datetime
+    verified: bool = False
 
     @property
     def info(self) -> dict[str, Any]:
@@ -556,6 +557,54 @@ def _label(name: str, account: UUID) -> str:
     return f"账号 {str(account)[:8]}"
 
 
+def missing_session(
+    w: Watch, memory: dict[str, Any], now: datetime, assessment: LiveAssessment
+) -> Signal | None:
+    """监控已有持续开播证据，但当前绑定还没有对应场次。不能凭一次 LIVE 判漏录。"""
+    key = f"monitor:{w.account}:{w.revision}:session"
+    prior = memory.pop("unmatched_live", {})
+    cursor = w.cursor
+    if not w.verified or not cursor or not w.fresh(now):
+        if prior.get("reported"):
+            memory["unmatched_live"] = prior
+            assessment.unverified_prefixes += (key,)
+        return None
+    if cursor.state != "LIVE" or w.info.get("session_id"):
+        return None
+    checked = cursor.last_success_at
+    assert checked is not None
+    room = w.info.get("provider_room_id")
+    first = stamp(prior.get("first"))
+    last = stamp(prior.get("last"))
+    if (
+        not first
+        or not last
+        or not first <= last <= checked <= last + FRESH
+        or prior.get("room") != room
+    ):
+        first = checked
+    reported = checked - first >= MISSING
+    memory["unmatched_live"] = {
+        "first": first.isoformat(),
+        "last": checked.isoformat(),
+        "room": room,
+        "reported": reported,
+    }
+    if not reported:
+        return None
+    return Signal(
+        key=key,
+        reason="MONITOR_SESSION_MISSING",
+        severity="critical",
+        title=f"{PLATFORMS[w.platform]} · {w.name}的开播未关联场次",
+        body="已持续观测到至少 60 秒开播信号，未找到对应场次。请检查房间绑定和直播监控。",
+        target="monitors",
+        platform=w.platform,
+        object_id=w.account,
+        evidence=first.isoformat(),
+    )
+
+
 async def _recordings(
     db: AsyncSession,
     accounts: dict[UUID, Watch],
@@ -592,6 +641,7 @@ async def _recordings(
     active = set()
     for live, run, lease, stalled in rows:
         active.add(live.account_id)
+        memory[live.account_id].pop("unmatched_live", None)
         result.extend(
             recording_signals(
                 accounts[live.account_id],
@@ -608,6 +658,8 @@ async def _recordings(
         if session := memory[key].get("session"):
             assessment.exit_recording(session, "直播已结束或原房间不再监控。")
         _reset_recording(memory[key])
+        if signal := missing_session(accounts[key], memory[key], now, assessment):
+            result.append(signal)
     return result
 
 
@@ -668,6 +720,39 @@ async def live_signals(
         )
         if enabled or active_handoff:
             incomplete = await _collector_wait(db, now, True, evidence)
+            # 即使采集器还没登记，也能从启用账号和平台授权独立证明当前失效。
+            # 采集恢复前不据此解除旧告警，抖音本人验证由下方交接证据单独处理。
+            if enabled:
+                auth_rows = (
+                    await db.execute(
+                        select(
+                            PlatformAccount.platform,
+                            func.count(),
+                            PlatformCredential.state,
+                            PlatformCredential.checked_at,
+                        )
+                        .select_from(PlatformAccount)
+                        .join(Creator, Creator.id == PlatformAccount.creator_id)
+                        .outerjoin(
+                            PlatformCredential,
+                            and_(
+                                PlatformCredential.platform == PlatformAccount.platform,
+                                PlatformCredential.revoked_at.is_(None),
+                            ),
+                        )
+                        .where(*_enabled_accounts(), PlatformAccount.platform.in_(tuple(PLATFORMS)))
+                        .group_by(
+                            PlatformAccount.platform,
+                            PlatformCredential.state,
+                            PlatformCredential.checked_at,
+                        )
+                    )
+                ).all()
+                for source, count, credential, stamp_at in auth_rows:
+                    if active_handoff and source == "douyin":
+                        continue
+                    if alert := invalid_auth(source, credential, stamp_at, count, {}):
+                        incomplete.append(alert)
             if active_handoff:
                 active_handoff.data, invalid = await inspect_handoff(db, active_handoff.data, now)
                 if invalid:
@@ -695,6 +780,7 @@ async def live_signals(
                 Creator.name,
                 PlatformAccount.platform,
                 PlatformAccount.room_binding_revision,
+                PlatformAccount.room_binding_state,
                 MonitorCursor,
             )
             .join(Creator, Creator.id == PlatformAccount.creator_id)
@@ -713,7 +799,7 @@ async def live_signals(
             break
         accounts = {}
         memory: dict[UUID, dict[str, Any]] = {}
-        for aid, name, platform, revision, raw_cursor in rows:
+        for aid, name, platform, revision, binding, raw_cursor in rows:
             cursor: MonitorCursor | None = raw_cursor
             saved = prior.get(WATCH + str(aid))
             data = dict(saved.data) if saved and saved.data.get("revision") == revision else {}
@@ -723,7 +809,9 @@ async def live_signals(
                 cursor = None
             since = stamp(data.get("since")) or now
             memory[aid] = {"revision": revision, "since": since.isoformat(), **data}
-            accounts[aid] = Watch(aid, _label(name, aid), platform, revision, cursor, since)
+            accounts[aid] = Watch(
+                aid, _label(name, aid), platform, revision, cursor, since, binding == "VERIFIED"
+            )
         if collector and collector.data.get("automatic") is True:
             # ADR-300 只保存 session。升级时接住正在提醒的停滞，避免换代丢掉故障起点。
             legacy = {
@@ -746,6 +834,7 @@ async def live_signals(
                 if old := data.get("session"):
                     evidence.exit_recording(old, "自动录制已关闭，原监控范围结束。")
                 _reset_recording(data)
+                data.pop("unmatched_live", None)
         all_watches.extend(accounts.values())
         for aid, data in memory.items():
             key = WATCH + str(aid)

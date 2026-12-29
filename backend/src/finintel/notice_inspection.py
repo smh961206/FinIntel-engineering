@@ -5,6 +5,7 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from functools import partial
 
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
@@ -25,6 +26,7 @@ from finintel.notice_live import (
     stamp,
     verification,
 )
+from finintel.notice_storage import MediaSpaceProbe, Space, storage_signals
 from finintel.notices import mark_inspection_failed, sync_notices
 
 logger = logging.getLogger(__name__)
@@ -58,12 +60,13 @@ async def inspection(database: Database) -> AsyncIterator[tuple[AsyncSession, da
         yield db, now
 
 
-async def inspect_once(database: Database) -> None:
+async def inspect_once(database: Database, space: Space | None) -> None:
     from finintel.notice_pipeline import pipeline_signals
 
     async with inspection(database) as (db, now):
         assessment = LiveAssessment()
         signals = await live_signals(db, now, assessment=assessment)
+        signals.extend(storage_signals(space, assessment))
         signals.extend(await pipeline_signals(db, now))
         signals.extend(await editorial_signals(db, now))
         await sync_notices(
@@ -75,12 +78,13 @@ async def inspect_once(database: Database) -> None:
         )
 
 
-async def patrol(database: Database) -> None:
+async def patrol(database: Database, probe: MediaSpaceProbe) -> None:
     while True:
         started = datetime.now(UTC)
         try:
             with measure_activity("inspection"):
-                await retry_snapshot(lambda: inspect_once(database))
+                space = await probe.read()
+                await retry_snapshot(partial(inspect_once, database, space))
         except Exception as exc:
             logger.warning("业务巡检未完成 error=%s", type(exc).__name__)
             try:
