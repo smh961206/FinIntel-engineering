@@ -247,6 +247,9 @@ expected = {
 if sys.argv[2] == "--bili-replay":
     expected = {"bili_replay_pg": {
         "test_full_pages_and_known_bv",
+        *(f"test_view_to_checkpoint[{case}]" for case in (
+            "added", "truncated", "stale", "expired", "denied", "limited",
+        )),
         *(f"test_atomic_registration[{step}]" for step in ("version", "outbox", "receipt", "cursor", "ack")),
         *(f"test_concurrent_refresh[{mode}]" for mode in ("same", "stale")),
         *(f"test_media_reversion[{config}]" for config in ("fixture", "changed")),
