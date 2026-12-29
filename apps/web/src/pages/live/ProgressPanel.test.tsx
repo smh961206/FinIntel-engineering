@@ -266,3 +266,64 @@ it("互斥计数扣除已恢复、已替代，待核对不重复计作失败", (
     replaced: 1,
   });
 });
+
+const measured: Session = {
+  ...session,
+  ended_at: at,
+  session_state: "CLOSED",
+  stage_health: [],
+  analysis_progress: {
+    summary_state: "READY",
+    summary_message: "正式报告可读",
+    task_id: "published",
+    audio_bps: 9986,
+    transcript_bps: 6542,
+    correction_bps: 6542,
+    timeline_bps: 6542,
+    empty_asr_ms: 2628150,
+    empty_asr_ranges: [],
+    audio_gap_count: 2,
+    audio_gaps: [
+      { start_ms: 1200, end_ms: 1430 },
+      { start_ms: 7620812, end_ms: 7631070 },
+    ],
+  },
+};
+
+it("同一面板区分未登记与识别无文字，只允许定位已核验的同场原声", async () => {
+  const user = userEvent.setup();
+  const seek = vi.fn();
+  render(panel(measured, { ...inspection, seek: { current: seek } }));
+  expect(screen.getByText("正文覆盖 65.42%")).toBeVisible();
+  expect(screen.getAllByLabelText("本场处理概况")).toHaveLength(1);
+  const section = within(screen.getByRole("region", { name: "已登记媒体覆盖率" }));
+  const toggle = section.getByRole("button", { name: /媒体覆盖与缺口/ });
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(toggle).toHaveTextContent("识别无文字 00:43:48.150");
+  expect(toggle).toHaveTextContent("未登记音频 2 处");
+  expect(section.getByText(/无文字不能直接判定/)).toBeVisible();
+  await user.click(section.getByText("音频缺口 2 处"));
+  expect(section.getByText("02:07:00.812–02:07:11.070")).toBeVisible();
+  expect(section.getAllByRole("button", { name: /回放音频缺口/ })).toHaveLength(1);
+  await user.click(section.getByRole("button", { name: "回放音频缺口 00:00:01.200" }));
+  expect(seek).toHaveBeenCalledWith(1200);
+});
+
+it("缺少范围时不虚构缺口，键盘展开覆盖信息，索引来自其他场次禁止跳转", async () => {
+  const user = userEvent.setup();
+  const { analysis_progress: p } = measured;
+  if (!p || !inspection.playback) throw Error("缺少测试数据");
+  const { rerender } = render(
+    panel({ ...measured, analysis_progress: { ...p, audio_gap_count: 0, audio_gaps: [] } }),
+  );
+  const toggle = screen.getByRole("button", { name: /媒体覆盖与缺口/ });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  toggle.focus();
+  await user.keyboard("{Enter}");
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  rerender(
+    panel(measured, { ...inspection, playback: { ...inspection.playback, session_id: "other" } }),
+  );
+  await user.click(screen.getByText("音频缺口 2 处"));
+  expect(screen.queryByRole("button", { name: /回放音频缺口/ })).toBeNull();
+});

@@ -147,7 +147,7 @@ export function output(data: Snapshot, index: number) {
   ][index];
 }
 export function position(session: Session, data: Snapshot, index: number) {
-  const p = session.analysis_progress;
+  const p = session.analysis_progress ?? session.processing_media;
   const bps = p && [p.transcript_bps, p.correction_bps, p.reading_bps, p.timeline_bps][index];
   const label = ["正文覆盖", "校对覆盖", "分段覆盖", "引用覆盖"][index];
   if (session.ended_at) return { text: (label ?? "覆盖") + " " + coverageLabel(bps), bps };
