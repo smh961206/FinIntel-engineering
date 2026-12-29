@@ -28,7 +28,7 @@ NAME = "envelope.v1"
 _MAGIC = b"FI-FLV\x01"
 _MAX_INDEX = 4 * 1024**2
 _MAX_DATA = 32 * 1024**2
-_MAX_INPUT = 1024**3
+MAX_INPUT = 1024**3
 
 
 @dataclass(frozen=True)
@@ -108,7 +108,7 @@ def encode(
         proof.name != INPUT_NAME
         or proof.media_format != "flv"
         or manifest["input_capture"] != proof.metadata()
-        or proof.size > _MAX_INPUT
+        or proof.size > MAX_INPUT
     ):
         raise ValueError("仅支持完整且未超限的 FLV 分卷")
     verify_closed_marker(
@@ -220,7 +220,7 @@ def rebuild(bundle: Path, seal: Seal, output: Path) -> None:
         not videos
         or proof.name != INPUT_NAME
         or proof.media_format != "flv"
-        or proof.size > _MAX_INPUT
+        or proof.size > MAX_INPUT
     ):
         raise ValueError("独立重建输入不合法")
     if (

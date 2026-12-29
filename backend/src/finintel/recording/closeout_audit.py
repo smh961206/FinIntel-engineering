@@ -33,6 +33,7 @@ from finintel.timeline.progress import SummarySnapshot, _current_summary, read_p
 from finintel.timeline.transcript_final import WORKFLOW
 
 from .audio_status import audio_dispatch_confirmed
+from .envelope_store import retention_review
 from .media_discontinuity import MEDIA_DISCONTINUITY
 from .quality import _elapsed, summarize
 
@@ -279,6 +280,7 @@ async def _media(db: AsyncSession, live: LiveSession) -> Report:
     )
     return {
         **tracks(video, audio),
+        "副本保护": await retention_review(db, live, runs, has_gaps=bool(gaps)),
         "开播到发现": _elapsed(live.started_at, live.detected_at),
         "发现到首份媒体": quality.first_media_ms if quality else None,
         "双轨已证实缺口": quality.verified_gap_ms
@@ -379,6 +381,7 @@ async def inspect_session(db: AsyncSession, live: LiveSession, platform: str) ->
         "发现": live.detected_at.isoformat(),
         "下播": live.ended_at.isoformat() if live.ended_at else None,
         "场次状态": live.state,
+        "副本保护": media.pop("副本保护"),
         "登记毫秒": media,
         "待处理": pending,
         "当前材料": {
