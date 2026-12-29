@@ -29,3 +29,18 @@
 - 复用 `scripts/test_m1_pipeline.sh` 的临时 PG17 初始化和释放流程，运行 `pytest -m integration` 的 test_active_flv_can_switch_input_in_same_live_session、test_deferred_archive_commits_old_run_while_next_run_is_recording、test_live_window、test_input_reservation_pg.py、test_open_flv_stall_releases_egress_and_recovers_same_recording，12 通过，含模拟双平台、旧地址撤销、正式归档及真实合成流。
 - apps/web 下 `pnpm exec vitest run --maxWorkers=2 src/pages/live/Playback src/pages/live/RecordingNotice.test.tsx src/pages/live/playbackTime` 共 144 通过，含 85 秒定位、86 秒原位接替及返回直播。Prettier、ESLint、api:check、docs:check（8 项）、独立快照 pnpm build 均退出 0。构建保留大块提示。
 - 本机临时 Chrome 使用候选静态包，`backend/.venv/bin/python -Bu apps/web/scripts/test_live_lookup.py --hls-only` 退出 0。确认 HLS 直播拖动及续录时 8.5 秒旧片定位解码、返回直播。扩展 `--player-only` 退出 1，320 像素宽「更多播放选项」遮住双行字幕，前一发布包 2ded0886 对照复现。此项独立于本次恢复问题，保留原断言，未改交互。未访问真实平台或发起付费任务。
+
+## 本机发布与待验
+
+主线提交 `9c3100d5`。2026-12-29 北京时间，持本机发布锁逐服务复核运行目录、摘要、回退包及主线 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service <服务名>`，每次在切换前再次检查，均无受保护对象。以实际运行内容为底，只增补本次相关文件，逐个执行 Compose `up -d --no-deps --no-build --pull never --wait`。只读核对挂载、镜像、启动时间、重启次数、同项目其他八个实例，退出 0。
+
+| 服务 | 启动时间 | 证据 |
+|---|---|---|
+| API | 22:25:35 | 350 个文件，契约及应用工厂通过。22:27:41 并行发布以此版本为底，仅变更三个总结与运行任务文件，最终实例 9e0723346ef3 保留本次四个源码文件和契约 |
+| Web | 22:26:31 | 24e7038031f4，HTTP 核对 51 个静态资源、17 个页面入口，未认证检查符合预期 |
+| Scheduler | 22:28:25 | d15ffa75bbf3，保留并行任务交付修复，348 个文件核对一致 |
+| Collector | 22:29:11 | a46fd44826f1，343 个文件核对一致。22:29:00 切换前及 22:29:17 切换后四类保护均为空 |
+
+22:29:43 复查无受保护对象，九个常驻实例、四个服务的运行文件及健康接口通过。最终四个实例重启数均为 0。22:29:46 至 22:29:51，抖音和 B 站各三个启用监控的账号均有新版启动后的成功记录，均为 OFFLINE。回退和核验清单在本机 `data/releases/live-resume-9c3100d5/`。API 后续版本在 `data/releases/summary-recovery-d814bf2c-r2/`，回退须保留并行修改。无迁移、未改写原场次，本轮未切换 Worker。
+
+M1-02、M1-04 保持在验。下一次自然发生续录时按两平台分别核对等待、连接复用、首个有效音视频时间、跨轮缺口及旧片定位和正式归档接替。无新实播样本，不认定已消除所有断流或达到特定恢复时延。

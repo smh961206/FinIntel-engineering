@@ -1174,7 +1174,7 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
-    reconnect_20261229: 双平台模拟验证本地延迟、真实停流与配置切换。待部署后自然续录。见 docs/development/M1-02/reconnect-20261229.md。
+    reconnect_20261229: 9c3100d5 已在本机发布四个服务。临时 PG17 集成 12 项通过，双平台六账号均已刷新，待实播验证续录时延。见 docs/development/M1-02/reconnect-20261229.md。
     bili_closeout_20261229: 本机 21:41 新场两轮录制，首轮超时后续录，首轮尾片部分核验。首尾和断点两侧四片 MP4 解码通过，实测双轨断点 7675 毫秒。转写及校对各 96 个任务成功。仍缺完整连续场次。见 docs/development/M1-02/closeout-audit-20261229.md。
     settings_repair_20261229: 两条历史尾音提醒已按原始录像和音频证据独立核听。保留录制缺口、原始登记和 163、41 毫秒未核实差额，未重启录制器。见 docs/development/M1-06/settings-repair-20261229.md。
     playback_release_20261229: 20:39 至 20:47 完成 API、Scheduler、主 Worker 单独发布。正式 MKV 每片 128 MiB，合成高码率视频和归档音轨通过。六个监控账号均刷新，录制器未切换。近七日可见自然场 604 片均未超过旧上限。新实播与独立应录清单待验。见 docs/development/M1-05-release-20261229.md。
@@ -1347,7 +1347,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-04:
-    reconnect_20261229: 临时数据库和组件已验证续录时回看旧窗口及归档接替。待自然实播交互。见 docs/development/M1-02/reconnect-20261229.md。
+    reconnect_20261229: 9c3100d5 本机 API 和 Web 已上线。合成 HLS 旧窗口定位和返回直播通过，组件验证归档接替。待自然实播交互。见 docs/development/M1-02/reconnect-20261229.md。
     late_tail_20261229: 本机已上线。复用未引用锚点追加主题及分段窗口，批首直接时钟补充接头核验，保留历史版本。待新实播跨片、主题与引用联动。 见 docs/development/M1-unattended-20261229.md。
     live_read_only_330: UI-038 移除直播手动重做入口、两条写接口及旧转写重试标记。临时 PG17 已验证五阶段由后台到期调度，未知结果不重发。本机 API 和 Web 已于 2026-12-29 15 时 07 分独立上线，运行路由和页面资源已核对，待真实场次验证。见 docs/development/M1-08.md。
     reading_quality_329: 分段 V7 和时间轴 V13 已发布。五场分段 776 窗，时间轴 114 窗，含标注原文摘录 7 窗，已核对全部引用和原有缺口。 见 docs/development/M3-01/quality-delivery-1229.md。
