@@ -33,13 +33,13 @@ def _runtime(database: Database) -> SchedulerRuntime:
 
 
 @asynccontextmanager
-async def _isolated_database() -> AsyncIterator[Database]:
+async def _isolated_database(*, window_seconds: int = 15) -> AsyncIterator[Database]:
     settings = DatabaseSettings(
         os.environ["M004_APP_ASYNC_DSN"], statement_timeout_ms=5000, pool_timeout_seconds=3
     )
     database = Database(settings)
     try:
-        async with asyncio.timeout(15):
+        async with asyncio.timeout(window_seconds):
             # 正式候选查询覆盖全表。不能顺手释放其他用例遗留的到期待办。
             if await _runtime(database)._waiting_task_ids(limit=1):
                 pytest.skip("请在无其他到期待办的独立临时库运行本模块")
