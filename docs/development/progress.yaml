@@ -1560,6 +1560,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md, docs/adr/ADR-326.md, docs/product/simplification.md]
     evidence: [docs/development/M1-06/settings-repair-20261229.md, docs/development/M1-06/system-settings-20261229.md, docs/development/M1-unattended-20261229.md, docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md, docs/development/M1-09-bulk-read.md]
   M2-01:
+    local_release_20261230: 02:37 本机 Collector 已部署以 3a25e7dc 为基线的五个模块文件。候选回归 241 项通过，挂载清单 348 件一致，双平台 6 个监控切换后均刷新。未启用真实作品轮询，正式验收仍在进行中。见 M2-01/view-20261230.md。
     view_20261230: 普通 BV 详情离线归一化和单次授权读取已接通隔离复查。50 项规范化、407 项联合（含前者）、16 项临时 PG17（含前十项）通过。真实响应、可用性来源、正式落库及消费待验。
     replay_20261230: AT-046、047 通过临时 PG17 的单 BV 登记、重放、并发和回滚 10 项，使用合成账号及 runtime.fake。正式身份表、派发消费和真实验收待完成。
     monitor_20261230: AT-057～059 已在隔离路径验证平台共享并发和频率、两侧限频、FLV 与 HLS 让行、本人验证排队与取消。临时 PG17 15 项和离线联合 338 项通过。正式监听未启用，见 M2-01/monitor-20261230.md。
