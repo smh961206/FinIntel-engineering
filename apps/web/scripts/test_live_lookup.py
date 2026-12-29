@@ -581,6 +581,17 @@ def verify(
                 media.get_by_role("button", name="剧场模式", exact=True)
             ).to_have_count(0)
             expect(media.get_by_role("button", name="允许后台播放")).to_have_count(0)
+            bookmark_button = media.get_by_role("button", name="重点收藏", exact=True)
+            assert bookmark_button.evaluate("""el => {
+                const rect = el.getBoundingClientRect();
+                return rect.width === rect.height && rect.width >= 36 &&
+                    parseFloat(getComputedStyle(el).borderRadius) >= rect.width / 2;
+            }""")
+            if not mobile and (output := os.environ.get("FININTEL_UI_SCREENSHOTS")):
+                bookmark_button.hover()
+                media.locator(".player-actions").screenshot(
+                    path=Path(output) / "bookmark-actions.png", animations="disabled"
+                )
             activate(more)
             expect(options).to_be_visible()
             subtitle = media.get_by_role("note", name="视频字幕")
@@ -656,7 +667,6 @@ def verify(
             assert video.evaluate(
                 "v=>v.videoWidth>0 && v.paused && Math.abs(v.currentTime-0.8)<0.08"
             )
-            bookmark_button = media.get_by_role("button", name="重点收藏", exact=True)
             activate(bookmark_button)
             panel = page.get_by_role("dialog", name="本场重点收藏")
             activate(panel.get_by_role("button", name="编辑备注 00:00:00"))

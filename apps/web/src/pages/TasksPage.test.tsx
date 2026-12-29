@@ -820,15 +820,13 @@ it("更多详情收窄并去掉执行记录重复标题，保留紧凑的执行�
   expect(navigation.getByRole("button", { current: "location" })).toHaveAccessibleName(
     "定位到执行过程",
   );
-  await user.click(drawer.getByRole("button", { name: "加宽详情" }));
-  expect(dialog).toHaveClass("sm:w-[min(840px,calc(100vw-16px))]");
+  expect(drawer.queryByRole("button", { name: /加宽详情|恢复默认宽度/ })).toBeNull();
   for (const title of ["关联任务", "调用信息", "执行过程"]) {
     const jump = navigation.getByRole("button", { name: "定位到" + title });
     await user.click(jump);
     expect(navigation.getByRole("button", { current: "location" })).toBe(jump);
     expect(drawer.getByRole("region", { name: title })).toHaveFocus();
   }
-  await user.click(drawer.getByRole("button", { name: "恢复默认宽度" }));
   expect(dialog).not.toHaveClass("sm:w-[min(840px,calc(100vw-16px))]");
   expect(drawer.getByRole("heading", { name: "执行过程", level: 3 })).toBeVisible();
   const history = within(drawer.getByRole("region", { name: "执行记录" }));

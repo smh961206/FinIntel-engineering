@@ -94,7 +94,7 @@ export function BookmarkActions({
         <PopoverTrigger
           aria-label="重点收藏"
           title="重点收藏与 A-B 循环"
-          className="relative flex h-9 min-w-7 items-center justify-center rounded-full px-1 text-white/85 hover:bg-white/15 data-[state=open]:bg-white/20 pointer-coarse:h-11 pointer-coarse:min-w-9"
+          className="relative flex h-9 min-w-9 shrink-0 items-center justify-center rounded-full px-1 text-white/85 hover:bg-white/15 data-[state=open]:bg-white/20 pointer-coarse:h-11 pointer-coarse:min-w-11"
         >
           {loop ? (
             <span className="font-medium text-amber-300">{selectingEnd ? "A" : "A-B"}</span>

@@ -28,8 +28,6 @@ import {
   ChevronDown,
   ChevronRight,
   CircleHelp,
-  PanelLeftClose,
-  PanelLeftOpen,
   Maximize2,
   Minimize2,
   Check,
@@ -946,7 +944,6 @@ export function PromptsPage() {
   const navigate = useNavigate();
   const [search, setSearch] = useTabState("prompt-search", "");
   const [directoryOpen, setDirectoryOpen] = useState(false);
-  const [collapsed, setCollapsed] = useTabState("prompt-directory-collapsed", false);
   const [focused, setFocused] = useState(false);
   const [selected, setSelected] = useTabState<string | null>("prompt-template", null);
   const [version, setVersion] = useTabState<string | null>("prompt-version", null);
@@ -1011,15 +1008,6 @@ export function PromptsPage() {
 
   const actions = (
     <>
-      {!focused && collapsed && (
-        <Button
-          size="compact"
-          className="hidden lg:inline-flex"
-          onClick={() => setCollapsed(false)}
-        >
-          <PanelLeftOpen /> 展开目录
-        </Button>
-      )}
       <Dialog>
         <DialogTrigger asChild>
           <Button
@@ -1102,17 +1090,13 @@ export function PromptsPage() {
         <div
           className={cn(
             "grid grid-cols-1 items-start gap-3",
-            !focused && (!collapsed || !current) && "lg:grid-cols-[252px_minmax(0,1fr)]",
+            !focused && "lg:grid-cols-[252px_minmax(0,1fr)]",
           )}
         >
           <aside
             hidden={focused && !!current}
             aria-label="模板目录"
-            className={cn(
-              panel,
-              "min-w-0 p-3 lg:sticky lg:top-4",
-              collapsed && current && "lg:hidden",
-            )}
+            className={cn(panel, "min-w-0 p-3 lg:sticky lg:top-4")}
           >
             <div className="flex items-center justify-between gap-2">
               <PanelHeading icon={FolderTree} className="hidden text-sm text-ink lg:flex">
@@ -1133,18 +1117,6 @@ export function PromptsPage() {
               <span className="ml-auto text-xs text-secondary tabular-nums" aria-live="polite">
                 {keyword ? `${matches.length} / ${items.length}` : items.length} 个模板
               </span>
-              {current && (
-                <Button
-                  variant="ghost"
-                  size="iconCompact"
-                  className="hidden lg:inline-flex"
-                  aria-label="收起目录"
-                  title="收起目录"
-                  onClick={() => setCollapsed(true)}
-                >
-                  <PanelLeftClose />
-                </Button>
-              )}
             </div>
             <div className={cn("mt-3", !directoryOpen && current && "hidden lg:block")}>
               <div className="relative mb-3">

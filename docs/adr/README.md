@@ -333,5 +333,6 @@
 | [ADR-329](ADR-329.md) | 直播阅读的原意与证据核对 | accepted_scope_only |
 | [ADR-330](ADR-330.md) | 取消用户手动重做直播分析 | accepted_scope_only |
 | [ADR-331](ADR-331.md) | 五场直播的单场真实评测与定向重算 | accepted_scope_only |
+| [ADR-332](ADR-332.md) | 精简任务详情与模板目录的宽度操作 | accepted_scope_only |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

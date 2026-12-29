@@ -42,8 +42,6 @@ import {
   GitFork,
   ReceiptText,
   ListTree,
-  Maximize2,
-  Minimize2,
   ArrowUpRight,
   PackageCheck,
 } from "lucide-react";
@@ -946,9 +944,7 @@ export function TaskPanels({
   const shortcut = useRef<{ target: SummaryTarget; trigger: HTMLButtonElement } | null>(null);
   const openedFromSlice = useRef(false);
   const prefix = useId();
-  const [wide, setWide] = useState(false);
   const [current, setCurrent] = useState<DetailTitle>("执行过程");
-  const WidthIcon = wide ? Minimize2 : Maximize2;
   const history = useAttempts(task.id);
   const latest = history.data?.pages[0]?.items.find(
     (attempt) => attempt.attempt_no === task.attempt_no,
@@ -967,7 +963,7 @@ export function TaskPanels({
       />
       <DialogContent
         motion="right-sheet"
-        className={cn("max-sm:w-full", wide && "sm:w-[min(840px,calc(100vw-16px))]")}
+        className="max-sm:w-full"
         onOpenAutoFocus={(event) => {
           openedFromSlice.current = openSlice && canTraceSlice(task);
           if (shortcut.current) {
@@ -979,7 +975,6 @@ export function TaskPanels({
           }
         }}
         onCloseAutoFocus={(event) => {
-          setWide(false);
           setCurrent("执行过程");
           if (shortcut.current) {
             if (shortcut.current.trigger.isConnected) {
@@ -994,19 +989,9 @@ export function TaskPanels({
         }}
       >
         <DialogHeader className="pt-3 pr-5 pb-2">
-          <div className="flex min-h-8 items-center justify-between pr-7">
-            <DialogTitle icon={ListTree}>更多详情</DialogTitle>
-            <Button
-              size="iconCompact"
-              variant="ghost"
-              aria-label={wide ? "恢复默认宽度" : "加宽详情"}
-              title={wide ? "恢复默认宽度" : "加宽详情"}
-              className="hidden sm:inline-flex pointer-coarse:size-11"
-              onClick={() => setWide(!wide)}
-            >
-              <WidthIcon aria-hidden />
-            </Button>
-          </div>
+          <DialogTitle icon={ListTree} className="min-h-8 pr-7">
+            更多详情
+          </DialogTitle>
           <DialogDescription>
             {taskTitle(task.kind, task.stage)} ·{" "}
             {task.attempt_no ? `第 ${task.attempt_no} 次尝试` : "尚未开始"}

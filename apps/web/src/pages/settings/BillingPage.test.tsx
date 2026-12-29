@@ -54,13 +54,37 @@ it("账单展示人工上限估算，待对账预留不显示入账金额，隐�
   window.history.replaceState({}, "", "/settings/billing");
   render(<App />);
   const records = within(await screen.findByRole("table", { name: "调用记录" }, { timeout: 5000 }));
-  expect(records.getByText("¥0.01 · 人工按上限核账（估算）")).toBeVisible();
+  const amount = records.getByText("¥0.01");
+  expect(amount).toBeVisible();
+  expect(amount.nextElementSibling).toHaveTextContent("人工按上限核账（估算）");
   expect(records.getByText("预留上限 ¥0.025")).toBeVisible();
   expect(records.getByText("待对账")).toBeVisible();
   expect(records.getByText(/请先核对该笔预留和供应商账单，确认前请勿重复提交/)).toBeVisible();
   expect(records.getAllByRole("link")).toHaveLength(2);
   expect(records.getAllByRole("link", { name: /定位调用/ })).toHaveLength(1);
   expect(records.getByText("未关联任务")).toBeVisible();
+});
+
+it("账单分行显示合计与多项计价来源，保留小额精度", async () => {
+  const item = {
+    ...usageRow,
+    actual_amount: "0.04054824",
+    cost_sources: [
+      { source: "reported", amount: "0.04054823" },
+      { source: "estimated", amount: "0.00000001" },
+    ],
+  };
+  server.use(
+    http.get("*/api/v1/external-services/usage", () =>
+      HttpResponse.json({ items: [item], total_count: 1, next_cursor: null }),
+    ),
+  );
+  window.history.replaceState({}, "", "/settings/billing");
+  render(<App />);
+  const records = within(await screen.findByRole("table", { name: "调用记录" }, { timeout: 5000 }));
+  expect(records.getByText("¥0.04054824")).toBeVisible();
+  expect(records.getByText("按供应商报告用量计价")).toHaveTextContent("¥0.04054823");
+  expect(records.getByText("定价估算")).toHaveTextContent("¥0.00000001");
 });
 
 it("用量与费用独立展示入账汇总和调用记录，支持筛选、分页和跳转任务详情", async () => {

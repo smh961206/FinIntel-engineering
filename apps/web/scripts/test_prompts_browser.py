@@ -462,11 +462,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
         expect(heading.locator('svg.text-accent[aria-hidden="true"]')).to_be_visible()
     if width >= 1280:
         expect(page.get_by_role("button", name="保存草稿")).to_be_in_viewport(ratio=1)
-        initial_width = editor.evaluate("el => el.clientWidth")
-        page.get_by_role("button", name="收起目录").click()
-        assert editor.evaluate("el => el.clientWidth") > initial_width + 200
-        page.get_by_role("button", name="展开目录").click()
-        assert editor.evaluate("el => el.clientWidth") == initial_width
+        expect(page.get_by_role("button", name="收起目录")).to_have_count(0)
+        expect(page.get_by_role("button", name="展开目录")).to_have_count(0)
+        expect(page.get_by_role("textbox", name="搜索提示词")).to_be_visible()
     # 拉长正文后检查顶部页签仍保持吸顶。
     bounds = page.locator(".prompt-source").evaluate("""async el => {
       const ws = document.querySelector('#app-workspace');

@@ -33,7 +33,7 @@ import { billableTaskKindGroups, taskKinds } from "../taskPresentation";
 import { TaskReference, TaskReturn } from "../TaskReference";
 import { useVisibleRecords } from "../useCallLookup";
 import { isBillingId, reservationTask, reservationOrigin, useTaskHref } from "../billingNavigation";
-import { billAmount } from "../taskBill";
+import { costSourceLabels } from "../taskBill";
 
 const root = externalServicesQueryKey;
 const providerNames: Record<string, string> = {
@@ -84,9 +84,10 @@ function Reservation({ item }: { item: ServiceUsage }) {
       data-billing-call=""
       state={origin}
       title={item.reservation_id}
-      className="inline-flex min-h-8 flex-wrap items-center gap-x-1 rounded-control text-accent hover:underline focus-visible:outline-accent pointer-coarse:min-h-11"
+      className="inline-flex min-h-8 items-center gap-x-1 rounded-control whitespace-nowrap text-accent hover:underline focus-visible:outline-accent pointer-coarse:min-h-11"
     >
-      <span>{label}</span>定位调用
+      <span className="font-mono">{label}</span>
+      <span>定位调用</span>
     </Link>
   );
 }
@@ -377,41 +378,45 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
         records && (
           <div ref={results} className="[overflow-wrap:anywhere]">
             {rows.length ? (
-              <table aria-label="调用记录" className="data-table w-full text-left @max-2xl:block">
-                <thead className="column-heading bg-surface-muted text-xs text-secondary @max-2xl:sr-only">
+              <table
+                aria-label="调用记录"
+                className="data-table w-full table-fixed text-left @max-4xl:block"
+              >
+                <thead className="column-heading bg-surface-muted text-xs text-secondary @max-4xl:sr-only">
                   <tr>
-                    <th className="px-4 py-3">时间</th>
-                    <th className="px-3 py-3">服务</th>
+                    <th className="w-44 px-4 py-3">时间</th>
+                    <th className="w-34 px-3 py-3">服务</th>
                     <th className="px-3 py-3">任务</th>
-                    <th className="px-3 py-3">状态</th>
-                    <th className="px-3 py-3 text-right">用量</th>
-                    <th className="px-4 py-3 text-right">费用</th>
+                    <th className="w-22 px-2 py-3">状态</th>
+                    <th className="w-34 px-2 py-3 text-right">用量</th>
+                    <th className="w-44 px-4 py-3 text-right">费用</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border @max-2xl:block [&_tr:hover]:bg-surface-muted/40">
+                <tbody className="divide-y divide-border @max-4xl:block [&_tr:hover]:bg-surface-muted/40">
                   {rows.map((item) => (
                     <tr
                       key={item.reservation_id}
-                      className="@max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:gap-x-3 @max-2xl:px-4 @max-2xl:py-3"
+                      className="align-top @max-4xl:grid @max-4xl:grid-cols-[auto_minmax(0,1fr)] @max-4xl:items-start @max-4xl:gap-x-3 @max-4xl:gap-y-2 @max-4xl:px-4 @max-4xl:py-3 @max-4xl:[&_td]:p-0"
                     >
-                      <td className="px-4 py-3 text-muted @max-2xl:col-span-2 @max-2xl:px-0 @max-2xl:pb-1">
-                        {formatBeijingTime(item.created_at)}
+                      <td className="py-3 pr-1 pl-4 text-xs leading-5 text-secondary @max-4xl:col-span-2 @max-4xl:flex @max-4xl:flex-wrap @max-4xl:items-center @max-4xl:justify-between @max-4xl:gap-x-2">
+                        <time dateTime={item.created_at}>{formatBeijingTime(item.created_at)}</time>
                         <p className="mt-0.5 text-xs">
                           <Reservation item={item} />
                         </p>
                       </td>
-                      <td className="px-3 py-3 @max-2xl:col-span-2 @max-2xl:px-0">
+                      <td className="px-3 py-3 @max-4xl:col-span-2 @max-4xl:flex @max-4xl:flex-wrap @max-4xl:items-baseline @max-4xl:gap-x-2">
                         <p className="font-medium">
                           {providerNames[item.provider] ?? item.provider}
                         </p>
                         <p className="mt-0.5 text-xs text-muted">{item.model_id}</p>
                       </td>
-                      <td className="px-3 py-3 @max-2xl:col-span-2 @max-2xl:px-0">
-                        <span className="text-muted @2xl:hidden">任务 </span>
+                      <td className="px-3 py-3 @max-4xl:col-span-2">
+                        <span className="sr-only @4xl:hidden">任务 </span>
                         <TaskCell item={item} />
                       </td>
-                      <td className="px-3 py-3 @max-2xl:px-0">
+                      <td className="px-2 py-3">
                         <StatusBadge
+                          className="whitespace-nowrap"
                           tone={
                             item.state === "settled"
                               ? "success"
@@ -422,24 +427,40 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                         >
                           {stateNames[item.state] ?? item.state}
                         </StatusBadge>
-                        {item.state === "unknown" && (
-                          <p className="mt-1 max-w-56 whitespace-normal text-xs text-warning">
-                            {billingCheckAdvice}
-                          </p>
-                        )}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums @max-2xl:px-0 @max-2xl:text-left">
-                        <span className="text-muted @2xl:hidden">用量 </span>
+                      <td className="px-2 py-3 text-right tabular-nums">
+                        <span className="text-muted @4xl:hidden">用量 </span>
                         {formatUsage(item.tokens, item.audio_seconds)}
                       </td>
-                      <td className="px-4 py-3 text-right tabular-nums @max-2xl:px-0 @max-2xl:text-left">
-                        <span className="text-muted @2xl:hidden">费用 </span>
-                        {item.actual_amount !== null
-                          ? billAmount(item.actual_amount, item.currency, false, item.cost_sources)
-                          : "—"}
+                      <td className="px-4 py-3 text-right tabular-nums @max-4xl:col-span-2">
+                        <span className="text-muted @4xl:hidden">费用 </span>
+                        {item.actual_amount !== null ? (
+                          <>
+                            <span className="font-medium">
+                              {formatMoney(item.actual_amount, item.currency)}
+                            </span>
+                            {item.cost_sources?.map(({ source, amount }, _, sources) => (
+                              <p key={source} className="mt-0.5 text-xs text-secondary">
+                                {costSourceLabels[source]}
+                                {sources.length > 1 && (
+                                  <span className="block">
+                                    {formatMoney(amount, item.currency)}
+                                  </span>
+                                )}
+                              </p>
+                            ))}
+                          </>
+                        ) : (
+                          "—"
+                        )}
                         {["reserved", "submitted", "unknown"].includes(item.state) && (
                           <p className="mt-0.5 text-xs text-muted">
                             预留上限 {formatMoney(item.estimated_amount, item.currency)}
+                          </p>
+                        )}
+                        {item.state === "unknown" && (
+                          <p className="mt-1 whitespace-normal text-xs text-warning">
+                            {billingCheckAdvice}
                           </p>
                         )}
                       </td>

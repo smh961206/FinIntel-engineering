@@ -157,6 +157,18 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "currency": "CNY",
         "created_at": "2026-12-21T00:00:00Z",
     }
+    review_row = {
+        **usage_row,
+        "reservation_id": "fe010a71-0000-4000-8000-000000000093",
+        "task_id": "eb910010-0000-4000-8000-000000000102",
+        "task_kind": "prompt.test.summary",
+        "content_title": "盘中观察与行业回顾",
+        "model_id": "deepseek-flash",
+        "tokens": 18189,
+        "audio_seconds": None,
+        "actual_amount": "0.04054824",
+        "cost_sources": [{"source": "reported", "amount": "0.04054824"}],
+    }
     task_id = usage_row["task_id"]
     task_path = f"/api/v1/tasks/{task_id}"
     call = {
@@ -331,10 +343,13 @@ def verify(browser: Browser, width: int, height: int) -> None:
             params = parse_qs(url.query)
             usage_queries.append(params)
             empty = params.get("state") == ["unknown"]
+            rows = [] if empty else [usage_row]
+            if not empty and not params.get("q") and not params.get("task_kind"):
+                rows.append(review_row)
             route.fulfill(
                 json={
-                    "items": [] if empty else [usage_row],
-                    "total_count": 0 if empty else 1,
+                    "items": rows,
+                    "total_count": len(rows),
                     "next_cursor": None,
                 }
             )
@@ -625,6 +640,30 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(task_record.get_by_text("直播转写 · 测试博主", exact=True)).to_be_visible()
     expect(task_record.get_by_text("#00000000", exact=True)).to_be_visible()
     expect(records.get_by_text("盘后复盘 · 测试博主")).to_have_count(0)
+    review = records.get_by_role("row").filter(has_text="deepseek-flash")
+    expect(review.get_by_text("¥0.04054824", exact=True)).to_be_visible()
+    for text in ["已结算", "deepseek-flash", "18,189 Token", "按供应商报告用量计价"]:
+        assert review.get_by_text(text, exact=False).evaluate(
+            """(el, text) => {
+            const node = [...el.childNodes].find(n => n.nodeValue?.includes(text));
+            if (!node) return false;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return range.getClientRects().length === 1;
+        }""",
+            text,
+        ), text
+    assert records.locator("[data-billing-call]").evaluate_all("""links =>
+        links.length === 2 && links.every(link => {
+            const [id, action] = link.children;
+            return id.offsetTop === action.offsetTop &&
+                link.getBoundingClientRect().right <= link.closest("td").getBoundingClientRect().right;
+        })""")
+    assert records.evaluate("el => el.scrollWidth <= el.clientWidth")
+    if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
+        records.locator("table").screenshot(
+            path=Path(output) / f"billing-table-{width}.png", animations="disabled"
+        )
     if width >= 1440:
         check_columns(records.locator("thead"))
     records.get_by_role("button", name="调用日期").click()
@@ -664,7 +703,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
     remove.click()
     expect(remove).to_have_count(0)
     expect(page).to_have_url("https://settings.invalid/settings/billing")
-    records.get_by_role("link", name=re.compile("定位调用")).click()
+    records.get_by_role("row").filter(has_text="盘后复盘").get_by_role(
+        "link", name=re.compile("定位调用")
+    ).click()
     drawer = page.get_by_role("dialog", name="更多详情")
     target = drawer.get_by_text("账单对应调用 · 第 2 次尝试", exact=False)
     expect(target).to_be_focused()

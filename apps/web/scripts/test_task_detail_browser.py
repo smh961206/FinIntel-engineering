@@ -613,24 +613,17 @@ def verify(context, width, height, *, native_zoom=False):
     expect(drawer.get_by_text("历史校对模板", exact=True)).to_have_count(0)
     drawer.get_by_role("button", name="查看冻结模板 PT-025 · V3", exact=True).click()
     expect(drawer.get_by_text("历史校对模板", exact=True)).to_be_visible()
-    widen = drawer.get_by_role("button", name="加宽详情")
-    if width >= 640:
-        widen.click()
-        expect(drawer).to_have_css("width", f"{min(840, width - 16)}px")
-        assert navigation.evaluate(
-            """nav => {
-                const header = nav.parentElement;
-                const style = getComputedStyle(header);
-                return nav.offsetWidth === header.clientWidth -
-                    parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-            }"""
-        )
-        expect(drawer.get_by_text("历史校对模板", exact=True)).to_be_visible()
-        drawer.get_by_role("button", name="恢复默认宽度").click()
-        expect(drawer).to_have_css("width", "440px")
-    else:
-        expect(widen).to_be_hidden()
-        expect(drawer).to_have_css("width", f"{width}px")
+    expect(drawer.get_by_role("button", name="加宽详情")).to_have_count(0)
+    expect(drawer.get_by_role("button", name="恢复默认宽度")).to_have_count(0)
+    expect(drawer).to_have_css("width", "440px" if width >= 640 else f"{width}px")
+    assert navigation.evaluate(
+        """nav => {
+            const header = nav.parentElement;
+            const style = getComputedStyle(header);
+            return nav.offsetWidth === header.clientWidth -
+                parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        }"""
+    )
     for title in ("关联任务", "调用信息", "执行过程"):
         navigation.get_by_role("button", name="定位到" + title).press("Enter")
         expect(active_section).to_have_text(title)
@@ -926,22 +919,13 @@ def verify(context, width, height, *, native_zoom=False):
     assert body.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     if len(sys.argv) > 1:
         drawer.screenshot(path=Path(sys.argv[1]) / f"two-calls-{width}.png")
-    if width >= 640:
-        widen.click()
-        expect(active_section).to_have_text("调用信息")
-        if len(sys.argv) > 1:
-            drawer.screenshot(path=Path(sys.argv[1]) / f"two-calls-wide-{width}.png")
-        drawer.get_by_role("button", name="恢复默认宽度").click()
+    expect(active_section).to_have_text("调用信息")
     toggle = drawer.get_by_role("button", name="查看编译后的提示词 5 段消息")
     toggle.press("Enter")
     expect(drawer.get_by_text("合成输入")).to_have_count(5)
-    if width >= 640:
-        widen.click()
-        expect(drawer.get_by_text("合成输入")).to_have_count(5)
-        expect(active_section).to_have_text("调用信息")
-        assert body.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-        if len(sys.argv) > 1:
-            drawer.screenshot(path=Path(sys.argv[1]) / f"wide-calls-{width}.png")
+    expect(active_section).to_have_text("调用信息")
+    expect(drawer).to_have_css("width", "440px" if width >= 640 else f"{width}px")
+    assert body.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     page.keyboard.press("Escape")
     expect(trigger).to_be_focused()
 
