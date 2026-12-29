@@ -127,6 +127,21 @@ async def freeze_task_route(db: AsyncSession, manifest: dict[str, object]) -> No
                 or not 1 <= cap <= MAX_ROUTE_OUTPUT_TOKENS
             ):
                 raise ValueError("仅真实评测可收紧单次输出上限")
+    quality = "quality_batch" in manifest
+    if quality:
+        from finintel.quality_batch import OUTPUT_CAP, validate_batch
+
+        batch = manifest["quality_batch"]
+        if (
+            not isinstance(batch, dict)
+            or not isinstance(spec, dict)
+            or spec.get("quality_batch") != batch
+            or handler == "prompt.review"
+            or code not in OUTPUT_CAP
+        ):
+            raise ValueError("重算缺少场次或阶段身份")
+        validate_batch(batch)
+        cap = OUTPUT_CAP[code]
     if cap is None and code not in ("PT-003", "PT-010", "PT-025", "PT-026"):
         return
     if code == "PT-010" and isinstance(spec, dict) and spec.get("stage_root"):
@@ -134,6 +149,8 @@ async def freeze_task_route(db: AsyncSession, manifest: dict[str, object]) -> No
         if not root or root.kind != "live.summary" or root.state != "SUCCESS":
             raise ValueError("总结阶段起始任务无效")
         previous = root.input_manifest["semantic_inputs"]
+        if previous.get("quality_batch") != spec.get("quality_batch"):
+            raise ValueError("总结重算范围与起始任务不一致")
         if any(
             previous.get(k) != spec.get(k)
             for k in ("code", "digest", "session_id", "base", "summary_stage")
@@ -154,7 +171,7 @@ async def freeze_task_route(db: AsyncSession, manifest: dict[str, object]) -> No
     frozen = published.model_dump(mode="json")
     if cap is not None:
         # 任务首次落库前冻结。旧样本可能到执行时才解析画像，所有分支均只收紧输出。
-        manifest["review_only_limit"] = {
+        manifest["quality_limit" if quality else "review_only_limit"] = {
             "authorized_max_output_tokens": cap,
             "published_route": published.model_dump(mode="json"),
         }
