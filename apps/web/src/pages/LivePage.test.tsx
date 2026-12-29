@@ -985,10 +985,11 @@ it("直播记录与详情显示平台标题及本场原账号，历史缺失标�
   const history = await screen.findByRole("button", { name: "查看直播记录 · 当前平台昵称 · B站" });
   expect(history).toHaveTextContent("查看直播记录");
   const panel = within(screen.getByRole("region", { name: "直播监控" }));
-  expect(panel.getByText("监控设置").closest("a")).toHaveAttribute(
-    "href",
-    "/creators/" + live.creator_id + "#account-replacement",
-  );
+  expect(panel.queryByText("监控设置")).toBeNull();
+  const settings = panel.getByRole("link", { name: /当前平台昵称/ });
+  expect(settings).toHaveAccessibleDescription("监控设置");
+  expect(within(settings).getByRole("img", { name: "B站" })).toBeVisible();
+  expect(settings).toHaveAttribute("href", "/creators/" + live.creator_id + "#account-replacement");
   expect(panel.queryByRole("link", { name: /进入直播/ })).toBeNull();
   await user.type(screen.getByLabelText("搜索直播记录"), "海风档案");
   expect(link).toBeVisible();

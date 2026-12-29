@@ -26,3 +26,5 @@ UI-038、UI-042、UI-014。用户确认处理进度首开、重复刷新、费�
 - `FININTEL_UI_BUNDLE=<临时包> backend/.venv/bin/python -B apps/web/scripts/test_processing_browser.py` 在 1440、768、390、320 浅色和 1190 深色下，点击后暂扣明细，已有进度首次布局分别为 21.7、22.5、18.2、17.5、19.8 ms。放行后核对五阶段、任务关联、跨页返回和焦点，退出 0。均为隔离 Chrome 合成数据。
 - 后端改动文件 Ruff、mypy 通过。后端目录执行 `PYTHONPATH=src:tests .venv/bin/python -m pytest -q tests/test_queued_read.py tests/test_main.py tests/test_runtime_cost.py ../scripts/test_runtime_baseline.py ../scripts/test_runtime_watch.py` 52 项通过，`tests/test_session_api.py` 7 项通过。录制保护清零后执行 `bash scripts/test_m1_pipeline.sh --system-budget` 临时 PG17 两项通过，覆盖同一预留四条流水、零值及负调整。
 - 无迁移，无新依赖。回退按实际版本重新持锁和检查录制保护，逐项恢复 Web 和 API 只读挂载。自然实播高负载、移动真机及长期分位待验。
+
+- M1-11 直播监控行移除可见的“监控设置”文字，保留昵称、平台徽标、账号定位链接和无障碍说明。含监控行的 Web 最终七文件 Vitest 回归 208 项通过，类型检查、ESLint 和构建通过。
