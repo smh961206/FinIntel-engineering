@@ -677,7 +677,7 @@ tasks:
       - apps/web/package.json
       - apps/web/pnpm-lock.yaml
       - Makefile
-      - .github/workflows/ci.yml
+      - scripts/check_ci_pins.sh  # 已移除未正式启用的 GitHub Actions 工作流，保留本地检查入口。
       - deploy/docker/backend.Dockerfile
       - deploy/docker/web.Dockerfile
       - docs/development/M0-01/report.md

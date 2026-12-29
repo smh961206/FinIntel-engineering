@@ -4,6 +4,11 @@ set -eu
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$repo_root"
 
+if [ ! -d .github/workflows ]; then
+  echo "跳过 GitHub Actions 版本检查（未配置工作流目录）"
+  exit 0
+fi
+
 awk '
   /^[[:space:]]*(-[[:space:]]+)?uses:/ {
     if ($0 !~ /@[0-9a-f]{40}([[:space:]]+#.*)?$/) {

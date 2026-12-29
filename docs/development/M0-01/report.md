@@ -184,7 +184,7 @@ Docker Scout 1.28.0 对实际 linux/arm64 交付镜像进行完整未过滤扫�
 
 ## 8. CI
 
-[`\.github/workflows/ci.yml`](../../../.github/workflows/ci.yml) 包含：
+初验时的 `.github/workflows/ci.yml` 包含以下内容。
 
 - 固定版本 Node/Python 安装与冻结锁文件检查；
 - Trivy secret scan；
