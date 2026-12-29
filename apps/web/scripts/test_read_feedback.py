@@ -279,6 +279,29 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         page.wait_for_function(
             """() => document.querySelector('[role="tablist"]').scrollLeft > 0"""
         )
+        switcher = page.get_by_title("查看已打开的标签")
+        expect(switcher).to_contain_text("+")
+        assert tabs.evaluate("el => getComputedStyle(el).scrollbarWidth === 'none'")
+        tabs.hover()
+        page.mouse.wheel(0, -3000)
+        page.wait_for_function(
+            "() => document.querySelector('[role=tablist]').scrollLeft === 0"
+        )
+        page.mouse.wheel(0, 160)
+        page.wait_for_function(
+            "() => document.querySelector('[role=tablist]').scrollLeft > 0"
+        )
+        expect(tabs.get_by_role("tab", name="博主管理", exact=True)).to_have_attribute(
+            "aria-selected", "true"
+        )
+        assert tabs.evaluate("""el => {
+            const before = el.scrollLeft;
+            for (const options of [{ctrlKey:true}, {shiftKey:true}, {deltaX:100}]) {
+                const event = new WheelEvent("wheel", {deltaY:30, cancelable:true, ...options});
+                if (!el.dispatchEvent(event) || el.scrollLeft !== before) return false;
+            }
+            return true;
+        }""")
         live = tabs.get_by_role("tab", name="直播中心", exact=True)
         menu = page.get_by_role("navigation", name="主导航").get_by_role(
             "button", name="直播中心", exact=True

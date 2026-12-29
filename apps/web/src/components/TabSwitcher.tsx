@@ -1,6 +1,6 @@
 import { comparisonLabel } from "./useComparison";
 import { Check, Columns2, ChevronDown, Pin, PinOff, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { isComposingKey } from "../lib/isComposingKey";
 import { useNavigate } from "react-router-dom";
 import { tabIdentity, type AppTab } from "../stores/layoutStore";
@@ -11,11 +11,13 @@ import { SearchInput } from "./ui/search-input";
 
 type Item = AppTab & { active: boolean; dirty: boolean };
 export function TabSwitcher({
+  tabList,
   items,
   compare,
   onTogglePin,
   onClose,
 }: {
+  tabList: RefObject<HTMLDivElement | null>;
   items: readonly Item[];
   compare?: ((path: string) => void) | undefined;
   onTogglePin: (path: string) => void;
@@ -23,6 +25,36 @@ export function TabSwitcher({
 }) {
   const navigate = useNavigate();
   const panel = useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = useState(0);
+  useLayoutEffect(() => {
+    const list = tabList.current;
+    if (!list || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const home = list.firstElementChild?.getBoundingClientRect();
+      const right = list.getBoundingClientRect().right;
+      if (!home?.width || list.scrollWidth <= list.clientWidth) {
+        setHidden(0);
+        return;
+      }
+      // 总览固定在左边，统计两端未完整露出的标签。
+      let count = 0;
+      for (const tab of list.children) {
+        if (tab === list.firstElementChild) continue;
+        const rect = tab.getBoundingClientRect();
+        if (rect.left < home.right - 1 || rect.right > right + 1) count++;
+      }
+      setHidden(count);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    for (const tab of list.children) observer.observe(tab);
+    list.addEventListener("scroll", measure);
+    measure();
+    return () => {
+      observer.disconnect();
+      list.removeEventListener("scroll", measure);
+    };
+  }, [tabList, items]);
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const query = filter.trim().toLowerCase();
@@ -41,11 +73,14 @@ export function TabSwitcher({
         <Button
           variant="ghost"
           size="compact"
-          className="h-11 self-center px-2 md:size-8 pointer-coarse:min-w-11 pointer-coarse:h-11"
-          aria-label={"切换已打开的标签，共" + String(items.length) + "个"}
+          className="h-11 self-center px-2 md:h-8 md:w-14 md:gap-1 pointer-coarse:min-w-11 pointer-coarse:h-11"
+          aria-label={`切换已打开的标签，共${items.length}个${hidden ? `，${hidden}个未完整显示` : ""}`}
           title="查看已打开的标签"
         >
           <span className="md:hidden">已打开 {items.length}</span>
+          {hidden > 0 && (
+            <span className="hidden text-xs tabular-nums text-accent md:inline">+{hidden}</span>
+          )}
           <ChevronDown aria-hidden />
         </Button>
       </PopoverTrigger>

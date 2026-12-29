@@ -727,6 +727,9 @@ function Directory({
         )
       : pageRows;
   const records = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (records.current) records.current.scrollTop = 0;
+  }, [pagination.page, value.search, value.scope?.creator_id, value.scope?.platform, value.state]);
   const revealRecords = () => {
     records.current?.focus({ preventScroll: true });
     records.current?.scrollIntoView({ block: "start" });
@@ -790,7 +793,8 @@ function Directory({
         <div
           className={cn(
             "grid grid-cols-1 items-start gap-4",
-            !collapsed && "@[61rem]:grid-cols-[minmax(19rem,27%)_minmax(0,1fr)]",
+            !collapsed &&
+              "live-directory-grid @[61rem]:grid-cols-[minmax(19rem,27%)_minmax(0,1fr)]",
           )}
         >
           {!range?.limited && (
@@ -1018,6 +1022,7 @@ export function LivePage() {
     <section
       ref={root}
       data-live-detail={sessionId ? "" : undefined}
+      data-live-directory={!sessionId ? "" : undefined}
       className={cn(
         "scroll-mt-6 space-y-4",
         sessionId &&

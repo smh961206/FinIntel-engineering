@@ -454,6 +454,28 @@ function AppTabs({
     return () => window.cancelAnimationFrame(frame);
   }, [currentPath, location.key, tabs.length]);
 
+  useLayoutEffect(() => {
+    const list = tabList.current;
+    if (!list) return;
+    // 横向触控板手势、Shift 滚轮和页面缩放交给浏览器。
+    function wheel(event: WheelEvent) {
+      if (
+        !list ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
+        list.scrollWidth <= list.clientWidth
+      )
+        return;
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? list.clientWidth : 1;
+      event.preventDefault();
+      list.scrollLeft += event.deltaY * unit;
+    }
+    list.addEventListener("wheel", wheel, { passive: false });
+    return () => list.removeEventListener("wheel", wheel);
+  }, []);
+
   // 关闭、恢复、排序后才轮到下一帧。此时用户可能已打开新的菜单或对话框。
   function overlayHasFocus() {
     return document.activeElement?.closest('[role="dialog"], [role="menu"]');
@@ -695,7 +717,7 @@ function AppTabs({
           ref={tabList}
           role="tablist"
           aria-label="应用标签页"
-          className="app-scrollbar flex min-w-0 flex-1 items-stretch overflow-x-auto"
+          className="flex min-w-0 flex-1 items-stretch overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           onDragOver={handleTabDragOver}
           onDragLeave={(event) => {
             if (!(
@@ -723,9 +745,10 @@ function AppTabs({
                 data-sort-tab={tab.path}
                 className={cn(
                   "group relative flex min-w-28 max-w-52 items-center border-r border-border px-3 text-xs transition-[background-color,color] duration-150 ease-out",
-                  !home && "md:min-w-32",
-                  !home && (pinned || dirty) && "md:min-w-36",
-                  !home && pinned && dirty && "md:min-w-40",
+                  !home && !active && "md:min-w-24 md:px-2",
+                  active && "md:shrink-0",
+                  !home && (pinned || dirty) && "md:min-w-28",
+                  !home && pinned && dirty && "md:min-w-32",
                   wide && "max-w-72",
                   active ? "max-md:max-w-none max-md:flex-1 max-md:min-w-0" : "max-md:hidden",
                   active ? "bg-canvas text-ink" : "text-secondary",
@@ -840,6 +863,7 @@ function AppTabs({
           <Plus aria-hidden="true" />
         </Button>
         <TabSwitcher
+          tabList={tabList}
           items={labeledTabs}
           compare={compare}
           onClose={(path) => closeSingleTab(tabs.findIndex((tab) => tab.path === path))}
