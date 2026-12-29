@@ -6,13 +6,18 @@ COPY apps/web/package.json apps/web/pnpm-lock.yaml ./
 RUN corepack enable && pnpm install --frozen-lockfile
 COPY apps/web/ ./
 COPY openapi.yaml /openapi.yaml
+COPY scripts/m101_handoff_client.ts /scripts/
+COPY docs/development/M1-01/handoff.generated.d.ts /docs/development/M1-01/
+COPY docs/design/design-tokens.json /docs/design/
 RUN pnpm build
 FROM ${NGINX_IMAGE}
+# 先保留 Compose tmpfs 使用的 101:101，避免升级 BusyBox 时 klogd 动态占用。
 RUN --mount=type=cache,target=/var/cache/apk,sharing=locked \
-    apk upgrade --no-cache \
-    && addgroup -S -g 101 nginx \
+    addgroup -S -g 101 nginx \
     && adduser -S -D -H -u 101 -G nginx nginx \
+    && apk upgrade --no-cache \
     && apk add --no-cache 'nginx=1.30.9-r0' ca-certificates \
+    && test "$(id -u nginx):$(id -g nginx)" = "101:101" \
     && rm -f /etc/nginx/http.d/default.conf
 COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
 COPY deploy/nginx/default.conf /etc/nginx/conf.d/finintel.conf

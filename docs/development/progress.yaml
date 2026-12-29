@@ -795,6 +795,9 @@ tasks:
   M0-03:
     status: passed
     history: docs/history/progress/M0-03.yaml
+    home_test:
+      scope: 2026-12-30 WSL Rootless Docker linux/amd64 独立 Fake TEST，df96a50dbd04 加 Web 构建修复和测试覆盖配置。8 服务健康，PG17 初始化与恢复、Mac 页面及模拟队列验收通过。
+      pending: 重启持久性、版本回退和自动更新待验。未切开发主线或生产，未做真实平台、录制或付费验收。
     acceptance:
       DEP-02: passed_linux_arm64_isolated_compose_empty_volume_migration_and_recover_failure_blocks
       DEP-03: passed_linux_arm64_container_security_force_recreate_and_volume_persistence
@@ -803,6 +806,7 @@ tasks:
       SEC-09: passed_current_linux_arm64_local_secret_and_image_scan_scope_ci_not_run
       DB-12: passed_scope_adr_034_config_secret_and_log_redaction_existing_sec09_evidence
     evidence:
+      - docs/development/M0-03/home-test.md
       - backend/src/finintel/config/__init__.py
       - backend/src/finintel/config/loader.py
       - backend/src/finintel/config/models.py

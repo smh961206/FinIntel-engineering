@@ -1,0 +1,36 @@
+# 仅叠加到独立 finintel-test。数据库进程与应用进程的 UID 不同，各挂载只读副本。
+networks:
+  egress:
+    internal: true
+
+secrets:
+  db_admin:
+    file: ${TEST_DB_SECRET_DIR:?set TEST_DB_SECRET_DIR}/db_admin
+  db_owner_source:
+    file: ${TEST_DB_SECRET_DIR:?set TEST_DB_SECRET_DIR}/db_owner
+  db_app_source:
+    file: ${TEST_DB_SECRET_DIR:?set TEST_DB_SECRET_DIR}/db_app
+  db_backup_source:
+    file: ${TEST_DB_SECRET_DIR:?set TEST_DB_SECRET_DIR}/db_backup
+  db_collector:
+    file: ${TEST_DB_SECRET_DIR:?set TEST_DB_SECRET_DIR}/db_collector
+  app_db_collector:
+    file: ${FININTEL_SECRET_DIR:?set FININTEL_SECRET_DIR}/db_collector
+
+services:
+  collector:
+    secrets: !override
+      - source: app_db_app
+        target: db_app
+      - source: app_db_collector
+        target: db_collector
+      - source: platform_key
+        target: platform_key
+  web:
+    volumes:
+      - type: bind
+        source: ./deploy/nginx/test.conf
+        target: /etc/nginx/conf.d/test.conf
+        read_only: true
+        bind:
+          create_host_path: false

@@ -33,7 +33,7 @@ PG 用 named volume `/var/lib/postgresql/data`（PG17）；媒体、模型、exp
 3. 全新隔离实例首次启动可执行 `docker compose up -d --build`（真实 adapter/付费仍关闭），检查 `docker compose ps`、health 及业务快照；已有实例按下文 ADR-104 保护门禁仅更新必要服务。仅经明确授权开启实际服务。
 4. 升级：先按 ADR-104 只读检查实际目标，仅录制器及会影响录制的变更等待所有直播自然结束，其他服务可立即独立更新。门禁通过后确认一致备份、按评审范围运行 migrate/recover、仅更新必要服务；失败回到兼容版本或隔离恢复，禁止自动破坏性 downgrade。停止现有服务同样遵守门禁；禁止以整栈重建或 `down -v` 绕过保护。
 
-POC-00 确认 Docker Desktop、daemon、Compose 和 Buildx 可用，并完成 `docker compose config --quiet` 与最小 `hello-world` 容器 smoke。M0-01 已实际构建并在 linux/arm64 冒烟 backend、Playwright collector 和只读 web 镜像，基础镜像使用 manifest digest；AMD64 仍未实际运行。M0-02 增加独立 `finintel-maintenance` 镜像，固定 Ubuntu 24.04 digest 和
+POC-00 确认 Docker Desktop、daemon、Compose 和 Buildx 可用，并完成 `docker compose config --quiet` 与最小 `hello-world` 容器 smoke。M0-01 已实际构建并在 linux/arm64 冒烟 backend、Playwright collector 和只读 web 镜像，基础镜像使用 manifest digest。后续 [M0-03 家庭服务器 TEST](../development/M0-03/home-test.md) 在 linux/amd64 验证了独立 Fake 栈，正式发布、真实授权及录制仍待验。M0-02 增加独立 `finintel-maintenance` 镜像，固定 Ubuntu 24.04 digest 和
 PostgreSQL client 17.12 包版本，以 UID 10001 运行，仅提供 `psql/pg_dump/pg_restore`；
 通用 backend runtime 仍不含 FFmpeg 或 PostgreSQL 客户端工具，Collector 保留 FFmpeg。
 M0-02 当时四个最终镜像的完整扫描为 0 Critical/0 High，且没有漏洞例外或 VEX。该阶段 migrate/recover、
