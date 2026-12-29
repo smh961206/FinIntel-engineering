@@ -1556,14 +1556,19 @@ tasks:
     requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md, docs/adr/ADR-326.md, docs/product/simplification.md]
     evidence: [docs/development/M1-06/settings-repair-20261229.md, docs/development/M1-06/system-settings-20261229.md, docs/development/M1-unattended-20261229.md, docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md, docs/development/M1-09-bulk-read.md]
   M2-01:
+    monitor_20261230: AT-057～059 已在隔离路径验证平台共享并发和频率、两侧限频、FLV 与 HLS 让行、本人验证排队与取消。临时 PG17 15 项和离线联合 338 项通过。正式监听未启用，见 M2-01/monitor-20261230.md。
     closeout_20261229: AT-046、047 离线复查已接入分 P 快照意图和逐笔回执。正式授权采集、数据库适配器、Task/Outbox 派发与并发幂等待验。见 docs/development/M1-transition-20261229.md。
     branch_audit_20261229: 新增分 P 媒体处理意图离线测试，未接入运行任务。见 docs/development/branch-audit-20261229.md。
     status: in_progress
     evidence:
+      - docs/development/M2-01/monitor-20261230.md
+      - backend/src/finintel/collection/monitor_dispatch.py
+      - backend/src/finintel/collection/publication_poll.py
+      - backend/tests/integration/monitor_dispatch_pg.py
       - docs/development/M2-01/bili-parts-offline-20261227.md
       - backend/src/finintel/collection/bili_parts.py
       - backend/tests/test_bili_parts.py
-    remaining: 正在离线开发。B 站 BV 分 P 清单差异和稳定 cid 比较已通过合成回归，AT-046、AT-047 产品验收未执行。AT-057～059 已有接入准备和临时库冷却证据。正式作品轮询、分页、已知 BV 详情复查、入库、任务、验证恢复和双向联合调度待完成。
+    remaining: B 站分 P 差异与稳定 cid 比较已过合成回归，AT-046、047 产品验收未执行。AT-057～059 已有隔离调度与临时库联合证据。正式轮询、分页、已知 BV 详情复查、入库与任务、验证后的增量补查及常驻调度待完成。
     douyin_monitor_acceptance: 抖音作品监听按 backlog.yaml 的 AT-018 补充条件验收，尚未验收。
     requirement_documents:
       - docs/adr/ADR-057.md

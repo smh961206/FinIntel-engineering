@@ -11,7 +11,7 @@ case "${1:-}" in
   "") [[ $# == 0 ]] || invalid_pipeline_args ;;
   --offline-transcript) [[ $# == 2 || $# == 3 ]] || invalid_pipeline_args ;;
   --local-playback) [[ $# == 3 ]] || invalid_pipeline_args ;;
-  --worker-resume|--worker-stream|--worker-window|--audio-batches|--archive-audio|--correction-isolation|--monitor-check|--live-recovery|--business-notices|\
+  --worker-resume|--worker-stream|--worker-window|--audio-batches|--monitor-dispatch|--archive-audio|--correction-isolation|--monitor-check|--live-recovery|--business-notices|\
   --idle-cost|--idle-history|--idle-runtime|--summary-requests|--glossary|\
   --prompt-workspace|--auxiliary-display|--system-budget|--next-live-text|\
   --container-restart|--auto-restart|--container-recreate|--capacity-check|\
@@ -29,11 +29,11 @@ unset M004_ARCHIVE_IDLE
 if [[ -z "${1:-}" || "$1" == --live-recovery ]]; then
   local_docker=1
 fi
-if [[ "${1:-}" == --audio-batches || "${1:-}" == --worker-stream || "${1:-}" == --worker-window ]]; then
+if [[ "${1:-}" == --monitor-dispatch || "${1:-}" == --audio-batches || "${1:-}" == --worker-stream || "${1:-}" == --worker-window ]]; then
   # 独占匿名数据卷，随 --rm 容器释放。保留 PG 默认 WAL 同步。
   db_storage=(-v /var/lib/postgresql/data)
 fi
-if [[ "${1:-}" == --audio-batches || "${1:-}" == --worker-resume || "${1:-}" == --worker-window || "${1:-}" == --worker-stream ||
+if [[ "${1:-}" == --monitor-dispatch || "${1:-}" == --audio-batches || "${1:-}" == --worker-resume || "${1:-}" == --worker-window || "${1:-}" == --worker-stream ||
     "${1:-}" == --archive-audio || "${1:-}" == --correction-isolation || "${1:-}" == --task-scope || "${1:-}" == --recording-reclaim || "${1:-}" == --recording-closeout || "${1:-}" == --recording-deep-long || "${1:-}" == --recording-deep-hours || "${1:-}" == --recording-long || "${1:-}" == --recording-hours || "${1:-}" == --ai-progress || "${1:-}" == --progress-perf ]]; then
   # 本专项只用本机临时库。禁止继承真实服务、测试选择器、凭据文件或外部 PG 选项。
   unset "${!FININTEL_@}" "${!PG@}" "${!M004_@}" "${!PYTEST_@}" LOCAL_TRANSCRIPT_SAMPLE
@@ -179,13 +179,16 @@ if [[ "${1:-}" == --recording-closeout || "${1:-}" == --recording-deep-long || "
     python -B ../scripts/check_recording_long.py "$1"
   exit 0
 fi
-if [[ "${1:-}" == --audio-batches || "${1:-}" == --worker-resume || "${1:-}" == --worker-window || "${1:-}" == --worker-stream ]]; then
+if [[ "${1:-}" == --monitor-dispatch || "${1:-}" == --audio-batches || "${1:-}" == --worker-resume || "${1:-}" == --worker-window || "${1:-}" == --worker-stream ]]; then
   # 积压快照和调度翻页需要空库。随后是消费整个队列的故障注入，最后按任务隔离。
   M004_EVIDENCE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/finintel-worker-resume.XXXXXXXX")
   export M004_EVIDENCE_DIR FININTEL_MEDIA_DIR="$M004_EVIDENCE_DIR/media"
   mkdir "$FININTEL_MEDIA_DIR"
   echo "$1 隔离报告 $M004_EVIDENCE_DIR/results.xml"
-  if [[ "$1" == --audio-batches ]]; then
+  if [[ "$1" == --monitor-dispatch ]]; then
+    export PYTHONPATH="$PWD/tests:$PYTHONPATH"
+    worker_cases=(tests/integration/monitor_dispatch_pg.py)
+  elif [[ "$1" == --audio-batches ]]; then
     export PYTHONPATH="$PWD/../scripts:$PWD/tests:$PYTHONPATH"
     worker_cases=(tests/integration/audio_batches_pg.py)
   elif [[ "$1" == --worker-window ]]; then
@@ -238,7 +241,20 @@ expected = {
         "test_busy_expired_lease_does_not_block_next_account",
     },
 }
-if sys.argv[2] == "--audio-batches":
+if sys.argv[2] == "--monitor-dispatch":
+    expected = {
+        "monitor_dispatch_pg": {
+            *(f"test_joint_cooldown[{platform}-{source}]" for source in ("live", "publication")
+              for platform in ("bilibili", "douyin")),
+            *(f"test_joint_media[{platform}-{stage}]"
+              for stage in ("prefetch", "reconnect", "hls_paused", "prefetch_429")
+              for platform in ("bilibili", "douyin")),
+            "test_authorization_binding_and_switches",
+            "test_late_limit_after_unlink",
+            "test_no_header_retains_later_wait",
+        },
+    }
+elif sys.argv[2] == "--audio-batches":
     expected = {"audio_batches_pg": {
         f"test_same_audio_requests[{name}-{mode}]"
         for name in ("five", "wait24", "wait25") for mode in ("all", "stream")

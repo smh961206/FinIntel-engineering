@@ -9,6 +9,21 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIOS = {
+    "monitor_dispatch_pg": [
+        *(
+            f"test_joint_media[{platform}-{stage}]"
+            for stage in ("prefetch", "reconnect", "hls_paused", "prefetch_429")
+            for platform in ("bilibili", "douyin")
+        ),
+        *(
+            f"test_joint_cooldown[{platform}-{source}]"
+            for source in ("live", "publication")
+            for platform in ("bilibili", "douyin")
+        ),
+        "test_authorization_binding_and_switches",
+        "test_late_limit_after_unlink",
+        "test_no_header_retains_later_wait",
+    ],
     "test_worker_backlog_pg": ["test_retry_time_agrees_with_scheduler_after_restart"],
     "test_asr_persistence": [
         "test_persist_asr[rate_limited]",
@@ -182,6 +197,7 @@ def test_existing_modes_are_still_accepted(tmp_path: Path, command: str) -> None
         "--worker-stream",
         "--worker-window",
         "--audio-batches",
+        "--monitor-dispatch",
         "",
         "--live-recovery",
     ],
@@ -245,6 +261,7 @@ def test_isolated_selection_and_teardown(
             ("--worker-stream", "test_worker_stream_pg"),
             ("--worker-window", "worker_window_pg"),
             ("--audio-batches", "audio_batches_pg"),
+            ("--monitor-dispatch", "monitor_dispatch_pg"),
         )
         for case in ("", *SCENARIOS[module])
     ],

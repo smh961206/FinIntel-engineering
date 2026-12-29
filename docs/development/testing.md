@@ -91,6 +91,8 @@ PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B scripts/check_closed_
 
 默认临时 PG 套件与 `--live-recovery` 将要求全库空闲的归档用例放到同一新容器的空白测试库。正常关场必须先验证残留直播游标触发保护，当前账号完成离线观测后再走原解码核验。禁止清除其他用例的在途状态或跳过忙碌时被保护的断言。B 站连续重连另在默认套件执行，分卷独立核对可用 `--archive-audio`。见[关场夹具与同因回归](M1-02/archive-idle-20261230.md)。
 
+M2-01 与 M1-02 联合回归在主线录制保护通过后运行 `bash scripts/test_m1_pipeline.sh --monitor-dispatch`。使用隔离 PG17，检验双向 429、授权与账号排队后变更、重启、预取与重连。另跑[调度与验证测试](M2-01/monitor-20261230.md#可复核运行)。仍须单独验收正式作品监听和自然本人验证。
+
 ## Worker 发布和自动续接
 
 依据 [ADR-315](../adr/ADR-315.md) 和 [M1-14 分项报告](M1-14.md)，先在当前主线执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py`。本批重测只由集成负责人串行执行。录制保护未通过或资源余量不明时只做轻量离线检查。

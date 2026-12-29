@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
@@ -22,6 +22,15 @@ from finintel.recording import bili_trial as media
 from finintel.recording.lease import Ticket
 from finintel.recording.preflight import ManualStop
 from finintel.recording.supervisor import FeedGuard, TrialStream
+
+
+class JointCooldown(Protocol):
+    """联合回归由另一业务发起真实的临时库冷却写入。"""
+
+    async def page_limit(self) -> None: ...
+    async def live_limit(self, delay: float | None) -> None: ...
+    async def cooling_down(self) -> bool: ...
+    def reach_deadline(self) -> None: ...
 
 
 @pytest.mark.parametrize("platform", ["douyin", "bilibili"])
@@ -44,6 +53,16 @@ from finintel.recording.supervisor import FeedGuard, TrialStream
 )
 def test_new_media_request_obeys_cooldown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: Platform, stage: str
+) -> None:
+    asyncio.run(exercise_media(tmp_path, monkeypatch, platform, stage))
+
+
+async def exercise_media(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform: Platform,
+    stage: str,
+    joint: JointCooldown | None = None,
 ) -> None:
     scope = uuid4()
     account = PlatformAccount(
@@ -73,12 +92,16 @@ def test_new_media_request_obeys_cooldown(
     release = asyncio.Event()
 
     async def save(*args: Any) -> None:
+        nonlocal paused
         if stage == "hls_write_timeout_429" and saved.await_count == 1:
             events.append("timeout")
             raise TimeoutError
         if stage == "prefetch_429":
             writing.set()
             await release.wait()
+            if joint is not None:
+                await joint.live_limit(args[-1])
+                paused = True
         events.append("saved")
 
     poll = LivePoll(Mock(), sessions, Mock(), platform)
@@ -90,9 +113,10 @@ def test_new_media_request_obeys_cooldown(
         yield AsyncMock(scalar=AsyncMock(return_value=cursor))
 
     async def cooling_down() -> bool:
-        if paused:
+        limited = paused if joint is None else await joint.cooling_down()
+        if limited:
             checked.set()
-        return paused
+        return limited
 
     async def request(*args: Any, guard: FeedGuard) -> dict[str, object]:
         nonlocal paused
@@ -114,6 +138,8 @@ def test_new_media_request_obeys_cooldown(
             paused = True
         if data.get("source_reconnect_reason") == "STATUS_STALE":
             events.append("wait")
+            if joint is not None:
+                joint.reach_deadline()
             paused = False
 
     async def connect(*args: Any, limit: int) -> tuple[asyncio.StreamReader, Mock]:
@@ -137,6 +163,8 @@ def test_new_media_request_obeys_cooldown(
         if args[3].endswith("last.ts"):
             raise Limited("90")
         paused = stage == "hls_paused"
+        if paused and joint is not None:
+            await joint.page_limit()
         return args[3], segment
 
     tag = b"\x08\x00\x00\x03" + bytes(7) + b"\xaf\x01\x01" + (14).to_bytes(4, "big")
@@ -144,9 +172,13 @@ def test_new_media_request_obeys_cooldown(
     async def tags(reader: Any, guard: FeedGuard, **kwargs: Any) -> AsyncIterator[bytes]:
         nonlocal paused
         if stage == "reconnect" and events == ["connected"]:
+            if joint is not None:
+                await joint.page_limit()
             paused = True
             raise ConnectionError
         if stage in ("own", "prefetch", "prefetch_429"):
+            if joint is not None and stage == "prefetch":
+                await joint.page_limit()
             paused = stage != "prefetch_429"
             if stage == "own":
                 cursor.cursor_data["reason"] = "LIMITED"
@@ -155,6 +187,10 @@ def test_new_media_request_obeys_cooldown(
                 # 在预取已收到 429、落库尚未完成时恰好恢复原流。
                 await writing.wait()
                 asyncio.get_running_loop().call_soon(release.set)
+            elif stage == "prefetch" and joint is not None:
+                # 先等真实的临时库查询读到冷却，再恢复原流。单次交出事件循环
+                # 不保证查询完成，过早恢复会取消尚在排队的预取。
+                await checked.wait()
             else:
                 await asyncio.sleep(0)
             await guard()
@@ -210,7 +246,7 @@ def test_new_media_request_obeys_cooldown(
     poll.on_live = trial
     retry = AsyncMock(return_value=None)
     monkeypatch.setattr(poll, "_hot_retry_delay", retry)
-    asyncio.run(asyncio.wait_for(poll._capture(account, lease, scope), timeout=2))
+    await asyncio.wait_for(poll._capture(account, lease, scope), timeout=2)
     recovery.assert_not_awaited()
     if stage == "hls_write_timeout_429":
         assert saved.await_count == 2
