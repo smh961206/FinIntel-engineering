@@ -154,12 +154,14 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   const deepseek = useQuery({
     queryKey: ["external-services", "deepseek-credential"],
     queryFn: ({ signal }) => loadDeepSeekCredential(signal),
+    refetchInterval: 10000,
   });
   const shared = deepseek.isSuccess && !deepseek.isPaused ? deepseek.data : undefined;
   const financial = credentials.isSuccess && !credentials.isPaused ? credentials.data : undefined;
   const runtime = useQuery({
     queryKey: [...root, "runtime-config"],
     queryFn: ({ signal }) => loadRuntimeConfig(signal),
+    refetchInterval: 10000,
     enabled: !!shared?.credential_configured,
   });
   const readiness =

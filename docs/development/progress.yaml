@@ -1435,6 +1435,7 @@ tasks:
     preview_20261228: bdc8c58c 合入，首场自然实播只读跟踪待样本，详见 docs/development/M1-05.md。
     remaining: 待 M1-02 正式通过、符合条件的双平台真实长场封装与独立重建、业务卷故障和长场资源验证、逐文件依赖与真实回放、CAP-10、DB-08、AT-014。本机只读发布已核对读取端、媒体工具和独立临时空间，后续启用回收前须重新复核。封装超限、空间不足或证据存疑时保留。真实回收仍须单独授权。
   M1-06:
+    settings_p0_1229: 三项 P0 通过配置轮换、运行规则、备份证据及页面专项回归。正式生效、独立磁盘与真实任务分开核对。见 docs/development/M1-06/settings-p0-1229.md。
     settings_relations_336: 2f08025a 将 ADR-312、314 到 ADR-336 的关系修正为局部修订。索引及方向回归通过，无配置变更。见 docs/adr/relations.md。
     settings_effectiveness_20261229: 逐项复核八分区生效范围。三项运行规则已接通，正式改值待验。ASR、Flash 有当前配置的历史调用，Pro 仅已加载，三家财经凭据本机可读、正式取数未接入。复核并行发布后的八区入口与录制保护，本次只更新记录。见 docs/development/M1-06/settings-effectiveness-1229.md。
     settings_design_20261229: ADR-336 八区交互稿 9d268ed2 已落地。本机 a8c74b75 分服务上线，四类录制保护清零时独立切换录制器。费用明细组合筛选超时由 cd1ddebf 修复并仅更新 API。实机 Chrome 登录后八区双宽度 16 项通过，真实配置未改动。见 docs/development/M1-06/settings-design-1229.md。
@@ -1676,6 +1677,7 @@ tasks:
     status: not_started
     evidence: []
   M5-01:
+    settings_database_1229: 仅提前处理系统设置的逻辑快照、隔离核验与外置卷校验。保留 M4-04 前置和完整恢复验收。见 docs/development/M1-06/settings-p0-1229.md。
     status: not_started
     evidence: []
   M5-02:

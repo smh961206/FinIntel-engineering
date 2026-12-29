@@ -351,3 +351,28 @@ it("按平台查看请求时拒绝另一平台的场次", async () => {
   expect(await screen.findByText("直播场次读取失败")).toBeVisible();
   expect(screen.queryByText(/其他平台博主/)).toBeNull();
 });
+
+it.each([true, false])("自动备份区分经回读的异盘副本与同盘副本 %s", async (external) => {
+  const date = "2026-12-29T05:15:00Z";
+  server.use(
+    http.get("*/api/v1/system/overview", () =>
+      HttpResponse.json({
+        backup: {
+          created_at: date,
+          finished_at: date,
+          state: "succeeded",
+          local_database_verified_at: date,
+          automatic: true,
+          off_device_verified: external,
+        },
+        limits: { recordings: 4 },
+        checked_at: date,
+        changes: [],
+        last_backup_at: date,
+      }),
+    ),
+  );
+  openSettings("backup");
+  expect(await screen.findByText(/自动备份 ·/)).toBeVisible();
+  expect(await screen.findByText(external ? /异盘副本已回读校验/ : /在同一磁盘/)).toBeVisible();
+});

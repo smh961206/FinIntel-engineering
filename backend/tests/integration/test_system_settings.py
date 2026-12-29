@@ -252,6 +252,30 @@ async def check_settings(root: Path) -> None:
             check = await client.get("overview")
             assert "private" not in check.text
             assert check.json()["backup"]["local_database_verified_at"] is not None
+            assert check.json()["backup"]["automatic"] is False
+            for replica in (False, True):
+                stamp = datetime.now(UTC)
+                async with database.session_factory.begin() as db:
+                    db.add(
+                        BackupRun(
+                            kind="backup",
+                            state="succeeded",
+                            created_at=stamp,
+                            finished_at=stamp,
+                            manifest={
+                                "type": "scheduled_database",
+                                "off_device": True,
+                                "include_av": False,
+                                "verification": "isolated_pg17_logical",
+                                "restore_checked_at": stamp.isoformat(),
+                                "replica": "read_back_verified" if replica else "unknown",
+                            },
+                        )
+                    )
+                evidence = (await client.get("overview")).json()["backup"]
+                assert evidence["automatic"]
+                assert evidence["off_device_verified"] is replica
+                assert bool(evidence["local_database_verified_at"]) is replica
             access = await client.get("access")
             assert str(current.id) not in access.text
             assert "private" not in access.text
