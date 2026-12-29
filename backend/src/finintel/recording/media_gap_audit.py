@@ -126,8 +126,36 @@ async def audit_media_gaps(
                 .order_by(RecordingRun.run_no)
             )
         ).all()
+        from .reclaim import completed_records
+
+        live = await db.get_one(LiveSession, sid)
+        restored = await completed_records(db, live, runs)
         snapshots = [(run, await _videos(db, run.id)) for run in runs]
     check_idle = idle_probe(database)
+    if restored:
+        from .archive_check import check_run
+
+        if apply:
+            raise ValueError("已完成副本核销，保留原始缺口证据，仅允许复验")
+        for recorded, videos in snapshots:
+            record, blobs = restored[recorded.id]
+            await asyncio.to_thread(
+                check_run,
+                root,
+                recorded,
+                list(zip(videos, blobs, strict=True)),
+                check_idle=check_idle,
+                restored_from=record,
+            )
+        await require_idle(database)
+        return [
+            {
+                "run": str(run.id),
+                "gaps": run.process_info["media_gaps"],
+                "audio_joins": run.process_info.get("audio_joins", []),
+            }
+            for run, _ in snapshots
+        ]
     plans = [
         await asyncio.to_thread(_prepare, root, run, videos, check_idle)
         for run, videos in snapshots

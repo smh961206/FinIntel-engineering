@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import subprocess
+from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
@@ -33,7 +34,7 @@ from finintel.task_stages import task_stage_clause
 from finintel.transcription import AudioSegment
 from finintel.transcription.persistence import enqueue_asr
 
-from .access import sealed_bytes
+from .access import VerifiedClip, sealed_bytes, verified_clip
 from .archive_audio import Supplement, extract_tail
 from .audio_status import spool_confirmed
 from .dispatch import _manifest, _read
@@ -229,19 +230,26 @@ async def preview(
             raise ValueError("尾部 TS 超限")
         ts = _read(folder, len(records) - 1, records[-1:])[0]
         check()
-        mkv = _verified(root, video)
-        check()
-        return extract_tail(
-            run.id,
-            audio.sequence_no + 1,
-            audio.end_ms,
-            _end(run),
-            Fraction(audio.source_pts["audio_packet_end"]),
-            ts,
-            mkv,
-            check_idle=check,
-            previous=_verified(root, previous) if previous else None,
-        )
+        with ExitStack() as locks:
+
+            def open_clip(blob: MediaBlob) -> VerifiedClip:
+                check()
+                return locks.enter_context(
+                    verified_clip(root, blob.relative_path, blob.size_bytes, blob.sha256)
+                )
+
+            mkv = open_clip(video)
+            return extract_tail(
+                run.id,
+                audio.sequence_no + 1,
+                audio.end_ms,
+                _end(run),
+                Fraction(audio.source_pts["audio_packet_end"]),
+                ts,
+                mkv,
+                check_idle=check,
+                previous=open_clip(previous) if previous else None,
+            )
 
     return await asyncio.to_thread(extract)
 

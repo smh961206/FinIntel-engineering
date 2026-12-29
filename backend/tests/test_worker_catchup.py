@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import signal
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import UUID
 
@@ -18,6 +20,7 @@ from sqlalchemy.orm import Session
 from finintel.app_runtime import RuntimeContext
 from finintel.db.models import Task
 from finintel.entrypoints import scheduler as service
+from finintel.recording import replica_policy, replica_probe, replica_scheduler
 from finintel.runtime import scheduler
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.queue import DispatchReport, OutboxClaim, OutboxDispatcher
@@ -101,7 +104,12 @@ def test_scheduler_entrypoint_uses_fair_selection(
         assert [call.args[1].int for call in lock.await_args_list[:2]] == [1, 301]
 
 
-def test_compose_scheduler_uses_fair_selection(db: Connection) -> None:
+@pytest.mark.parametrize("approved", [False, True])
+def test_compose_scheduler_uses_fair_selection(
+    db: Connection, tmp_path: Path, approved: bool
+) -> None:
+    assert replica_policy.APPROVED is None
+    release = replica_policy.Release(datetime.now(UTC), tmp_path, "fixture") if approved else None
     insert(db, range(1, 301), "a")
     insert(db, range(301, 302), "b", seconds=1)
     context = Mock(database=runtime_for(db).database, close=AsyncMock())
@@ -109,7 +117,13 @@ def test_compose_scheduler_uses_fair_selection(db: Connection) -> None:
 
     async def inspect_tasks(**kwargs: object) -> None:
         names = {"recording-envelopes", "closeout-audit", "business-inspection"}
-        watchers.extend(task for task in asyncio.all_tasks() if task.get_name() in names)
+        if approved:
+            names.add("recording-replicas")
+        watchers.extend(
+            task
+            for task in asyncio.all_tasks()
+            if task.get_name() in names | {"recording-replicas"}
+        )
         assert {task.get_name() for task in watchers} == names
 
     config = load_runtime_config()
@@ -121,12 +135,18 @@ def test_compose_scheduler_uses_fair_selection(db: Connection) -> None:
         patch.object(service, "ProcrastinateGateway"),
         patch.object(service, "run_scheduler_loop", side_effect=inspect_tasks) as loop,
         patch.object(service, "watch_envelopes") as envelopes,
+        patch.object(replica_policy, "APPROVED", release),
+        patch.object(replica_scheduler, "watch") as replicas,
         patch.object(service, "audit_closed_sessions") as audit,
         patch.object(service, "patrol"),
         patch.object(service, "write_heartbeat"),
         patch.object(asyncio, "get_running_loop", return_value=Mock()),
     ):
         asyncio.run(service.run_scheduler_service())
+    if approved:
+        replicas.assert_called_once_with(context.database, context.settings.deployment.media_dir)
+    else:
+        replicas.assert_not_called()
     envelopes.assert_called_once_with(context.database, context.settings.deployment.media_dir)
     audit.assert_called_once_with(context.database)
     assert all(task.done() for task in watchers)
@@ -135,6 +155,26 @@ def test_compose_scheduler_uses_fair_selection(db: Connection) -> None:
     runtime = loop.await_args.kwargs["runtime"]
     page = asyncio.run(runtime._waiting_task_ids(limit=100))
     assert [key.int for key in page[:2]] == [1, 301]
+
+
+def test_replica_probe_keeps_verified_parent_until_watcher_starts() -> None:
+    # 父进程在身份检查后、守护线程启动前退出。不得把收养进程认作调度器。
+    with (
+        patch.object(replica_probe, "os") as process,
+        patch.object(replica_probe, "Thread") as thread,
+    ):
+        process.getpid.return_value = 200
+        process.getsid.return_value = 200
+        process.getppid.side_effect = [100, 1]
+        replica_probe._guard_parent(100)
+        thread.assert_called_once_with(target=replica_probe._watch_parent, args=(100,), daemon=True)
+        thread.return_value.start.assert_called_once()
+        replica_probe._watch_parent(100)
+        process.killpg.assert_called_once_with(200, signal.SIGKILL)
+        process.getsid.return_value = 300
+        with pytest.raises(SystemExit):
+            replica_probe._guard_parent(100)
+        assert thread.call_count == 1
 
 
 def test_ordinary_page_matches_runtime_filters_and_priority(db: Connection) -> None:

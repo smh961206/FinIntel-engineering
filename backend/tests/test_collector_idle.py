@@ -132,3 +132,73 @@ def test_only_paused_monitors_need_credential_recovery_lookup(platform: Platform
             request.assert_awaited_once()
 
     asyncio.run(exercise())
+
+
+def test_shared_identity_pauses_one_platform_then_resumes_all_due_accounts() -> None:
+    """复现三个账号共用抖音身份时的暂停。另一平台继续调度，身份恢复后原平台逐个追赶。"""
+
+    async def exercise() -> None:
+        now = datetime.now(UTC)
+
+        def group(
+            platform: Platform, tasks: asyncio.TaskGroup
+        ) -> tuple[LivePoll, list[PlatformAccount], list[MonitorCursor]]:
+            accounts = [
+                PlatformAccount(id=uuid4(), platform=platform, room_binding_revision=3)
+                for _ in range(3)
+            ]
+            cursors = [
+                MonitorCursor(
+                    cursor_data={"revision": 3},
+                    state="OFFLINE",
+                    next_poll_at=now - timedelta(seconds=5),
+                )
+                for _ in accounts
+            ]
+            database = MagicMock()
+            db = database.session.return_value.__aenter__.return_value
+            rows = Mock()
+            rows.all.return_value = list(zip(accounts, cursors, strict=True))
+            db.execute = AsyncMock(return_value=rows)
+            db.scalar = AsyncMock(return_value=None)
+            if platform == "douyin":
+                cursors[0].state = "UNKNOWN"
+                cursors[0].cursor_data.update(
+                    reason="VERIFY", diagnostic="SESSION_VERIFY", last_known="OFFLINE"
+                )
+                cursors[0].next_poll_at = None
+                # 每轮先查平台限频。首轮无可用身份，次轮开始已通过身份复核。
+                db.scalar.side_effect = [None, None, None, now, None, now]
+            return LivePoll(database, Mock(), Mock(), platform, background=tasks), accounts, cursors
+
+        async def resume(
+            poller: LivePoll, accounts: list[PlatformAccount], cursors: list[MonitorCursor]
+        ) -> None:
+            seen = []
+
+            async def observed(account: PlatformAccount) -> None:
+                seen.append(account.id)
+                cursor = cursors[accounts.index(account)]
+                cursor.cursor_data = {"revision": 3}
+                cursor.next_poll_at = now + timedelta(minutes=1)
+                cursor.state = "OFFLINE"
+
+            with patch.object(poller, "poll", side_effect=observed):
+                for _ in range(2):
+                    await poller.tick()
+                    assert 0 < len(poller.poll_tasks) <= POLL_CONCURRENCY
+                    await asyncio.gather(*poller.poll_tasks.values())
+            assert sorted(seen) == sorted(account.id for account in accounts)
+            assert all(cursor.state == "OFFLINE" for cursor in cursors)
+
+        async with asyncio.TaskGroup() as tasks:
+            douyin, accounts, cursors = group("douyin", tasks)
+            with patch.object(douyin, "poll") as poll:
+                assert await douyin.tick() == 5
+                assert not douyin.poll_tasks
+                poll.assert_not_awaited()
+            await resume(*group("bilibili", tasks))
+            assert cursors[0].state == "UNKNOWN"
+            await resume(douyin, accounts, cursors)
+
+    asyncio.run(exercise())

@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import select
+import shutil
 import subprocess
 from collections.abc import AsyncIterator
 from dataclasses import asdict
@@ -13,7 +14,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from finintel.db.models import RecordingRun
-from finintel.recording.independent import prepare
+from finintel.recording.independent import NAME, prepare
 from finintel.recording.lease import Ticket
 from finintel.recording.session import Session
 from finintel.recording.supervisor import RecorderSupervisor, TrialStream
@@ -165,7 +166,14 @@ def main() -> None:
             timeout=90,
         )
         assert all((output / p.name).read_bytes() == p.read_bytes() for p in expected)
-        print("跨版本逐字节还原 FLV 及 TS", len(expected), "份")
+        print("跨版本逐字节还原 FLV 及 TS", len(expected), "份", flush=True)
+        shutil.copyfile(bundle / NAME, folder / NAME)
+        test = (ROOT / "scripts/check_replica_volume.py").read_text()
+        subprocess.run(
+            command(folder, "finintel-playback-api:adr145-continuity", test),
+            check=True,
+            timeout=45,
+        )
 
 
 if __name__ == "__main__":

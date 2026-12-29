@@ -16,6 +16,7 @@ from finintel.config.models import Role
 from finintel.heartbeat import write_heartbeat
 from finintel.notice_inspection import patrol
 from finintel.notice_storage import MediaSpaceProbe
+from finintel.recording import replica_policy
 from finintel.recording.closeout_patrol import patrol as audit_closed_sessions
 from finintel.recording.envelope_store import watch_envelopes
 from finintel.runtime.bootstrap import (
@@ -68,6 +69,14 @@ async def run_scheduler_service() -> None:
         watch_envelopes(context.database, context.settings.deployment.media_dir),
         name="recording-envelopes",
     )
+    replicas = None
+    if replica_policy.APPROVED is not None:
+        from finintel.recording.replica_scheduler import watch
+
+        replicas = asyncio.create_task(
+            watch(context.database, context.settings.deployment.media_dir),
+            name="recording-replicas",
+        )
     probe = MediaSpaceProbe(context.settings.deployment.media_dir)
     patrol_task = asyncio.create_task(patrol(context.database, probe), name="business-inspection")
     audit_task = asyncio.create_task(audit_closed_sessions(context.database), name="closeout-audit")
@@ -81,6 +90,10 @@ async def run_scheduler_service() -> None:
             poll_seconds=config.queues.limits.outbox_poll_seconds,
         )
     finally:
+        if replicas:
+            replicas.cancel()
+            with suppress(asyncio.CancelledError):
+                await replicas
         envelopes.cancel()
         with suppress(asyncio.CancelledError):
             await envelopes

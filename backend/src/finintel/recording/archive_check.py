@@ -13,6 +13,7 @@ from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.app_runtime import RuntimeContext
 from finintel.auth.platform_credentials import Platform
@@ -349,6 +350,7 @@ def check_run(
     rows: list[tuple[Video, MediaBlob]],
     *,
     check_idle: Callable[[], None] | None = None,
+    restored_from: dict[str, Any] | None = None,
 ) -> None:
     from .access import media_directory
 
@@ -374,7 +376,7 @@ def check_run(
     with media_directory(root / run.id.hex):
         if check_idle:
             check_idle()
-        _check_locked(root, run, rows, check_idle=check_idle)
+        _check_locked(root, run, rows, check_idle=check_idle, restored_from=restored_from)
 
 
 def _check_locked(
@@ -383,6 +385,7 @@ def _check_locked(
     rows: list[tuple[Video, MediaBlob]],
     *,
     check_idle: Callable[[], None] | None = None,
+    restored_from: dict[str, Any] | None = None,
 ) -> None:
     info = run.process_info
     if info.get("media_gap_validation") == "VERIFIED":
@@ -428,21 +431,35 @@ def _check_locked(
         },
     )
     folder = root / run.id.hex
-    if info.get("synthetic") is True and (
-        info.get("reclaimed_manifest_sha256") == info["manifest_sha256"]
-        or "reclaimed_envelope" in info
+    if restored_from is not None or (
+        info.get("synthetic") is True
+        and (
+            info.get("reclaimed_manifest_sha256") == info["manifest_sha256"]
+            or "reclaimed_envelope" in info
+        )
     ):
         # 不能只凭核销标记放行，仍须从保留录像重建并逐片验证原清单。
         with TemporaryDirectory() as temp:
             rebuilt = Path(temp).resolve()
-            if "reclaimed_envelope" in info:
+            if restored_from is not None or "reclaimed_envelope" in info:
                 from .envelope_store import restore
 
-                restore(folder, run, info["reclaimed_envelope"], rebuilt)
+                restore(
+                    folder,
+                    run,
+                    restored_from if restored_from is not None else info["reclaimed_envelope"],
+                    rebuilt,
+                )
             else:
                 rebuild(folder, run, rebuilt, include_input=info["reclaimed_input"])
-            (rebuilt / "manifest.json").write_bytes((folder / "manifest.json").read_bytes())
-            videos, batches, partial = _final(rebuilt, identity, info["manifest_sha256"])
+            from .access import sealed_bytes
+
+            (rebuilt / "manifest.json").write_bytes(
+                sealed_bytes(folder, "manifest.json", 4 * 1024**2)
+            )
+            videos, batches, partial = _final(
+                rebuilt, identity, info["manifest_sha256"], check_idle=check_idle
+            )
     else:
         videos, batches, partial = _final(
             folder, identity, info["manifest_sha256"], check_idle=check_idle
@@ -493,6 +510,109 @@ def check_clip(root: Path, blob: MediaBlob, offset_ms: int) -> None:
             timeout=180,
             stderr=subprocess.DEVNULL,
         )
+
+
+async def closed_events(
+    tx: AsyncSession, sid: UUID, sealed: list[RecordingRun]
+) -> tuple[list[LivePayload], dict[str, dict[str, int]]]:
+    """封存验收和副本核验共用原始下播事件、逐次补登记及其审计。"""
+    payloads = await tx.scalars(
+        select(DomainEvent.payload).where(
+            DomainEvent.topic == EventTopic.LIVE_ENDED.value, DomainEvent.object_id == sid
+        )
+    )
+    events = [LivePayload.model_validate(p) for p in payloads]
+    changes = [
+        r.process_info["video_backfill"] for r in sealed if r.process_info.get("video_backfill")
+    ]
+    tail_changes = [
+        r.process_info["video_tail_recovery"]
+        for r in sealed
+        if r.process_info.get("video_tail_recovery", {}).get("after_live_end") is True
+    ]
+    deferred = {
+        str(r.id): r.process_info["deferred_after_end"]
+        for r in sealed
+        if r.process_info.get("deferred_after_end")
+    }
+    independent = {
+        str(r.id): proof
+        for r in sealed
+        if (proof := r.process_info.get("independent_video_recovery")) and "after_end" in proof
+    }
+    after_end = dict(deferred)
+    if independent:
+        if independent.keys() & deferred.keys():
+            raise ValueError("同一运行存在多种整批补登记")
+        logs = await tx.scalars(
+            select(AuditLog.changes).where(
+                AuditLog.operation == "recording.independent_video_recovery",
+                AuditLog.object_id == sid,
+            )
+        )
+        after_end.update(check_independent_additions(independent, logs))
+    if changes or tail_changes or after_end:
+        deferred_audits = await tx.scalars(
+            select(AuditLog.changes).where(
+                AuditLog.operation == "recording.deferred_archive",
+                AuditLog.object_id == sid,
+            )
+        )
+        audited = [log for log in deferred_audits if log.get("after_end")]
+        if (
+            len(audited) != len(deferred)
+            or {log["run"]: log["after_end"] for log in audited} != deferred
+        ):
+            raise ValueError("旧运行补登记审计不匹配")
+        additions = {item["event_id"]: item["added_ms"] for item in after_end.values()}
+        if len(additions) != len(after_end):
+            raise ValueError("整批补登记更正事件重复")
+        audits = await tx.scalars(
+            select(AuditLog.changes).where(
+                AuditLog.operation == "recording.video_backfill", AuditLog.object_id == sid
+            )
+        )
+        recorded = [item for log in audits for item in log["runs"]]
+        if recorded != [{k: v for k, v in change.items() if k != "videos"} for change in changes]:
+            raise ValueError("补登记审计不匹配")
+        tail_audits = await tx.scalars(
+            select(AuditLog.changes).where(
+                AuditLog.operation == "recording.video_tail_recovery",
+                AuditLog.object_id == sid,
+            )
+        )
+        tail_recorded = [item for log in tail_audits for item in log["runs"]]
+        if tail_recorded != [
+            {k: v for k, v in change.items() if k not in ("videos", "after_live_end")}
+            for change in tail_changes
+        ]:
+            raise ValueError("完整尾片恢复审计不匹配")
+        added = sum(
+            v["end_ms"] - v["start_ms"]
+            for change in [*changes, *tail_changes]
+            for v in change["videos"]
+        )
+        ended_id = (
+            select(DomainEvent.event_id)
+            .where(DomainEvent.topic == EventTopic.LIVE_ENDED.value, DomainEvent.object_id == sid)
+            .scalar_subquery()
+        )
+        corrections = await tx.execute(
+            select(DomainEvent.event_id, DomainEvent.payload)
+            .where(
+                DomainEvent.topic == EventTopic.LIVE_RECORDING_UPDATED.value,
+                DomainEvent.object_id == sid,
+                DomainEvent.event_id > ended_id,
+            )
+            .order_by(DomainEvent.event_id)
+        )
+        events = check_deferred_corrections(
+            events,
+            [(key, LivePayload.model_validate(p)) for key, p in corrections],
+            additions,
+            added,
+        )
+    return events, after_end
 
 
 async def audit(
@@ -586,106 +706,7 @@ async def audit(
                 )
             ):
                 raise ValueError("中间失败运行没有明确复核关系")
-        payloads = await tx.scalars(
-            select(DomainEvent.payload).where(
-                DomainEvent.topic == EventTopic.LIVE_ENDED.value, DomainEvent.object_id == sid
-            )
-        )
-        events = [LivePayload.model_validate(p) for p in payloads]
-        changes = [
-            r.process_info["video_backfill"] for r in sealed if r.process_info.get("video_backfill")
-        ]
-        tail_changes = [
-            r.process_info["video_tail_recovery"]
-            for r in sealed
-            if r.process_info.get("video_tail_recovery", {}).get("after_live_end") is True
-        ]
-        deferred = {
-            str(r.id): r.process_info["deferred_after_end"]
-            for r in sealed
-            if r.process_info.get("deferred_after_end")
-        }
-        independent = {
-            str(r.id): proof
-            for r in sealed
-            if (proof := r.process_info.get("independent_video_recovery")) and "after_end" in proof
-        }
-        after_end = dict(deferred)
-        if independent:
-            if independent.keys() & deferred.keys():
-                raise ValueError("同一运行存在多种整批补登记")
-            logs = await tx.scalars(
-                select(AuditLog.changes).where(
-                    AuditLog.operation == "recording.independent_video_recovery",
-                    AuditLog.object_id == sid,
-                )
-            )
-            after_end.update(check_independent_additions(independent, logs))
-        if changes or tail_changes or after_end:
-            deferred_audits = await tx.scalars(
-                select(AuditLog.changes).where(
-                    AuditLog.operation == "recording.deferred_archive",
-                    AuditLog.object_id == sid,
-                )
-            )
-            audited = [log for log in deferred_audits if log.get("after_end")]
-            if (
-                len(audited) != len(deferred)
-                or {log["run"]: log["after_end"] for log in audited} != deferred
-            ):
-                raise ValueError("旧运行补登记审计不匹配")
-            additions = {item["event_id"]: item["added_ms"] for item in after_end.values()}
-            if len(additions) != len(after_end):
-                raise ValueError("整批补登记更正事件重复")
-            audits = await tx.scalars(
-                select(AuditLog.changes).where(
-                    AuditLog.operation == "recording.video_backfill", AuditLog.object_id == sid
-                )
-            )
-            recorded = [item for log in audits for item in log["runs"]]
-            if recorded != [
-                {k: v for k, v in change.items() if k != "videos"} for change in changes
-            ]:
-                raise ValueError("补登记审计不匹配")
-            tail_audits = await tx.scalars(
-                select(AuditLog.changes).where(
-                    AuditLog.operation == "recording.video_tail_recovery",
-                    AuditLog.object_id == sid,
-                )
-            )
-            tail_recorded = [item for log in tail_audits for item in log["runs"]]
-            if tail_recorded != [
-                {k: v for k, v in change.items() if k not in ("videos", "after_live_end")}
-                for change in tail_changes
-            ]:
-                raise ValueError("完整尾片恢复审计不匹配")
-            added = sum(
-                v["end_ms"] - v["start_ms"]
-                for change in [*changes, *tail_changes]
-                for v in change["videos"]
-            )
-            ended_id = (
-                select(DomainEvent.event_id)
-                .where(
-                    DomainEvent.topic == EventTopic.LIVE_ENDED.value, DomainEvent.object_id == sid
-                )
-                .scalar_subquery()
-            )
-            corrections = await tx.execute(
-                select(DomainEvent.event_id, DomainEvent.payload)
-                .where(
-                    DomainEvent.topic == EventTopic.LIVE_RECORDING_UPDATED.value,
-                    DomainEvent.object_id == sid,
-                    DomainEvent.event_id > ended_id,
-                )
-                .order_by(DomainEvent.event_id)
-            )
-            events = check_deferred_corrections(
-                events,
-                [(key, LivePayload.model_validate(p)) for key, p in corrections],
-                additions,
-                added,
-            )
+        events, after_end = await closed_events(tx, sid, sealed)
         groups: dict[UUID, list[tuple[Video, MediaBlob]]] = {r.id: [] for r in sealed}
         rows = await tx.execute(_videos(sid))
         for seg, _, blob, run, _ in sorted(rows, key=lambda row: row[0].start_ms):
@@ -716,6 +737,13 @@ async def audit(
                 v.end_ms - v.start_ms for v, _ in group
             ):
                 raise ValueError("整批补登记时长与录像不符")
+        from .reclaim import completed_records
+
+        try:
+            restored = await completed_records(tx, live, runs)
+        except RecordingBusy:
+            print("副本计划尚未完成，暂缓封存复验")
+            return 2
     index = await playback_index(db, sid)
     expected_media_gaps = sorted(
         (g["start_ms"], g["end_ms"])
@@ -737,7 +765,14 @@ async def audit(
     try:
         check_idle = idle_probe(db)
         for run in sealed:
-            await asyncio.to_thread(check_run, root, run, groups[run.id], check_idle=check_idle)
+            await asyncio.to_thread(
+                check_run,
+                root,
+                run,
+                groups[run.id],
+                check_idle=check_idle,
+                restored_from=restored[run.id][0] if restored else None,
+            )
         await require_idle(db)
         observations = await asyncio.to_thread(reconnect_evidence, root, sealed)
         await require_idle(db)

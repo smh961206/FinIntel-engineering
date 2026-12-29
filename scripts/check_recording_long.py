@@ -1,4 +1,4 @@
-"""仅供 test_m1_pipeline.sh 的两个长场专项使用。守护临时 PG 的长场测试进程组。"""
+"""仅供 test_m1_pipeline.sh 的录制回收专项使用。守护临时 PG 的媒体测试进程组。"""
 
 import os
 import shutil
@@ -19,7 +19,14 @@ def main() -> int:
         != f"postgresql+psycopg://finintel_app@127.0.0.1:{port}/finintel"
     ):
         raise RuntimeError("须通过临时 PG 专项启动")
-    case = {"--recording-long": "large", "--recording-hours": "hours"}[sys.argv[1]]
+    suite = {
+        "--recording-long": ["recording_long.py::test_long_recording[large]"],
+        "--recording-hours": ["recording_long.py::test_long_recording[hours]"],
+        "--recording-reclaim": ["test_envelope_store.py", "test_recording_reclaim.py"],
+        "--recording-closeout": ["test_replica_scheduler.py"],
+        "--recording-deep-long": ["recording_deep.py::test_scheduler_long[large]"],
+        "--recording-deep-hours": ["recording_deep.py::test_scheduler_long[hours]"],
+    }[sys.argv[1]]
     common = subprocess.check_output(
         ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], text=True
     )
@@ -45,7 +52,12 @@ def main() -> int:
             raise RuntimeError("录制受保护或无法确认，停止本次测试")
 
     idle()
-    with TemporaryDirectory(prefix="finintel-long-") as temp:
+    local = (
+        "/private/tmp"
+        if sys.platform == "darwin" and sys.argv[1] == "--recording-closeout"
+        else None
+    )
+    with TemporaryDirectory(prefix="finintel-long-", dir=local) as temp:
         if shutil.disk_usage(temp).free < 18 * 1024**3:
             raise RuntimeError("临时卷空间不足")
         args = [
@@ -60,7 +72,7 @@ def main() -> int:
             "integration",
             "--basetemp",
             str(Path(temp) / "cases"),
-            f"tests/integration/recording_long.py::test_long_recording[{case}]",
+            *(f"tests/integration/{case}" for case in suite),
         ]
         with subprocess.Popen(
             args, start_new_session=True, env={**os.environ, "TMPDIR": temp, "M004_LONG_ROOT": temp}

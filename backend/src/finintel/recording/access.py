@@ -3,9 +3,11 @@
 import fcntl
 import hashlib
 import os
+import re
 import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 from uuid import UUID
@@ -35,6 +37,60 @@ def media_directory(path: Path, *, exclusive: bool = False) -> Iterator[int]:
         yield fd
     finally:
         os.close(fd)
+
+
+# 约 15 Mbps 的 60 秒封存片会超过 100 MiB。此限额仅用于逐片读取。
+MKV_LIMIT = 128 * 1024**2
+
+
+@dataclass(frozen=True)
+class VerifiedClip:
+    stream: BinaryIO
+    directory: int
+    name: str
+    meta: os.stat_result
+    digest: str
+
+    def check(self) -> None:
+        current = os.fstat(self.stream.fileno())
+        if (
+            current.st_size != self.meta.st_size
+            or current.st_mtime_ns != self.meta.st_mtime_ns
+            or current.st_ctime_ns != self.meta.st_ctime_ns
+            or not os.path.samestat(
+                self.meta, os.stat(self.name, dir_fd=self.directory, follow_symlinks=False)
+            )
+        ):
+            raise ValueError("读取期间录像发生变化")
+
+    def rewind(self) -> BinaryIO:
+        self.check()
+        self.stream.seek(0)
+        return self.stream
+
+
+@contextmanager
+def verified_clip(root: Path, relative: str, size: int, digest: str) -> Iterator[VerifiedClip]:
+    """逐片流式校验。只把持有读锁的同一文件描述符传给媒体工具。"""
+    if not re.fullmatch(r"[a-f0-9]{32}/(?:video|recovered-tail)-[0-9]{6}\.mkv", relative):
+        raise ValueError("录像位置无效")
+    path = root / relative
+    with media_directory(path.parent) as directory:
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as stream:
+            meta = os.fstat(fd)
+            if (
+                not stat.S_ISREG(meta.st_mode)
+                or not 0 < meta.st_size <= MKV_LIMIT
+                or meta.st_size != size
+            ):
+                raise ValueError("录像大小不符")
+            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                raise ValueError("录像摘要不符")
+            clip = VerifiedClip(stream, directory, path.name, meta, digest)
+            clip.check()
+            yield clip
+            clip.check()
 
 
 @contextmanager

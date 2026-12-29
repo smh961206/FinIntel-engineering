@@ -14,7 +14,7 @@ from threading import Event
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import Text, cast, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,6 +31,7 @@ from finintel.db.models import (
 from finintel.db.session import Database
 from finintel.history import visible
 
+from . import replica_policy
 from .access import export_video, media_directory
 from .cleanup_preview import _verification_blocks, dependency_blocks
 from .independent import NAME, Seal, _blank, _unpack, encode, rebuild
@@ -166,14 +167,18 @@ async def retention_review(
         reasons.append("存在录制缺口或片界间隔")
     keys = [ENVELOPE_PREFIX + str(r.id) for r in runs]
     long_since = None
+    plan_key = PLAN_PREFIX + str(live.id)
+    plan = None
     records = {}
     for key, value, created_at in await db.execute(
         select(Setting.key, Setting.value, Setting.created_at).where(
-            Setting.key.in_([*keys, LONG_START])
+            Setting.key.in_([*keys, LONG_START, plan_key])
         )
     ):
         if key == LONG_START:
             long_since = created_at
+        elif key == plan_key:
+            plan = value
         else:
             records[key] = value
     states = []
@@ -192,9 +197,10 @@ async def retention_review(
                 except (ValueError, KeyError, TypeError):
                     pass
         states.append({"运行": run.run_no, "封装登记": state})
-        reasons.extend(_verification_blocks(run))
-        if not _eligible(run):
-            reasons.append(f"第 {run.run_no} 次运行不满足连续 FLV 正常封存条件")
+        if plan is None:
+            reasons.extend(_verification_blocks(run))
+            if not _eligible(run):
+                reasons.append(f"第 {run.run_no} 次运行不满足连续 FLV 正常封存条件")
         try:
             proof = InputEvidence.from_metadata(info.get("input_capture"))
         except (ValueError, TypeError, KeyError):
@@ -213,13 +219,38 @@ async def retention_review(
         if state != "READY":
             reasons.append(f"第 {run.run_no} 次运行封装凭据未就绪")
     reasons.extend(await dependency_blocks(db, live))
-    return {
-        "真实回收": "关闭",
+    release = replica_policy.APPROVED
+    enabled = False
+    if release is not None:
+        try:
+            release.require(live.ended_at, write=True)
+            enabled = True
+        except PermissionError:
+            pass
+    result: dict[str, Any] = {
+        "真实回收": "已获许可，仍需逐件核对" if enabled else "关闭",
         "核验范围": "仅数据库登记",
         "各轮": states,
         "保留原因": reasons,
-        "独立重建": "未执行",
+        "独立重建": "本次巡检未执行" if plan is not None else "未执行",
     }
+    if plan is not None:
+        # 展示数据库进度，不能代替执行端的独立凭据和实物复验。
+        if (
+            isinstance(plan, dict)
+            and plan.get("phase") in ("ts", "input")
+            and plan.get("status") in ("PLANNED", "STAGED", "TS_DONE", "DONE")
+            and type(plan.get("released_bytes")) is int
+            and plan["released_bytes"] >= 0
+        ):
+            result["核销登记"] = {
+                "阶段": plan["phase"],
+                "状态": plan["status"],
+                "累计逻辑字节": plan["released_bytes"],
+            }
+        else:
+            reasons.append("已有回收记录，登记待核对")
+    return result
 
 
 async def _snapshot(
@@ -467,6 +498,10 @@ async def sweep(
                 info["continuous"].astext == "true",
                 info["synthetic"].astext == "false",
                 info["manifest"].astext == "manifest.json",
+                ~select(Setting.id)
+                .where(Setting.key == PLAN_PREFIX + cast(LiveSession.id, Text))
+                .correlate(LiveSession)
+                .exists(),
             )
         )
         if after:
