@@ -120,7 +120,9 @@ function ServiceDetails({
         ([key, value]) =>
           [
             key,
-            moneyKeys.has(key) && value ? formatMoney(value, row.pricing.currency || "CNY") : value,
+            moneyKeys.has(key) && value
+              ? formatMoney(value, row.pricing.currency || "CNY", "exact")
+              : value,
           ] as const,
       ),
   );

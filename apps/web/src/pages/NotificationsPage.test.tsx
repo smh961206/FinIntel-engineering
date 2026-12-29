@@ -254,7 +254,7 @@ it("从任意页面用键盘进入通知、查看详情，已读与解除独立�
   const title = await screen.findByRole("button", { name: item.title }, { timeout: 5000 });
   expect(bell).toHaveAttribute("aria-current", "page");
   expect(screen.getByRole("tab", { name: "通知中心" })).toBeVisible();
-  expect(screen.getByText("首次 2026/12/26 14:53:20")).toBeVisible();
+  expect(screen.getByText("首次 2026/12/26 14:53")).toBeVisible();
   expect(screen.getByText("共 2 次")).toBeVisible();
   await user.click(title);
   const dialog = await screen.findByRole("dialog");

@@ -1,5 +1,5 @@
 import { billingCheckAdvice } from "../taskGuidance";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DateRangePicker } from "../../components/ui/date-range-picker";
 import { SearchInput } from "../../components/ui/search-input";
 import { useDebouncedValue } from "../../lib/useDebouncedValue";
@@ -27,7 +27,7 @@ import { Select } from "../../components/ui/select";
 import { StatusBadge } from "../../components/ui/badge";
 import { InlineLoading } from "../../components/ui/skeleton";
 import { PanelLoading } from "../../components/Loading";
-import { formatBeijingTime, formatMoney } from "../../lib/utils";
+import { formatBeijingTime, formatMoney, type DisplayPrecision } from "../../lib/utils";
 import { useTabState } from "../../stores/tabState";
 import { billableTaskKindGroups, taskKinds } from "../taskPresentation";
 import { TaskReference, TaskReturn } from "../TaskReference";
@@ -63,11 +63,32 @@ function hasUsageFilters({ dates, search, provider, kind, state }: typeof initia
   return !!(search || dates.from || dates.to || provider || kind || state);
 }
 
-function UsageSummary({ budget }: { budget: ExternalServicesState["budget"] }) {
+function UsageSummary({
+  budget,
+  precision,
+  onToggle,
+}: {
+  budget: ExternalServicesState["budget"];
+  precision: DisplayPrecision;
+  onToggle: () => void;
+}) {
   return (
     <section aria-label="用量与费用" className="surface-panel overflow-clip">
-      <PanelTitle icon={Wallet} title="用量与费用" />
-      <UsageTotals budget={budget} />
+      <PanelTitle
+        icon={Wallet}
+        title="用量与费用"
+        summary={
+          <Button
+            size="compact"
+            variant="ghost"
+            aria-pressed={precision === "exact"}
+            onClick={onToggle}
+          >
+            {precision === "exact" ? "简洁显示" : "查看精确值"}
+          </Button>
+        }
+      />
+      <UsageTotals budget={budget} precision={precision} />
     </section>
   );
 }
@@ -104,7 +125,13 @@ function TaskCell({ item }: { item: ServiceUsage }) {
   );
 }
 
-function UsageRecords({ data }: { data: ExternalServicesState }) {
+function UsageRecords({
+  data,
+  precision,
+}: {
+  data: ExternalServicesState;
+  precision: DisplayPrecision;
+}) {
   const client = useQueryClient();
   const [saved, saveFilters] = useTabState("services.usage.filters", initialUsageFilters);
   const [ordinaryPage] = useTabState(ordinaryPageKey, { page: 0 });
@@ -399,7 +426,12 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                       className="align-top @max-4xl:grid @max-4xl:grid-cols-[auto_minmax(0,1fr)] @max-4xl:items-start @max-4xl:gap-x-3 @max-4xl:gap-y-2 @max-4xl:px-4 @max-4xl:py-3 @max-4xl:[&_td]:p-0"
                     >
                       <td className="py-3 pr-1 pl-4 text-xs leading-5 text-secondary @max-4xl:col-span-2 @max-4xl:flex @max-4xl:flex-wrap @max-4xl:items-center @max-4xl:justify-between @max-4xl:gap-x-2">
-                        <time dateTime={item.created_at}>{formatBeijingTime(item.created_at)}</time>
+                        <time
+                          dateTime={item.created_at}
+                          title={formatBeijingTime(item.created_at, "exact")}
+                        >
+                          {formatBeijingTime(item.created_at, precision)}
+                        </time>
                         <p className="mt-0.5 text-xs">
                           <Reservation item={item} />
                         </p>
@@ -430,21 +462,24 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                       </td>
                       <td className="px-2 py-3 text-right tabular-nums">
                         <span className="text-muted @4xl:hidden">用量 </span>
-                        {formatUsage(item.tokens, item.audio_seconds)}
+                        {formatUsage(item.tokens, item.audio_seconds, precision)}
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums @max-4xl:col-span-2">
                         <span className="text-muted @4xl:hidden">费用 </span>
                         {item.actual_amount !== null ? (
                           <>
-                            <span className="font-medium">
-                              {formatMoney(item.actual_amount, item.currency)}
+                            <span
+                              title={formatMoney(item.actual_amount, item.currency, "exact")}
+                              className="font-medium"
+                            >
+                              {formatMoney(item.actual_amount, item.currency, precision)}
                             </span>
                             {item.cost_sources?.map(({ source, amount }, _, sources) => (
                               <p key={source} className="mt-0.5 text-xs text-secondary">
                                 {costSourceLabels[source]}
                                 {sources.length > 1 && (
                                   <span className="block">
-                                    {formatMoney(amount, item.currency)}
+                                    {formatMoney(amount, item.currency, precision)}
                                   </span>
                                 )}
                               </p>
@@ -455,7 +490,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
                         )}
                         {["reserved", "submitted", "unknown"].includes(item.state) && (
                           <p className="mt-0.5 text-xs text-muted">
-                            预留上限 {formatMoney(item.estimated_amount, item.currency)}
+                            预留上限 {formatMoney(item.estimated_amount, item.currency, precision)}
                           </p>
                         )}
                         {item.state === "unknown" && (
@@ -500,6 +535,7 @@ function UsageRecords({ data }: { data: ExternalServicesState }) {
 }
 
 export function BillingPage() {
+  const [precision, setPrecision] = useState<DisplayPrecision>("compact");
   const query = useQuery({
     queryKey: root,
     queryFn: ({ signal }) => loadExternalServices(signal),
@@ -522,8 +558,12 @@ export function BillingPage() {
     );
   return (
     <div className="@container space-y-4">
-      <UsageSummary budget={data.budget} />
-      <UsageRecords data={data} />
+      <UsageSummary
+        budget={data.budget}
+        precision={precision}
+        onToggle={() => setPrecision(precision === "compact" ? "exact" : "compact")}
+      />
+      <UsageRecords data={data} precision={precision} />
     </div>
   );
 }

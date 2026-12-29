@@ -152,7 +152,11 @@ export function OperationHistory({ creator, accounts }: { creator: Creator; acco
                     className="flex flex-wrap items-center gap-x-3 text-xs text-secondary"
                   >
                     <span>{stages[event.status]}</span>
-                    <time dateTime={event.at} className="tabular-nums">
+                    <time
+                      dateTime={event.at}
+                      title={formatBeijingTime(event.at, "exact")}
+                      className="tabular-nums"
+                    >
                       {formatBeijingTime(event.at)}
                     </time>
                   </li>

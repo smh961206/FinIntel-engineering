@@ -231,7 +231,7 @@ it("按平台对齐监控设置并隐藏检测时间，点击对应账号定位�
   expect(bili).toHaveTextContent("UID · 12345678");
   expect(bili).toHaveTextContent("已开启");
   expect(bili).not.toHaveTextContent("检查异常");
-  expect(bili).not.toHaveTextContent("2026/12/17 09:00:00");
+  expect(bili).not.toHaveTextContent("2026/12/17 09:00");
   expect(screen.queryByText(/最近检查|最近检测/)).toBeNull();
   expect(dy).toHaveTextContent("抖音号 · sea.77");
   expect(dy).toHaveTextContent("未开启");
@@ -1442,9 +1442,9 @@ it("未执行提醒跳转详情并按北京时间显示本场结束后的安排"
     "本场结束后切换直播平台 · 抖音未执行。目标账号已失效",
   );
   const history = within(await screen.findByRole("region", { name: "本场结束后的安排" }));
-  expect(history.getByText("2026/12/18 11:20:21")).not.toBeVisible();
+  expect(history.getByText("2026/12/18 11:20")).not.toBeVisible();
   await user.click(history.getByText("本场结束后的安排"));
-  expect(history.getByText("2026/12/18 11:20:21")).toBeVisible();
+  expect(history.getByText("2026/12/18 11:20")).toBeVisible();
   expect(history.getByText("本场结束后切换直播平台 · 抖音")).toBeVisible();
 });
 
@@ -1493,8 +1493,8 @@ it("同一次本场结束后关闭监控合并显示安排和执行", async () =
   expect(history.getByText("本场结束后关闭直播监控 · 抖音")).toBeVisible();
   expect(history.getAllByText("已执行").length).toBeGreaterThan(0);
   expect(history.getByText("已安排")).toBeVisible();
-  expect(history.getByText("2026/12/21 22:14:02")).toBeVisible();
-  expect(history.getByText("2026/12/21 22:14:53")).toBeVisible();
+  expect(history.getByTitle("2026/12/21 22:14:02")).toBeVisible();
+  expect(history.getByTitle("2026/12/21 22:14:53")).toBeVisible();
   const accounts = screen.getByRole("region", { name: "平台账号" });
   expect(
     accounts.compareDocumentPosition(screen.getByRole("region", { name: "本场结束后的安排" })) &

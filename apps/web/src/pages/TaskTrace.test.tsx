@@ -136,7 +136,7 @@ it("调用先展示总数与账单，密集明细默认收起，未结金额保�
   });
   const callsSection = within(await screen.findByRole("region", { name: "调用明细" }));
   expect(await screen.findByText("共 11 条调用记录")).toBeVisible();
-  expect(callsSection.getByText(/^费用/)).toHaveTextContent("¥0.170872 · 待结算 · 待对账");
+  expect(callsSection.getByText(/^费用/)).toHaveTextContent("¥0.17 · 待结算 · 待对账");
   await waitFor(() =>
     expect(new Set(requests)).toEqual(new Set(["timeline", "calls", "relations", "versions"])),
   );
@@ -155,7 +155,7 @@ it("调用先展示总数与账单，密集明细默认收起，未结金额保�
   expect(screen.getByText(/调用 #00000000 · 运行 #00000000/)).toBeVisible();
   await user.click(callsSection.getByRole("button", { name: "下一页" }));
   await screen.findByText("下一页加载失败", {}, { timeout: 5000 });
-  expect(screen.getByText("¥0.00000001")).toBeVisible();
+  expect(screen.getByText("<¥0.0001")).toBeVisible();
   fail = false;
   await user.click(callsSection.getByRole("button", { name: "重试加载" }));
   await user.click(callsSection.getByRole("button", { name: "展开fixture 调用 1 条记录明细" }));
@@ -164,42 +164,49 @@ it("调用先展示总数与账单，密集明细默认收起，未结金额保�
   expect(requests).toContain("calls");
 }, 10000);
 
-it.each([true, false])("单笔结算精简分组，只合并与明细一致的任务合计 %s", async (equal) => {
-  server.use(
-    http.get(endpoint + "/trace", ({ request }) =>
-      HttpResponse.json(
-        new URL(request.url).searchParams.get("section") === "calls"
-          ? { items: [{ ...call, attempt_no: 1 }], next_cursor: null, total_count: 1 }
-          : { items: [], next_cursor: null, total_count: 0 },
+it.each([call.amount, "2.00", "0.00000002"])(
+  "单笔结算只合并与明细精确一致的任务合计 %s",
+  async (amount) => {
+    server.use(
+      http.get(endpoint + "/trace", ({ request }) =>
+        HttpResponse.json(
+          new URL(request.url).searchParams.get("section") === "calls"
+            ? { items: [{ ...call, attempt_no: 1 }], next_cursor: null, total_count: 1 }
+            : { items: [], next_cursor: null, total_count: 0 },
+        ),
       ),
-    ),
-  );
-  await setup({
-    attempt_no: 1,
-    context: {
-      bills: [
-        {
-          currency: "CNY",
-          amount: equal ? call.amount : "2.00",
-          estimated: false,
-          pending: false,
-          unknown: false,
-          tokens: 27,
-          audio_seconds: null,
-        },
-      ],
-    },
-  });
-  const section = within(screen.getByRole("region", { name: "调用明细" }));
-  expect(await section.findByText("¥0.00000001")).toBeVisible();
-  expect(section.getByRole("link", { name: "查看该笔预留" })).toHaveAttribute(
-    "href",
-    "/settings/billing?reservation=" + call.id,
-  );
-  expect(section.queryByText(/次供应商调用|fixture 调用 · 1 条记录/)).toBeNull();
-  if (equal) expect(section.queryByText("共 1 条调用记录")).toBeNull();
-  else expect(section.getByText("¥2.00")).toBeVisible();
-});
+    );
+    await setup({
+      attempt_no: 1,
+      context: {
+        bills: [
+          {
+            currency: "CNY",
+            amount,
+            estimated: false,
+            pending: false,
+            unknown: false,
+            tokens: 27,
+            audio_seconds: null,
+          },
+        ],
+      },
+    });
+    const section = within(screen.getByRole("region", { name: "调用明细" }));
+    expect(await section.findByTitle("¥0.00000001")).toHaveTextContent("<¥0.0001");
+    expect(section.getByRole("link", { name: "查看该笔预留" })).toHaveAttribute(
+      "href",
+      "/settings/billing?reservation=" + call.id,
+    );
+    expect(section.queryByText(/次供应商调用|fixture 调用 · 1 条记录/)).toBeNull();
+    if (amount === call.amount) expect(section.queryByText("共 1 条调用记录")).toBeNull();
+    else if (amount === "2.00") expect(section.getByText("¥2.00")).toBeVisible();
+    else {
+      expect(section.getByText("共 1 条调用记录")).toBeVisible();
+      expect(section.getAllByText("<¥0.0001")).toHaveLength(2);
+    }
+  },
+);
 
 it("合并结算下分别展示两次供应商请求及各自费用和技术标识", async () => {
   server.use(
@@ -255,12 +262,12 @@ it("合并结算下分别展示两次供应商请求及各自费用和技术标�
   expect(await screen.findByText("共 1 条调用记录")).toBeVisible();
   expect(screen.getByText("第 2 次尝试 · 2 次供应商调用")).toBeVisible();
   expect(screen.getByText("合并结算含 2 次供应商请求")).toBeVisible();
-  expect(screen.getAllByText(/音频 3.037 秒/)).toHaveLength(2);
+  expect(screen.getAllByText(/音频 3 秒/)).toHaveLength(2);
   expect(screen.getByText(/首次识别 · 原始音频 · 空文本/)).toBeVisible();
   expect(screen.getByText(/空文本恢复 · 自动增益 · 空文本/)).toBeVisible();
-  expect(screen.getAllByText("¥0.00086667")).toHaveLength(2);
+  expect(screen.getAllByText("¥0.0009")).toHaveLength(2);
   expect(screen.getAllByText(/按供应商用量估算/)).toHaveLength(2);
-  expect(screen.getByText("¥0.00173334 · 按供应商报告用量计价")).toBeVisible();
+  expect(screen.getByText("¥0.0017 · 按供应商报告用量计价")).toBeVisible();
   expect(screen.getByRole("link", { name: "查看该笔预留" })).toHaveAttribute(
     "href",
     "/settings/billing?reservation=" + call.id,

@@ -319,8 +319,9 @@ function TaskSummary({
           [
             "最近更新",
             (!latest?.ended_at ||
-              formatBeijingTime(latest.ended_at) !== formatBeijingTime(task.updated_at)) &&
-              formatBeijingTime(task.updated_at),
+              formatBeijingTime(latest.ended_at, "exact") !==
+                formatBeijingTime(task.updated_at, "exact")) &&
+              formatBeijingTime(task.updated_at, "exact"),
           ],
           ["可调度时间", task.state === "QUEUED" && formatBeijingTime(task.available_at)],
         ].map(
@@ -386,8 +387,8 @@ const attemptLabels: Record<string, string> = {
 function AttemptRow({ attempt }: { attempt: Attempt }) {
   const code = safeErrorCode(attempt.error_code);
   const failed = attempt.state === "FAILED" || attempt.state === "LOST";
-  const started = attempt.started_at ? formatBeijingTime(attempt.started_at) : null;
-  const ended = attempt.ended_at ? formatBeijingTime(attempt.ended_at) : null;
+  const started = attempt.started_at ? formatBeijingTime(attempt.started_at, "exact") : null;
+  const ended = attempt.ended_at ? formatBeijingTime(attempt.ended_at, "exact") : null;
   const sameDay = !!started && !!ended && started.slice(0, 10) === ended.slice(0, 10);
   const timeRange =
     started && ended

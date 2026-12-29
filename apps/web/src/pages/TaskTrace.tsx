@@ -16,11 +16,11 @@ import { taskDisplayState } from "./taskGuidance";
 import { TaskStatusBadge, taskStateLabels } from "../components/taskStatus";
 import { RowSkeletons } from "../components/Loading";
 import { useCursorPagination } from "../lib/usePagination";
-import { cn, formatBeijingTime } from "../lib/utils";
+import { cn, formatBeijingTime, type DisplayPrecision } from "../lib/utils";
 import { summaryProfiles } from "./summaryProfiles";
 import { useCallLookup } from "./useCallLookup";
 import { reservationOrigin } from "./billingNavigation";
-import { billAmount } from "./taskBill";
+import { billAmount, taskBill, taskUsage } from "./taskBill";
 import { formatUsage } from "../lib/usage";
 import {
   taskStatusInfo,
@@ -238,7 +238,7 @@ function PromptSnapshot({ snapshot }: { snapshot: ApiSchemas["TaskPromptSnapshot
   );
 }
 
-function callTotals(call: ApiSchemas["TaskCall"]) {
+function callTotals(call: ApiSchemas["TaskCall"], precision: DisplayPrecision = "compact") {
   const tokens =
     call.input_tokens == null && call.output_tokens == null
       ? null
@@ -246,8 +246,8 @@ function callTotals(call: ApiSchemas["TaskCall"]) {
   const amount =
     call.amount === null
       ? states[call.state]
-      : billAmount(call.amount, call.currency, call.estimated, call.cost_sources);
-  return { amount, usage: formatUsage(tokens, call.audio_seconds) };
+      : billAmount(call.amount, call.currency, call.estimated, call.cost_sources, precision);
+  return { amount, usage: formatUsage(tokens, call.audio_seconds, precision) };
 }
 
 function CallRow({ call, match }: { call: ApiSchemas["TaskCall"]; match: RequestTarget }) {
@@ -295,7 +295,10 @@ function CallRow({ call, match }: { call: ApiSchemas["TaskCall"]; match: Request
         </span>
         {call.amount !== null && (
           <span className="max-w-full wrap-anywhere">
-            费用 <span className="font-medium text-ink">{amount}</span>
+            费用{" "}
+            <span title={callTotals(call, "exact").amount} className="font-medium text-ink">
+              {amount}
+            </span>
           </span>
         )}
       </div>
@@ -303,7 +306,11 @@ function CallRow({ call, match }: { call: ApiSchemas["TaskCall"]; match: Request
         <span className="min-w-0 max-w-full truncate font-mono text-[11px]" title={model}>
           {model}
         </span>
-        <time dateTime={call.created_at} className="text-[11px] text-muted">
+        <time
+          dateTime={call.created_at}
+          title={formatBeijingTime(call.created_at, "exact")}
+          className="text-[11px] text-muted"
+        >
           {formatBeijingTime(call.created_at)}
         </time>
         <Link
@@ -887,7 +894,7 @@ function ExecutionTimeline({
             </div>
             {recorded_at ? (
               <time className="text-muted" dateTime={recorded_at}>
-                {formatBeijingTime(recorded_at)}
+                {formatBeijingTime(recorded_at, "exact")}
               </time>
             ) : (
               "时间未知"
@@ -1014,7 +1021,7 @@ function TaskTraceQuery(props: TraceProps) {
     "run_id" in first &&
     first.state === "settled" &&
     !first.supplier_attempts?.length
-      ? callTotals(first)
+      ? callTotals(first, "exact")
       : null;
   return (
     <>
@@ -1062,8 +1069,8 @@ function TaskTraceQuery(props: TraceProps) {
                 current.total_count > 0 ? (
                   <>
                     {(!single ||
-                      (props.bill && props.bill !== single.amount) ||
-                      (props.usage && props.usage !== single.usage)) && (
+                      (props.bill && taskBill(props.task, "exact") !== single.amount) ||
+                      (props.usage && taskUsage(props.task, "exact") !== single.usage)) && (
                       <CallSummary
                         total={current.total_count}
                         bill={props.bill}

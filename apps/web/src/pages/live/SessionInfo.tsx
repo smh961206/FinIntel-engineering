@@ -5,7 +5,7 @@ import { ChevronRight, Clock3, Timer } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
 import { StatusBadge, type StatusTone } from "../../components/ui/badge";
-import { cn } from "../../lib/utils";
+import { cn, formatBeijingTime } from "../../lib/utils";
 import { Avatar, PlatformBadge } from "../creatorUi";
 import { offset } from "./playbackTime";
 import { liveSourceName, liveTitle } from "./sessionTitle";
@@ -110,7 +110,7 @@ function SessionTimes({ session: s, detail = false }: { session: Session; detail
         <span className="inline-flex items-center gap-1 whitespace-nowrap">
           <Clock3 aria-hidden className="size-3.5 shrink-0 text-muted" />
           <span className="text-muted">{startKind}</span>
-          <time dateTime={time} title={`${startKind} ${start}`}>
+          <time dateTime={time} title={`${startKind} ${formatBeijingTime(time, "exact")}`}>
             {start}
           </time>
         </span>
@@ -121,7 +121,10 @@ function SessionTimes({ session: s, detail = false }: { session: Session; detail
             </span>
             <span className="inline-flex items-center gap-1 whitespace-nowrap">
               <span className="text-muted">{endKind}</span>
-              <time dateTime={s.ended_at} title={`${endKind} ${end}`}>
+              <time
+                dateTime={s.ended_at}
+                title={`${endKind} ${formatBeijingTime(s.ended_at, "exact")}`}
+              >
                 {endLabel}
               </time>
             </span>
@@ -138,13 +141,17 @@ function SessionTimes({ session: s, detail = false }: { session: Session; detail
       )}
       title={rangeLabel}
     >
-      <time dateTime={time} title={`${startKind} ${start}`} className="shrink-0">
+      <time
+        dateTime={time}
+        title={`${startKind} ${formatBeijingTime(time, "exact")}`}
+        className="shrink-0"
+      >
         {start}
       </time>
       {s.ended_at && end && (
         <time
           dateTime={s.ended_at}
-          title={`${interrupted ? "停止跟踪" : "确认结束"} ${end}`}
+          title={`${interrupted ? "停止跟踪" : "确认结束"} ${formatBeijingTime(s.ended_at, "exact")}`}
           className="shrink-0 whitespace-nowrap"
         >
           <span className="mx-1"> - </span>

@@ -336,7 +336,9 @@ export function SceneRouteEditor({
               </span>
               <span className="text-right font-semibold wrap-anywhere text-ink">
                 <span className="sr-only">费用合计</span>
-                <span>{formatMoney(item.amount, item.currency)}</span>
+                <span title={formatMoney(item.amount, item.currency, "exact")}>
+                  {formatMoney(item.amount, item.currency)}
+                </span>
               </span>
             </div>
             {!!item.cost_sources?.length && (
@@ -355,7 +357,12 @@ export function SceneRouteEditor({
                     >
                       {costSourceLabels[source]}
                     </dt>
-                    <dd className="ml-auto wrap-anywhere">{formatMoney(amount, item.currency)}</dd>
+                    <dd
+                      title={formatMoney(amount, item.currency, "exact")}
+                      className="ml-auto wrap-anywhere"
+                    >
+                      {formatMoney(amount, item.currency)}
+                    </dd>
                   </div>
                 ))}
               </dl>

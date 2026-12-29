@@ -266,7 +266,7 @@ def verify(browser, width: int, height: int) -> None:
         expect(
             rows.first.locator('span[title="00000001-0000-4000-8000-000000000101"]')
         ).to_have_text("#00000001")
-        expect(rows.nth(1)).to_contain_text("¥0.00000001 · 待对账")
+        expect(rows.nth(1)).to_contain_text("<¥0.0001 · 待对账")
         expect(rows.nth(1)).to_contain_text("用量 12,000 Token")
         expect(rows.first).not_to_contain_text("费用")
         expect(rows.nth(2)).to_contain_text("音频分片不可用")
@@ -447,7 +447,7 @@ def verify(browser, width: int, height: int) -> None:
     expect(origin).to_contain_text("抖音")
     expect(origin).to_contain_text("海风说财经")
     expect(origin).to_contain_text("直播中 · 录制中")
-    expect(origin).to_contain_text("开播 2026/12/18 11:00:00")
+    expect(origin).to_contain_text("开播 2026/12/18 11:00")
     expect(origin).to_contain_text("#e00d2405")
     expect(origin).not_to_contain_text("本场直播 #e00d2405")
     expect(origin).to_contain_text("未恢复失败")

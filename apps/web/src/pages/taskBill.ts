@@ -1,11 +1,11 @@
 import type { ApiSchemas } from "../api/client";
 import type { Task } from "../api/tasks";
-import { formatMoney } from "../lib/utils";
+import { formatMoney, type DisplayPrecision } from "../lib/utils";
 import { formatUsage } from "../lib/usage";
 
-export function taskUsage(task: Task) {
+export function taskUsage(task: Task, precision: DisplayPrecision = "compact") {
   return task.context?.bills
-    ?.map(({ tokens, audio_seconds }) => formatUsage(tokens, audio_seconds))
+    ?.map(({ tokens, audio_seconds }) => formatUsage(tokens, audio_seconds, precision))
     .join(" / ");
 }
 
@@ -21,22 +21,24 @@ export function billAmount(
   currency: string,
   estimated: boolean,
   sources?: ApiSchemas["CostSource"][],
+  precision: DisplayPrecision = "compact",
 ) {
-  const total = formatMoney(amount, currency);
+  const total = formatMoney(amount, currency, precision);
   if (!sources?.length) return total + (estimated ? "（含估算）" : "");
   const parts = sources.map(({ source, amount }) =>
     sources.length === 1
       ? costSourceLabels[source]
-      : `${costSourceLabels[source]} ${formatMoney(amount, currency)}`,
+      : `${costSourceLabels[source]} ${formatMoney(amount, currency, precision)}`,
   );
   return [total, ...parts].join(" · ");
 }
 
-export function taskBill(task: Task) {
+export function taskBill(task: Task, precision: DisplayPrecision = "compact") {
   return task.context?.bills
     ?.map(({ currency, amount, estimated, pending, unknown, cost_sources }) => {
       const parts: string[] = [];
-      if (amount !== null) parts.push(billAmount(amount, currency, estimated, cost_sources));
+      if (amount !== null)
+        parts.push(billAmount(amount, currency, estimated, cost_sources, precision));
       if (pending) parts.push("待结算");
       if (unknown) parts.push("待对账");
       return parts.join(" · ");

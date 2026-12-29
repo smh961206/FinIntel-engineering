@@ -630,7 +630,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_text("本月费用", exact=True)).to_be_visible()
     records = page.get_by_role("region", name="调用记录")
     expect(records.get_by_text("¥0.008", exact=False)).to_be_visible()
-    expect(records.get_by_text("音频 31.125 秒", exact=False)).to_be_visible()
+    expect(records.get_by_text("音频 31.1 秒", exact=False)).to_be_visible()
     expect(records.get_by_text("¥0.01", exact=True)).to_have_count(0)
     task_record = records.get_by_role("link", name="盘后复盘")
     expect(task_record).to_have_attribute(
@@ -641,7 +641,13 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(task_record.get_by_text("#00000000", exact=True)).to_be_visible()
     expect(records.get_by_text("盘后复盘 · 测试博主")).to_have_count(0)
     review = records.get_by_role("row").filter(has_text="deepseek-flash")
+    expect(review.get_by_text("¥0.0405", exact=True)).to_be_visible()
+    page.get_by_role("button", name="查看精确值").click()
     expect(review.get_by_text("¥0.04054824", exact=True)).to_be_visible()
+    expect(records.get_by_text("音频 31.125 秒", exact=False)).to_be_visible()
+    assert records.evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.get_by_role("button", name="简洁显示").click()
+    expect(review.get_by_text("¥0.0405", exact=True)).to_be_visible()
     for text in ["已结算", "deepseek-flash", "18,189 Token", "按供应商报告用量计价"]:
         assert review.get_by_text(text, exact=False).evaluate(
             """(el, text) => {

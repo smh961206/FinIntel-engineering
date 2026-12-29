@@ -225,7 +225,7 @@ function TaskHighlight({ task }: { task: Task }) {
                 task.context?.bills?.some((item) => item.unknown || item.pending) &&
                   "border-warning/30 bg-warning/10 text-warning",
               )}
-              title={`费用 ${bill} · 用量 ${usage}`}
+              title={`费用 ${taskBill(task, "exact")} · 用量 ${taskUsage(task, "exact")}`}
             >
               <ReceiptText aria-hidden className="mt-0.5 size-3 shrink-0" />
               <span className="sr-only">费用</span>
@@ -311,7 +311,7 @@ function TaskRow({
   showKind: boolean;
   updateLabel: (full: string) => string;
 }) {
-  const fullTime = formatBeijingTime(task.updated_at);
+  const fullTime = formatBeijingTime(task.updated_at, "exact");
   const title = taskKindTitle(task);
   const source = taskSource(task);
   const context = task.context;

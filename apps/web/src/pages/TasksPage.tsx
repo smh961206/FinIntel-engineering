@@ -75,6 +75,7 @@ import { useTaskListScope, useTaskPageRestore } from "./taskListScope";
 import { TaskCreateSheet } from "./TaskCreateSheet";
 import { platform } from "./creatorConfig";
 import { SessionStatusBadge } from "./live/SessionInfo";
+import { formatBeijingTime } from "../lib/utils";
 import { sessionTimes } from "./live/sessionPresentation";
 import { liveTitle } from "./live/sessionTitle";
 import { readSessionFilter, sliceLabel } from "./live/sessionTasks";
@@ -186,7 +187,7 @@ function LiveOriginInfo({
         </span>
         <time
           dateTime={times.time}
-          title={`${times.startKind} ${times.start}`}
+          title={`${times.startKind} ${formatBeijingTime(times.time, "exact")}`}
           className="max-w-full tabular-nums"
         >
           {times.startKind} {times.start}

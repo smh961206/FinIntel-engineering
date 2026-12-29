@@ -32,30 +32,57 @@ export function compareDecimalStrings(left: string, right: string): number {
   return normalizedLeft < normalizedRight ? -1 : 1;
 }
 
-export function formatMoney(amount: string, currency: string): string {
+export type DisplayPrecision = "compact" | "exact";
+
+export function formatMoney(
+  amount: string,
+  currency: string,
+  precision: DisplayPrecision = "compact",
+): string {
   const negative = amount.startsWith("-");
   const raw = negative ? amount.slice(1) : amount;
   if (!/^\d+(\.\d+)?$/.test(raw)) return `${amount} ${currency}`;
   const [wholePart = "0", fraction = ""] = raw.split(".");
-  const whole = wholePart.replace(/^0+(?=\d)/, "") || "0";
+  let whole = wholePart.replace(/^0+(?=\d)/, "") || "0";
+  let digits = fraction;
+  if (precision === "compact") {
+    // 用十进制数字进位，避免将账单字符串转换成浮点数。
+    const places = whole === "0" && fraction.startsWith("0") ? 4 : 2;
+    if (places === 4 && /^0000\d*[1-9]/.test(fraction)) {
+      const limit = formatMoney(negative ? "-0.0001" : "0.0001", currency, "exact");
+      return (negative ? ">" : "<") + limit;
+    }
+    if (fraction.length > places) {
+      const units = BigInt(whole + fraction.slice(0, places));
+      const rounded = String(units + (fraction.charAt(places) >= "5" ? 1n : 0n)).padStart(
+        places + 1,
+        "0",
+      );
+      whole = rounded.slice(0, -places);
+      digits = rounded.slice(-places);
+    }
+  }
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const decimals = fraction.replace(/0+$/, "").padEnd(2, "0");
+  const decimals = digits.replace(/0+$/, "").padEnd(2, "0");
   const value = `${grouped}.${decimals}`;
-  const signed = negative ? `-${value}` : value;
+  const signed = negative && value !== "0.00" ? `-${value}` : value;
   return currency === "CNY" ? `¥${signed}` : `${signed} ${currency}`;
 }
 
-export function formatBeijingTime(value: string): string {
-  return new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).format(new Date(value));
+const beijingTime = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
+
+export function formatBeijingTime(value: string, precision: DisplayPrecision = "compact"): string {
+  const full = beijingTime.format(new Date(value));
+  return precision === "exact" ? full : full.slice(0, -3);
 }
 
 export function formatBeijingClock(value: Date): string {

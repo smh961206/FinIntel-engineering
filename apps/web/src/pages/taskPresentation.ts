@@ -339,7 +339,7 @@ export function taskUpdateLabeler(now: Date) {
   );
   return (full: string) => {
     const date = full.slice(0, 10);
-    if (date === today) return full.slice(11);
+    if (date === today) return full.slice(11, 16);
     if (date === yesterday) return `昨天 ${full.slice(11, 16)}`;
     return date.slice(0, 4) === today.slice(0, 4) ? full.slice(5, 16) : date;
   };

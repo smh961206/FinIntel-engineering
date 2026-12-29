@@ -344,7 +344,7 @@ export function processData(s: Session, playback: PlaybackEvidence) {
     "本地回放 " + replay.label,
     ...stages.map((row) => row.join(" ")),
     ...timeline.map((e) =>
-      [formatBeijingTime(e.at), e.title, e.detail, e.extra].filter(Boolean).join(" "),
+      [formatBeijingTime(e.at, "exact"), e.title, e.detail, e.extra].filter(Boolean).join(" "),
     ),
     ...(files.released ? [] : ["清理保护 " + files.blocked]),
     ...files.formats.flatMap((f) => [

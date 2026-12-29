@@ -194,7 +194,7 @@ it("任务动态按实际处理阶段命名，分开引导授权、核账与自�
   expect(uncertain).toHaveTextContent("确认前请勿重复提交");
   expect(uncertain).not.toHaveTextContent("最早重试");
   expect(tasks.getByRole("link", { name: /直播转写/ })).toHaveTextContent(
-    "最早重试 2026/12/14 08:00:00",
+    "最早重试 2026/12/14 08:00",
   );
 });
 

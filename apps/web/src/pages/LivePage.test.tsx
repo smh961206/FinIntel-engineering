@@ -365,7 +365,7 @@ it.each([
   const link = await screen.findByRole("link", { name: /abdcbabc/ });
   expect(link).toHaveTextContent(`直播中 · ${label}`);
   expect(link).toHaveTextContent(label);
-  expect(link).toHaveTextContent("2026/12/17 08:00:00");
+  expect(link).toHaveTextContent("2026/12/17 08:00");
   expect(link).not.toHaveTextContent("发现 2026/12/17");
   expect(within(link).queryByRole("button")).toBeNull();
   await user.hover(within(link).getByText(`直播中 · ${label}`));
@@ -374,7 +374,7 @@ it.each([
   expect(await screen.findByRole("heading", { name: title })).toBeVisible();
   const metric = screen.getByLabelText("复制场次编号").closest("header");
   expect(metric).toHaveTextContent("直播中");
-  expect(metric).toHaveTextContent("2026/12/17 08:00:00");
+  expect(metric).toHaveTextContent("2026/12/17 08:00");
   expect(metric).not.toHaveTextContent("发现 2026/12/17");
   expect(screen.queryByRole("region", { name: "直播会话" })).toBeNull();
   expect(metric).toContainElement(screen.getByRole("button", { name: `直播中 · ${label}` }));
@@ -1006,7 +1006,7 @@ it("直播记录与详情显示平台标题及本场原账号，历史缺失标�
   const listLogoClass = within(link).getByRole("img", { name: "B站" }).parentElement?.className;
   expect(titleRow?.querySelector("time")).toBeNull();
   expect(titleRow?.nextElementSibling).toHaveTextContent("海风财经");
-  const listTime = within(link).getByText("2026/12/17 08:00:00");
+  const listTime = within(link).getByText("2026/12/17 08:00");
   expect(listTime.parentElement).toHaveClass("flex-nowrap", "overflow-x-auto");
   expect(listTime.parentElement).not.toHaveTextContent("发现");
   const older = screen.getByRole("link", { name: /e42c62bb/ });
@@ -1057,9 +1057,9 @@ it("直播记录与详情显示平台标题及本场原账号，历史缺失标�
   expect(primary).toContainElement(copyNumber);
   expect(secondary).toContainElement(platformLogo);
   expect(secondary).toHaveTextContent("海风财经");
-  expect(secondary).toHaveTextContent("2026/12/17 08:00:00");
+  expect(secondary).toHaveTextContent("2026/12/17 08:00");
   expect(secondary).not.toHaveTextContent("账号海风财经");
-  expect(secondary).toHaveTextContent("发现2026/12/17 08:00:00");
+  expect(secondary).toHaveTextContent("发现2026/12/17 08:00");
   expect(secondary).not.toContainElement(shortNumber);
   await navigator.clipboard.writeText("原剪贴板内容");
   await user.click(shortNumber);
@@ -1299,16 +1299,11 @@ it("已结束场次省略延迟和未知 AI 状态", async () => {
 });
 
 it.each([
-  ["同日", "2026-12-18T04:59:37Z", "2026-12-18T06:34:22Z", "2026/12/18 12:59:37 - 14:34:22"],
-  ["跨日", "2026-12-18T15:59:37Z", "2026-12-18T16:34:22Z", "2026/12/18 23:59:37 - 19 00:34:22"],
-  ["跨月", "2026-11-30T15:59:37Z", "2026-11-30T16:34:22Z", "2026/11/30 23:59:37 - 12/01 00:34:22"],
-  [
-    "跨年",
-    "2026-12-31T15:59:37Z",
-    "2026-12-31T16:34:22Z",
-    "2026/12/31 23:59:37 - 2027/01/01 00:34:22",
-  ],
-])("%s直播列表及详情按北京时间展示精确到秒的起止区间", async (kind, start, end, expected) => {
+  ["同日", "2026-12-18T04:59:37Z", "2026-12-18T06:34:22Z", "2026/12/18 12:59 - 14:34"],
+  ["跨日", "2026-12-18T15:59:37Z", "2026-12-18T16:34:22Z", "2026/12/18 23:59 - 19 00:34"],
+  ["跨月", "2026-11-30T15:59:37Z", "2026-11-30T16:34:22Z", "2026/11/30 23:59 - 12/01 00:34"],
+  ["跨年", "2026-12-31T15:59:37Z", "2026-12-31T16:34:22Z", "2026/12/31 23:59 - 2027/01/01 00:34"],
+])("%s直播列表及详情按北京时间展示精确到分钟的起止区间", async (kind, start, end, expected) => {
   const user = userEvent.setup();
   const closed = {
     ...session,

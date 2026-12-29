@@ -363,7 +363,7 @@ def verify(context, width, height, *, native_zoom=False):
     page.on("pageerror", lambda exc: errors.append(type(exc).__name__))
     page.goto("https://tasks.invalid" + task_path)
     panel = page.get_by_test_id("task-detail-page")
-    expect(panel.get_by_text("¥0.00000001 · 待对账")).to_be_visible()
+    expect(panel.get_by_text("<¥0.0001 · 待对账")).to_be_visible()
     expect(panel.get_by_text("10 秒", exact=True)).to_be_visible()
     expect(panel.get_by_text("live_segment.correct", exact=True)).not_to_be_visible()
     for action in ("重跑", "删除任务记录", "更多操作", "暂停", "恢复", "取消"):
@@ -568,12 +568,12 @@ def verify(context, width, height, *, native_zoom=False):
     expect(drawer.get_by_text("输入 123 Token · 输出 42 Token")).to_be_visible()
     asr_group = drawer.get_by_role("button", name="展开音频转写 4 条记录明细")
     expect(asr_group).to_be_visible()
-    expect(drawer.get_by_text("音频 4.44 秒")).to_have_count(0)
+    expect(drawer.get_by_text("音频 4.4 秒")).to_have_count(0)
     asr_group.click()
     expect(
         drawer.get_by_role("button", name="收起音频转写 4 条记录明细")
     ).to_be_visible()
-    expect(drawer.get_by_text("音频 4.44 秒")).to_have_count(4)
+    expect(drawer.get_by_text("音频 4.4 秒")).to_have_count(4)
     technical = drawer.get_by_role("button", name="查看调用 #9faa5555 技术标识")
     expect(drawer.get_by_text("调用 #9faa5555", exact=False)).to_have_count(0)
     technical.click()
@@ -838,7 +838,7 @@ def verify(context, width, height, *, native_zoom=False):
         panel.locator("header").get_by_role("link", name="查看整场总结")
     ).to_have_attribute("href", "/live/" + live)
     overview = panel.get_by_role("region", name="执行概况")
-    expect(overview).to_contain_text("¥0.053984")
+    expect(overview).to_contain_text("¥0.054")
     expect(overview.get_by_text("10 秒", exact=True)).to_be_visible()
     expect(overview.get_by_text("最近更新")).to_have_count(0)
     expect(panel.locator("h1").get_by_role("link")).to_have_count(0)
@@ -861,7 +861,7 @@ def verify(context, width, height, *, native_zoom=False):
     trace["versions"] = [{**trace["versions"][0], "model_id": "model-v3"}]
     trace["relations"].append({**trace["relations"][0], "relation": "related"})
     trigger.click()
-    expect(drawer.get_by_text("¥0.053984", exact=True)).to_have_count(1)
+    expect(drawer.get_by_text("¥0.054", exact=True)).to_have_count(1)
     expect(drawer.get_by_text("共 1 条调用记录")).to_have_count(0)
     expect(
         drawer.get_by_role(
@@ -911,7 +911,7 @@ def verify(context, width, height, *, native_zoom=False):
     page.reload()
     trigger.click()
     navigation.get_by_role("button", name="定位到调用信息").click()
-    expect(drawer.get_by_text("¥0.01261624 · 按供应商报告用量计价")).to_be_visible()
+    expect(drawer.get_by_text("¥0.0126 · 按供应商报告用量计价")).to_be_visible()
     settled = drawer.get_by_text("已结算", exact=True)
     expect(settled).to_have_count(2)
     assert settled.evaluate_all("""items => items.every(el =>
@@ -994,9 +994,9 @@ def verify(context, width, height, *, native_zoom=False):
     baseline = outputs.get_by_role("region", name="基线 A")
     candidate = outputs.get_by_role("region", name="候选 B")
     expect(baseline).to_contain_text("4.38 秒")
-    expect(baseline).to_contain_text("¥0.008998")
+    expect(baseline).to_contain_text("¥0.009")
     expect(candidate).to_contain_text("2.28 秒")
-    expect(candidate).to_contain_text("¥0.009332")
+    expect(candidate).to_contain_text("¥0.0093")
     expect(outputs.locator("pre")).to_have_count(0)
     outputs.get_by_role("button", name="查看基线 A 输出", exact=True).click()
     expect(baseline.locator("pre")).to_contain_text('"op": "keep"')

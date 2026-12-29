@@ -423,9 +423,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
     settings.click()
     sheet = page.get_by_role("dialog", name="模型设置")
     stats = sheet.get_by_role("region", name="模型调用统计")
-    expect(stats.get_by_text("¥18.64260416")).to_be_visible()
+    expect(stats.get_by_text("¥18.64")).to_be_visible()
     expect(stats.get_by_text("¥0.00")).to_be_visible()
-    assert stats.locator("dd").all_text_contents() == ["¥0.867176", "¥17.77542816"]
+    assert stats.locator("dd").all_text_contents() == ["¥0.87", "¥17.78"]
     assert stats.evaluate("""el => [...el.querySelectorAll('dd')].every(
         amount => amount.clientHeight <= parseFloat(getComputedStyle(amount).lineHeight)
     )""")

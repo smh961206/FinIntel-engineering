@@ -1,8 +1,14 @@
 import type { ApiSchemas } from "../api/client";
 import { periodUsage } from "../lib/usage";
-import { formatMoney } from "../lib/utils";
+import { formatMoney, type DisplayPrecision } from "../lib/utils";
 
-export function UsageTotals({ budget }: { budget: ApiSchemas["Budget"] }) {
+export function UsageTotals({
+  budget,
+  precision = "compact",
+}: {
+  budget: ApiSchemas["Budget"];
+  precision?: DisplayPrecision;
+}) {
   return (
     <>
       <dl className="grid gap-4 px-4 py-4 sm:grid-cols-2">
@@ -14,11 +20,14 @@ export function UsageTotals({ budget }: { budget: ApiSchemas["Budget"] }) {
             <dt className="text-xs leading-5 text-secondary">
               {period === "day" ? "今日费用" : "本月费用"}
             </dt>
-            <dd className="mt-1 text-2xl font-semibold text-ink">
-              {formatMoney(budget[`${period}_spent`], budget.currency)}
+            <dd
+              title={formatMoney(budget[`${period}_spent`], budget.currency, "exact")}
+              className="mt-1 text-2xl font-semibold text-ink"
+            >
+              {formatMoney(budget[`${period}_spent`], budget.currency, precision)}
             </dd>
             <dd className="mt-1 text-xs leading-5 text-secondary">
-              用量 {periodUsage(budget, period)}
+              用量 {periodUsage(budget, period, precision)}
             </dd>
           </div>
         ))}

@@ -62,7 +62,16 @@ function SideCard({
         {side.model}
       </p>
       {!skipped && (
-        <p className="mt-1 break-words text-xs leading-5 tabular-nums text-muted">{meta}</p>
+        <p
+          title={
+            !side.cost_unknown && side.cost_cny != null
+              ? formatMoney(side.cost_cny, "CNY", "exact")
+              : undefined
+          }
+          className="mt-1 break-words text-xs leading-5 tabular-nums text-muted"
+        >
+          {meta}
+        </p>
       )}
       {!skipped && !side.valid && side.reason && (
         <p className="mt-2 break-words text-xs leading-5 text-danger">{side.reason}</p>

@@ -82,7 +82,7 @@ export function ProcessTimeline({
             <p className="mb-3 text-xs text-muted">{date} · 北京时间</p>
             <ol aria-label="录制过程时间线">
               {items.map((e) => {
-                const time = formatBeijingTime(e.at);
+                const time = formatBeijingTime(e.at, "exact");
                 return (
                   <li key={e.at + e.title + e.detail} className="group flex gap-3">
                     <time

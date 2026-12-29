@@ -83,9 +83,9 @@ describe("application shell", () => {
     const card = await screen.findByRole("region", { name: "用量与费用" }, { timeout: 5000 });
     expect(await within(card).findByText("今日费用", {}, { timeout: 5000 })).toBeVisible();
     expect(within(card).getByText("用量 12,345 Token")).toBeVisible();
-    expect(within(card).getByText("¥3.2242058")).toBeVisible();
+    expect(within(card).getByText("¥3.22")).toBeVisible();
     expect(within(card).getByText("本月费用")).toBeVisible();
-    expect(within(card).getByText("¥21.17525165")).toBeVisible();
+    expect(within(card).getByText("¥21.18")).toBeVisible();
     expect(within(card).getByText(/含估算费用；待对账不计入/)).toBeVisible();
     const details = within(card).getByRole("link", { name: "查看明细" });
     expect(details).toHaveAttribute("href", "/settings/billing");
@@ -308,7 +308,7 @@ describe("application shell", () => {
       "/live/archived-session",
     );
     expect(feed.getByText("2026/12/17")).toBeVisible();
-    expect(feed.getByText("2026/12/17 23:59:00")).toBeVisible();
+    expect(feed.getByText("2026/12/17 23:59")).toBeVisible();
     expect(feed.getByText("#archived")).toBeVisible();
     expect(feed.getByText("B站历史分析")).toBeVisible();
     expect(feed.queryByText("历史博主")).toBeNull();
@@ -397,7 +397,7 @@ describe("application shell", () => {
     expect(overview.getByRole("navigation", { name: "分页" })).toHaveTextContent("第 1 / 2 页");
     expect(matched).toHaveTextContent("已结束 · 录制失败");
     expect(matched).not.toHaveTextContent("AI 处理失败");
-    expect(matched).toHaveTextContent("2026/12/17 23:59:00 - 18 00:01:00");
+    expect(matched).toHaveTextContent("2026/12/17 23:59 - 18 00:01");
     expect(overview.queryByRole("link", { name: /旧场次平台昵称/ })).toBeNull();
     expect(overview.queryByRole("button", { name: /刷新/ })).toBeNull();
   });

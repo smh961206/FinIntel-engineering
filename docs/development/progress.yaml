@@ -1694,11 +1694,12 @@ tasks:
       evidence: [AGENTS.md, START-HERE.md, docs/development/coding-standards.md, docs/development/open-source.md, docs/development/delivery-plan.md]
     evidence: [docs/development/alignment-334.md]
   M0-08:
+    web_precision_20261229: UI-040 常规时间简化到分钟，费用按量级显示，账单可查精确值。验收和发布记录见 docs/development/web-precision-20261229.md。
     tab_layout_20261229: UI-040 取代上版徽标及阴影，桌面标签整格对齐、悬停显示关闭、切换菜单标明标签。test_read_feedback.py 合成 Chrome 390、990、1440 宽，test_tab_navigation.py 四档宽度，导航搜索与文档 23 项、Ruff、ESLint、tsc、Vite 通过。16:05 本机 Web 7a0a29f3 → 1272689b，四次保护检查无保护对象，其他八实例未变。1547 个文件、49 个 HTTP 资源及 10 条路由通过。见 data/releases/tabs-web-1272689b/web.verified.json 和 web.rollback.json。真实触控板手感待验。
     tab_boundary_20261229: UI-040 标签区固定分隔线与阴影、搜索与切换菜单短分隔线、数量徽标。合成 Chrome test_read_feedback 390、1440 宽及 15 项导航搜索单测、Ruff、ESLint、tsc 和构建通过。15:57 本机 Web 563cf967 → 7a0a29f3，四次保护检查均无保护对象，其余八实例不变，1504 个文件、49 个 HTTP 资源及 10 条路由核验通过。见 data/releases/tabs-web-7a0a29f3/web.verified.json 和 web.rollback.json。真实设备手感待验。
     tab_scroll_20261229: UI-040 应用标签自适应收窄、滚轮横移、切换菜单显示未完整露出的数量。离线 Chrome test_read_feedback.py、test_tab_navigation.py 通过，覆盖 320、390、820、1440 宽。WorkspaceNavigation 和 CommandPalette 15 项、docs:check 8 项、ESLint、tsc 和 Vite 通过。真机触控板待验。 15:52 本机 finintel-demo Web 0691ef5d → 563cf967，门禁四次无保护对象，核对 1461 个文件、49 个 HTTP 资源、10 条路由和健康状态，其余八实例不变。证据及回退见 data/releases/tabs-web-563cf967/web.verified.json 和 web.rollback.json。
     status: passed
-    evidence: [docs/development/R1.md]
+    evidence: [docs/development/R1.md, docs/development/web-precision-20261229.md]
     completed_scope: UI-040 现有 Web 八类模板的离线验收通过。六组导航与常用、隐藏规划、对象去重、任务对照、标签切换和恢复、主题、缩放、键盘、触控及窄屏已核对。覆盖跨尺寸焦点和选区、词库及配置草稿复核、会话变化撤权、后台播放与隔离 Chrome 画中画。范围及证据见 R1.md。
     remaining: 旧会话迟到的鉴权错误已有离线回归，合并版构建和隔离浏览器复测见 R2.md，待发布。真实账号验收单列。真机输入法、移动系统小窗及原生端随移动任务验收。真实发布和账单按原业务前置执行。其他对象进入对照按 ADR-312 分别核验权限和写入。
   M1-10:

@@ -258,11 +258,11 @@ it.each(["SUCCESS", "PARTIAL_SUCCESS"] as const)("评测交付状态 %s", async 
   const candidate = within(outputs.getByRole("region", { name: "候选 B" }));
   expect(baseline.getByText("校验通过")).toBeVisible();
   expect(
-    baseline.getByText(/4\.38 秒 · 用量 输入 3795 \/ 输出 176 Token · 费用 ¥0\.008998/),
+    baseline.getByText(/4\.38 秒 · 用量 输入 3795 \/ 输出 176 Token · 费用 ¥0\.009/),
   ).toBeVisible();
   expect(candidate.getByText("校验通过")).toBeVisible();
   expect(
-    candidate.getByText(/2\.28 秒 · 用量 输入 4090 \/ 输出 144 Token · 费用 ¥0\.009332/),
+    candidate.getByText(/2\.28 秒 · 用量 输入 4090 \/ 输出 144 Token · 费用 ¥0\.0093/),
   ).toBeVisible();
   expect(outputs.queryByText(/"op": "keep"/)).toBeNull();
   expect(outputs.queryByText(/"op": "add"/)).toBeNull();

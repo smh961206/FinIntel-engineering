@@ -275,10 +275,10 @@ def verify(
     usage = page.get_by_role("region", name="用量与费用")
     expect(usage).to_be_visible()
     expect(usage.get_by_text("今日费用", exact=True)).to_be_visible()
-    expect(usage.get_by_text("¥3.2242058", exact=True)).to_be_visible()
+    expect(usage.get_by_text("¥3.22", exact=True)).to_be_visible()
     expect(usage.get_by_text("用量 12,345 Token · 音频 1 小时 1 秒")).to_be_visible()
     expect(usage.get_by_text("本月费用", exact=True)).to_be_visible()
-    expect(usage.get_by_text("¥21.17525165", exact=True)).to_be_visible()
+    expect(usage.get_by_text("¥21.18", exact=True)).to_be_visible()
     expect(usage.get_by_text("按北京时间的结算日期统计", exact=False)).to_be_visible()
     expect(usage.get_by_role("link", name="查看明细")).to_have_attribute(
         "href", "/settings/billing"
@@ -316,7 +316,7 @@ def verify(
         expect(history_row).to_contain_text("市场研判账号")
         expect(history_row).to_contain_text("已结束 · 录制失败")
         expect(history_row).not_to_contain_text("AI 处理失败")
-        expect(history_row).to_contain_text("2026/12/18 07:00:00")
+        expect(history_row).to_contain_text("2026/12/18 07:00")
         expect(history_row).to_contain_text("01:00:00")
         expect(live.get_by_text("直播场次 / 平台", exact=True)).to_have_count(1)
         expect(feed.get_by_text("直播场次 / 平台", exact=True)).to_have_count(1)

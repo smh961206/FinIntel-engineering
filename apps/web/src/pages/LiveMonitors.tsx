@@ -135,7 +135,10 @@ function MonitorRow({
             <span className={cn(records && "sr-only")}>最近检测 </span>
             {records && <Clock3 aria-hidden className="mr-1 inline size-3.5 align-text-bottom" />}
             {m.checked_at ? (
-              <time dateTime={m.checked_at} title={"最近检测 " + formatBeijingTime(m.checked_at)}>
+              <time
+                dateTime={m.checked_at}
+                title={"最近检测 " + formatBeijingTime(m.checked_at, "exact")}
+              >
                 {formatBeijingTime(m.checked_at)}
               </time>
             ) : (

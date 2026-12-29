@@ -82,6 +82,12 @@ it("账单分行显示合计与多项计价来源，保留小额精度", async (
   window.history.replaceState({}, "", "/settings/billing");
   render(<App />);
   const records = within(await screen.findByRole("table", { name: "调用记录" }, { timeout: 5000 }));
+  expect(records.getAllByText("¥0.0405")).toHaveLength(2);
+  expect(records.getByText("定价估算")).toHaveTextContent("<¥0.0001");
+  expect(records.getByText("2026/12/21 08:00")).toHaveAttribute("title", "2026/12/21 08:00:00");
+  await userEvent.click(screen.getByRole("button", { name: "查看精确值" }));
+  expect(records.getByText("2026/12/21 08:00:00")).toBeVisible();
+  expect(records.getByText("音频 1 分 1.125 秒")).toBeVisible();
   expect(records.getByText("¥0.04054824")).toBeVisible();
   expect(records.getByText("按供应商报告用量计价")).toHaveTextContent("¥0.04054823");
   expect(records.getByText("定价估算")).toHaveTextContent("¥0.00000001");
@@ -172,9 +178,9 @@ it("用量与费用独立展示入账汇总和调用记录，支持筛选、分�
   );
   const bills = within(screen.getByRole("region", { name: "用量与费用" }));
   expect(bills.getByText("今日费用")).toBeVisible();
-  expect(bills.getByText("用量 12,345 Token · 音频 1 小时 1 分 1.125 秒")).toBeVisible();
+  expect(bills.getByText("用量 12,345 Token · 音频 1 小时 1 分 1.1 秒")).toBeVisible();
   expect(bills.getByText("¥0.00")).toBeVisible();
-  expect(bills.getByText("¥9.7084538")).toBeVisible();
+  expect(bills.getByText("¥9.71")).toHaveAttribute("title", "¥9.7084538");
   expect(screen.queryByRole("columnheader", { name: "博主" })).toBeNull();
   const kindFilter = screen.getByLabelText("任务类型");
   expect(within(kindFilter).queryByRole("option", { name: "提示词样本回放" })).toBeNull();
@@ -187,7 +193,7 @@ it("用量与费用独立展示入账汇总和调用记录，支持筛选、分�
   expect(records.getByRole("columnheader", { name: "用量" })).toBeInTheDocument();
   expect(records.getByRole("columnheader", { name: "费用" })).toBeInTheDocument();
   expect(records.queryByRole("columnheader", { name: "预留" })).toBeNull();
-  expect(records.getAllByText("音频 1 分 1.125 秒")).toHaveLength(10);
+  expect(records.getAllByText("音频 1 分 1.1 秒")).toHaveLength(10);
   expect(records.queryByText("¥0.01")).toBeNull();
   const taskLink = screen.getAllByRole("link", { name: /盘后复盘/ })[0];
   if (!taskLink) throw new Error("缺少账单任务链接");

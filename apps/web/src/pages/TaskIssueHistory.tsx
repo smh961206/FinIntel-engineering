@@ -61,8 +61,10 @@ export function TaskIssueHistory({ task, error }: { task: Task; error: string | 
           {groups.map((group) => {
             const code = safeErrorCode(group.code);
             const label = group.label ?? knownTaskReason(code);
-            const first = group.first_at ? formatBeijingTime(group.first_at) : "时间未留存";
-            const last = group.last_at ? formatBeijingTime(group.last_at) : "时间未留存";
+            const first = group.first_at
+              ? formatBeijingTime(group.first_at, "exact")
+              : "时间未留存";
+            const last = group.last_at ? formatBeijingTime(group.last_at, "exact") : "时间未留存";
             return (
               <li key={group.first_attempt} className="space-y-1 py-2 last:pb-0">
                 <div className="flex flex-wrap items-baseline justify-between gap-1">

@@ -11,7 +11,7 @@ export function liveSourceName(source: Pick<ApiSchemas["LiveSession"], "platform
 }
 
 export function liveTabTitle(session: ApiSchemas["LiveSession"]) {
-  const time = formatBeijingTime(session.started_at ?? session.detected_at).slice(0, -3);
+  const time = formatBeijingTime(session.started_at ?? session.detected_at);
   const creator = session.platform_nickname || session.creator_name || "直播";
   const platformName = platform[session.platform];
   const text = `${session.platform_nickname || session.creator_name || platformName} ${time.slice(5)}`;

@@ -77,7 +77,7 @@ function ReadingRow({ entry }: { entry: ReadingEntry }) {
           </span>
           {entry.visit && (
             <time className="tabular-nums" dateTime={new Date(entry.visit.opened).toISOString()}>
-              上次打开 {formatBeijingTime(new Date(entry.visit.opened).toISOString()).slice(5, -3)}
+              上次打开 {formatBeijingTime(new Date(entry.visit.opened).toISOString()).slice(5)}
             </time>
           )}
         </span>

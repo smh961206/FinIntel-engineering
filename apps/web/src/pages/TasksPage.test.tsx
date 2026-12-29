@@ -179,7 +179,7 @@ it("列表使用已有数据展示部分产出，区分自动重试、人工核�
   expect(partial).toHaveTextContent("音频不可用 · 缺失输入：分片 #55");
   expect(partial).toHaveTextContent("已完成前两段转写");
   expect(partial).toHaveTextContent("60%");
-  expect(automatic).toHaveTextContent("最早重试 2026/12/14 08:02:00");
+  expect(automatic).toHaveTextContent("最早重试 2026/12/14 08:02");
   expect(automatic).toHaveTextContent("2 次尝试");
   expect(automatic).toHaveTextContent("转写超时");
   expect(manual).toHaveTextContent("需先人工核对");
@@ -702,7 +702,7 @@ it("时间范围保留跨小时端点，同秒精度和非时间范围保持原�
 
 it("按北京日期缩短更新时间，跨年仍能识别昨天", () => {
   const label = taskUpdateLabeler(new Date("2026-12-31T16:01:02Z"));
-  expect(label("2027/01/01 00:01:02")).toBe("00:01:02");
+  expect(label("2027/01/01 00:01:02")).toBe("00:01");
   expect(label("2026/12/31 23:58:12")).toBe("昨天 23:58");
   expect(label("2026/12/30 12:00:00")).toBe("2026/12/30");
   expect(taskUpdateLabeler(new Date("2026-12-21T01:00:00Z"))("2026/12/01 08:01:02")).toBe(
@@ -913,7 +913,7 @@ it("重试等待优先显示失败原因、计划时间，不显示空结果", a
   const status = await screen.findByRole("region", { name: "任务状态" });
   expect(status).toHaveTextContent("转写超时");
   expect(status).toHaveTextContent("请等待系统自动重试");
-  expect(status).toHaveTextContent("最早重试时间：2026/12/14 08:02:00");
+  expect(status).toHaveTextContent("最早重试时间：2026/12/14 08:02");
   await waitFor(() => expect(status).toHaveTextContent("TIMEOUT"));
   expect(screen.queryByRole("region", { name: "实际处理结果" })).toBeNull();
   expect(screen.queryByText("暂无进度")).toBeNull();
@@ -1076,7 +1076,7 @@ it("外部调用结果未知时要求先核对，不承诺自动重试时间", a
   expect(status).not.toHaveTextContent(/重试时间|系统重试|unknown_external_side_effect/);
 });
 
-it("任务列表和执行概况保留小额账单精度，分币种提示未结费用", async () => {
+it("任务列表和执行概况区分小额账单和零费用，分币种提示未结费用", async () => {
   const task = {
     ...taskFixture,
     state: "SUCCESS",
@@ -1112,7 +1112,7 @@ it("任务列表和执行概况保留小额账单精度，分币种提示未结�
   window.history.replaceState({}, "", "/tasks");
   render(<App />);
   const amount =
-    "¥0.00000001 · 人工按上限核账（估算） · 待对账 / 1.20 USD · 按供应商报告用量计价 1.00 USD · 其他对账调整 0.20 USD";
+    "<¥0.0001 · 人工按上限核账（估算） · 待对账 / 1.20 USD · 按供应商报告用量计价 1.00 USD · 其他对账调整 0.20 USD";
   const list = within(await screen.findByTestId("tasks-page"));
   await userEvent.click(await list.findByText(amount));
   const summary = within(await screen.findByRole("region", { name: "执行概况" }));
@@ -1505,7 +1505,7 @@ it("总结失败优先展示中文原因，悬停保留错误码，账单和尝�
   );
   for (const row of list.getAllByRole("link")) {
     expect(row).toHaveTextContent("下播整场总结");
-    expect(within(row).getByText("4 次尝试").parentElement).toHaveTextContent("¥0.068668");
+    expect(within(row).getByText("4 次尝试").parentElement).toHaveTextContent("¥0.0687");
   }
 });
 
@@ -1587,7 +1587,7 @@ it("从直播处理进度带入场次、类型和未恢复失败筛选", async (
   expect(origin).toHaveTextContent("抖音");
   expect(origin).toHaveTextContent("海风说财经");
   expect(origin).toHaveTextContent("直播中");
-  expect(origin).toHaveTextContent("开播 2026/12/18 11:00:00");
+  expect(origin).toHaveTextContent("开播 2026/12/18 11:00");
   expect(origin).toHaveTextContent("#00000000");
   expect(origin).not.toHaveTextContent("本场直播 #00000000");
   expect(origin).toHaveTextContent("未恢复失败");
