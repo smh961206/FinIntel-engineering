@@ -1174,7 +1174,7 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
-    cooldown_unlink_20261230: 归档和迟到限频保留平台等待。AT-058 双平台临时库 16 项、权限及账号 38 项、离线 336 项通过。待真实作品分页与联合调度，见 M1-02/cooldown-20261230.md。
+    cooldown_unlink_20261230: ffe8dd15 已合并推送，本机 API 与 Collector 逐台部署，6 个账号已刷新。归档和迟到限频保留平台等待。AT-058 双平台临时库 16 项、权限及账号 38 项、离线 336 项通过。待真实作品分页与联合调度，见 M1-02/cooldown-20261230.md。
     diagnostic_release_20261229: 22:51 仅切换 Collector，取流和封存诊断 717b2aea 已上线。候选包回归 74 项通过。双平台 6 个账号均刷新，25 次离线观测无重叠或报错。待新版自然开播、重连封存及独立应录对照。见 docs/development/M1-02/closeout-audit-20261229.md。
     bili_timeout_20261229: 申明辉 B 站两轮 FLV 完整输入摘要、帧数吻合。第二轮收件间隔 7715 毫秒，实测双轨断点 7675 毫秒。5030 毫秒本地等待可复现旧版误断，9c3100d5 已发布版同例通过。补充失败诊断及 237 项回归，修复后自然样本待验。见 docs/development/M1-02/closeout-audit-20261229.md。
     reconnect_20261229: 9c3100d5 已在本机发布四个服务。临时 PG17 集成 12 项通过，双平台六账号均已刷新，待实播验证续录时延。见 docs/development/M1-02/reconnect-20261229.md。
