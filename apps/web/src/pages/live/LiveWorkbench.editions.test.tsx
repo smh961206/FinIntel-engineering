@@ -74,7 +74,11 @@ it("仅原稿、混合和迟到校对均不泄露未校对的文字，也不误�
   expect(screen.queryByRole("searchbox")).toBeNull();
   expect(body()).not.toHaveTextContent(pending.text);
   view.rerender(page([{ ...revised, raw_text: null }, pending]));
-  expect(screen.getByText("仅显示已校对的内容。")).toBeVisible();
+  expect(screen.queryByText("仅显示已校对的内容。")).toBeNull();
+  expect(screen.getByRole("button", { name: "逐字稿" })).toHaveAttribute(
+    "title",
+    "仅显示已校对的内容",
+  );
   expect(screen.queryByText("仍有文字未经校对")).toBeNull();
   expect(screen.queryByRole("link", { name: "查看任务" })).toBeNull();
   expect(screen.queryByRole("button", { name: "复制整场逐字稿" })).toBeNull();

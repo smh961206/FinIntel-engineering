@@ -1,4 +1,4 @@
-import { TabStatus, ReadingUpdate } from "./ReadingIndicators";
+import { TabStatus } from "./ReadingIndicators";
 import { panelStatus } from "./readingStatus";
 import { taskVersionMessage, type TaskResultOrigin } from "./useTaskResultOrigin";
 import { TaskResultNotice } from "./TaskResultNotice";
@@ -351,8 +351,6 @@ export function LiveWorkbench({
     };
   }
   const openTimeline = topics.length > 0 ? () => switchPanel("时间轴") : undefined;
-  const showUpdate =
-    panelName === "总结" ? !!summary : panelName === "时间轴" ? !!topics.length : hasTranscript;
   const openedPanel = useRef(false);
   useEffect(() => {
     if (openedPanel.current || !openPanel) return;
@@ -1068,9 +1066,6 @@ export function LiveWorkbench({
                 </ContentTab>
               ))}
             </ContentTabs>
-            {showUpdate && versionMessage !== statuses[panelName].detail && (
-              <ReadingUpdate status={statuses[panelName]} sessionId={session.id} />
-            )}
             {ended && (
               <section
                 aria-label="整场总结"
@@ -1140,11 +1135,6 @@ export function LiveWorkbench({
               aria-label="逐字稿"
             >
               <div className="shrink-0 bg-surface px-4 pt-1 pb-1.5 empty:hidden">
-                {hasTranscript && incomplete && !loading?.transcript && (
-                  <p role="status" className="px-1 text-xs text-muted">
-                    仅显示已校对的内容。
-                  </p>
-                )}
                 {(hasTranscript || hasMore || !!search) && (
                   <ReadingSearch
                     label="逐字稿"

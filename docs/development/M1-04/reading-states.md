@@ -1,5 +1,12 @@
 # M1-04 直播阅读页签状态
 
+## 2026-12-29 移除正文上方的任务提示条
+
+M1-11、UI-042，见 [ADR-317](../../adr/ADR-317.md)。总结、时间轴、逐字稿共用的任务提示和「查看任务」已从搜索框上方移除，逐字稿不再单列校对范围。保留页签状态、空态操作、读取失败重试和页头进度入口。仅有校对版本的文字可供搜索和复制。
+
+- 基于 `6e44e86f` 单独提取本轮改动验证。首次新增总结断言时默认仍选中逐字稿，改为先点击总结。Web 目录执行 `pnpm exec vitest run --maxWorkers=1 src/pages/live/{ReadingIndicators,LiveWorkbench,LiveWorkbench.editions,SummaryStatus,LiveWorkbench.readingScope,LiveSummary}.test.tsx`，143 项通过。改动文件 ESLint、Prettier、`pnpm typecheck` 和 Vite 临时包构建退出 0，仍有分块超过 500 kB 的提示。
+- 临时脚本 `/private/tmp/fi-reading.y8xTBi/src/apps/web/scripts/check_reading.py` 使用隔离 Chrome 和模拟响应。320、390、1440 像素宽度下，三个页签搜索框均可点击聚焦，与页签栏相距 13 像素，无额外提示条、任务链接或横向溢出。未部署，未验自然直播或移动真机。无需迁移，回退 Web 展示即可。
+
 2026-12-28，UI-005、UI-013。本机 Web 最新版已完成五场真实回放和模拟状态复验，见[三页签状态与首段校对上线](#三页签状态与首段校对上线)。移动真机及在播首段自然到达仍待验。
 
 ## 本轮调整

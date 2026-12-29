@@ -635,6 +635,7 @@ it("正式总结生成期间显示加载引导，发布后自动由正式稿替�
     <LiveWorkbench session={ended} segments={[first]} timeline={liveTopics} summary={summary} />
   );
   const view = render(page());
+  fireEvent.click(screen.getByRole("button", { name: "总结" }));
   expect(screen.queryByRole("article", { name: "下播速报" })).toBeNull();
   expect(
     within(screen.getByRole("region", { name: "整场总结" })).queryByText("银行板块率先走强。"),
@@ -664,6 +665,13 @@ it("正式总结生成期间显示加载引导，发布后自动由正式稿替�
   );
   expect(screen.queryByText(/可以先查看已发布的实时主题时间轴/)).toBeNull();
   expect(screen.getByRole("heading", { name: "正式总结" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "总结" })).toHaveAttribute(
+    "aria-description",
+    "处理中",
+  );
+  expect(screen.queryByText("正在更新，可继续阅读现有内容")).toBeNull();
+  expect(screen.queryByRole("link", { name: "查看任务" })).toBeNull();
+  expect(screen.getByRole("searchbox", { name: "搜索整场总结" })).toBeVisible();
   for (const name of ["总结", "时间轴", "逐字稿"]) {
     const tab = screen.getByRole("button", { name });
     fireEvent.click(tab);

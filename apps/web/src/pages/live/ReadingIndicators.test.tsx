@@ -73,7 +73,7 @@ it("成功分章不证明整场已交付，单有转写也不代表已经校对"
   ).not.toBe("success");
 });
 
-it("已生成内容继续可读，分项状态与任务入口跟随键盘切换，读取失败单独提示", () => {
+it("已有正文时只在页签显示任务状态，键盘切换后仍可搜索，读取失败单独提示", () => {
   const view = render(
     <LiveWorkbench
       session={{
@@ -90,20 +90,20 @@ it("已生成内容继续可读，分项状态与任务入口跟随键盘切换�
   const text = screen.getByRole("button", { name: "逐字稿", pressed: true });
   expect(text).toHaveAttribute("aria-description", "处理中");
   expect(screen.getByText(first.text)).toBeVisible();
-  expect(screen.getByRole("link", { name: "查看任务" })).toHaveAttribute(
-    "href",
-    "/tasks?live_session_id=session&kind=live_segment.correct",
-  );
+  expect(text).toHaveAttribute("title", "正在校对文字");
+  expect(screen.queryByText("正在更新，可继续阅读现有内容")).toBeNull();
+  expect(screen.queryByRole("link", { name: "查看任务" })).toBeNull();
+  expect(screen.getByRole("searchbox", { name: "搜索整场逐字稿" })).toBeVisible();
   fireEvent.keyDown(text, { key: "Home" });
   const topics = screen.getByRole("button", { name: "时间轴", pressed: true });
   expect(topics).toHaveAttribute("aria-description", "等待处理");
   expect(topics.querySelectorAll("svg")).toHaveLength(1);
   expect(topics.querySelector("svg")).toHaveClass("lucide-clock-3");
   expect(topics.querySelector('[class*="animate-spin"]')).toBeNull();
-  expect(screen.getByRole("link", { name: "查看任务" })).toHaveAttribute(
-    "href",
-    "/tasks?live_session_id=session&kind=live.topics",
-  );
+  expect(topics).toHaveAttribute("title", "等待整理主题");
+  expect(screen.queryByText("等待整理主题")).toBeNull();
+  expect(screen.queryByRole("link", { name: "查看任务" })).toBeNull();
+  expect(screen.getByRole("searchbox", { name: "搜索整场时间轴" })).toBeVisible();
   view.rerender(
     <LiveWorkbench
       session={session}
