@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
 from uuid import UUID
@@ -14,7 +15,7 @@ from finintel.ai.models import AgentOutcomeKind
 from finintel.ai.resources import canonical_sha256
 from finintel.ai.runtime import IncompleteChapter
 from finintel.ai.scene_routing import FrozenRoute
-from finintel.ai.summary_stages import compact_summary_refs, full_chapter_page
+from finintel.ai.summary_stages import ISSUE_LOCATION, compact_summary_refs, full_chapter_page
 from finintel.call_diagnostics import diagnostic
 from finintel.chapter_evidence import chapter_hashes, chapter_origin_matches, page_source
 from finintel.db.local_retry import local_transaction
@@ -23,7 +24,13 @@ from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import TaskDraft
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
-from finintel.summary_focus import POLICY, candidates, focus_entries
+from finintel.summary_focus import (
+    CONTEXT_POLICY,
+    POLICY,
+    candidates,
+    context_windows,
+    focus_entries,
+)
 from finintel.summary_numbers import TOKEN, numbers, unsupported_fields
 
 from . import edition
@@ -292,7 +299,7 @@ def navigation(
     return SummaryNode(lines, payload, False)
 
 
-def overview_node(full: SummaryNode, *, focused: bool) -> SummaryNode:
+def overview_node(full: SummaryNode, *, focused: bool, contextual: bool = False) -> SummaryNode:
     """全量可用时不抽样。超限时先保全已校验的分章引用，再补正文和语境。"""
     node = full
     if not fits(full):
@@ -308,11 +315,18 @@ def overview_node(full: SummaryNode, *, focused: bool) -> SummaryNode:
                 - _navigation_bytes(full)
                 - sum(_line_bytes(full.lines[i]) for i in selected),
             )
-            for center in candidates(texts):
+
+            def windows() -> Iterator[range]:
+                if contextual:
+                    yield from context_windows(texts)
+                for center in candidates(texts):
+                    yield range(max(0, center - 2), min(len(texts), center + 3))
+
+            for indices in windows():
                 if remaining <= 0 or budget <= 0:
                     break
                 # 邻句只提供上下文，不合并锚点。按原时间保留停顿及缺口两侧的边界。
-                window = set(range(max(0, center - 2), min(len(texts), center + 3))) - selected
+                window = set(indices) - selected
                 cost = sum(_line_bytes(full.lines[i]) for i in window)
                 if len(window) <= remaining and cost <= budget:
                     selected.update(window)
@@ -341,7 +355,9 @@ def overview_node(full: SummaryNode, *, focused: bool) -> SummaryNode:
     return enriched if fits(enriched) else node
 
 
-def chapter_page(coverage: Coverage, lines: tuple[Line, ...]) -> SummaryNode:
+def chapter_page(
+    coverage: Coverage, lines: tuple[Line, ...], *, contextual: bool = False
+) -> SummaryNode:
     payload = transcript_page_payload(coverage, lines)
     payload["content_meta"].update(
         scope="分章分页",
@@ -349,6 +365,12 @@ def chapter_page(coverage: Coverage, lines: tuple[Line, ...]) -> SummaryNode:
         required_section_anchor_count=len(lines),
         max_anchors_per_section=50,
     )
+    if contextual:
+        # 只是覆盖检查清单，不绑定议题或代填引用。编号与 compact_envelope 同页一一对应。
+        payload["content_meta"].update(
+            min_section_count=(len(lines) + 49) // 50,
+            check_through=[f"s{i}" for i in range(30, len(lines), 30)] + [f"s{len(lines)}"],
+        )
     return SummaryNode(lines, payload, False)
 
 
@@ -470,6 +492,15 @@ def _check_supplement(step: Output, lines: tuple[Line, ...]) -> None:
         or LOCAL_CHAPTER_NOTE not in output["limitations"]
     ):
         raise ValueError("分章检查点摘录与冻结原文不一致")
+
+
+def summary_diagnostic(reason: str | None) -> str:
+    """保留可供排查的固定字段，任意正文和其他异常仍只记原分类。"""
+    if reason and reason.startswith("MODEL_SEMANTIC: "):
+        fields = reason.removeprefix("MODEL_SEMANTIC: ").split(",")
+        if len(fields) <= 4 and all(ISSUE_LOCATION.fullmatch(field) for field in fields):
+            return reason
+    return diagnostic(reason, "总结校验失败")
 
 
 class ContinueStage(Exception):
@@ -628,7 +659,7 @@ class SummaryStage:
                 raise Waiting(TaskState.WAITING_AUTH, "analysis_model_unavailable")
             raise WorkerExecutionError(
                 "ANALYSIS_FAILED",
-                diagnostic(result.reason, "总结校验失败"),
+                summary_diagnostic(result.reason),
                 retryable=result.kind == AgentOutcomeKind.RETRYABLE_FAILURE,
                 retry_after_seconds=result.retry_after_seconds,
                 side_effect_state="confirmed",
@@ -734,7 +765,12 @@ class SummaryStage:
         }
         chapters = await self.layer(
             "chapter_page",
-            [chapter_page(self.coverage, lines) for lines in pages],
+            [
+                chapter_page(
+                    self.coverage, lines, contextual=CONTEXT_POLICY in self.frozen.summary.task.body
+                )
+                for lines in pages
+            ],
         )
         level = 0
         while not fits(navigation(self.coverage, chapters)):
@@ -812,7 +848,10 @@ class SummaryStage:
         if stage == "overview":
             if self.route.resolve("overview").max_tokens < 300 + 2 * 180:
                 raise ValueError("概览预算不足以同时返回综述和补充")
-            overview = overview_node(full, focused=POLICY in self.frozen.summary.task.body)
+            body = self.frozen.summary.task.body
+            overview = overview_node(
+                full, focused=POLICY in body, contextual=CONTEXT_POLICY in body
+            )
             groups = [(overview, outline)]
         if stage == "detail":
             limit = self.route.resolve("detail").max_tokens

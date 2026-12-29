@@ -23,7 +23,12 @@ from finintel.ai.models import ApprovalSet, PromptEnvelope
 from finintel.ai.prompt_governance import SINGLE_LIVE_WINDOW_POLICY
 from finintel.ai.resources import AIResources
 from finintel.ai.strict_json import parse_strict_json
-from finintel.ai.summary_stages import compact_summary_refs, edition_sources, full_chapter_page
+from finintel.ai.summary_stages import (
+    ISSUE_LOCATION,
+    compact_summary_refs,
+    edition_sources,
+    full_chapter_page,
+)
 from finintel.ai.tools import ToolRegistry, ToolRunContext
 from finintel.summary_focus import missing_focus
 from finintel.summary_numbers import numbers, unsupported_fields
@@ -36,6 +41,20 @@ class ValidationIssue:
     code: str
     path: str
     message: str
+
+
+class SummaryValidationError(SemanticValidationError):
+    """只允许宿主的 PT-010 校验代号和契约内字段位置进入运行诊断。"""
+
+    def __init__(self, message: str, issues: list[ValidationIssue]) -> None:
+        super().__init__(message)
+        self.locations = tuple(
+            dict.fromkeys(
+                f"{issue.code}@{issue.path}"
+                for issue in issues
+                if ISSUE_LOCATION.fullmatch(f"{issue.code}@{issue.path}")
+            )
+        )[:4]
 
 
 class ChapterOmission(SemanticValidationError):
@@ -181,6 +200,8 @@ class OutputValidator:
             )
             if len(issues) == 1 and issues[0].code == "uncited_chapter_anchors":
                 raise ChapterOmission(message, output)
+            if task_code == "PT-010":
+                raise SummaryValidationError(message, issues)
             raise SemanticValidationError(message)
 
 

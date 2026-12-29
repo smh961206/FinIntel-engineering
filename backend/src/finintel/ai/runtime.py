@@ -58,7 +58,12 @@ from finintel.ai.service_policy import read_policy
 from finintel.ai.strict_json import strict_dumps
 from finintel.ai.summary_stages import compact_summary_refs, summary_profile
 from finintel.ai.tools import ToolRegistry, ToolRunContext
-from finintel.ai.validation import ChapterOmission, OutputValidator, SemanticContext
+from finintel.ai.validation import (
+    ChapterOmission,
+    OutputValidator,
+    SemanticContext,
+    SummaryValidationError,
+)
 from finintel.db.local_retry import local_transaction
 from finintel.db.models import AgentPromptVersion, AgentRun, ToolCall
 from finintel.db.session import Database
@@ -1076,6 +1081,8 @@ def _validation_reason(error: Exception) -> str:
         return "模型执行达到限制"
     if isinstance(error, ChapterOmission):
         return "SUMMARY_CITATIONS_MISSING"
+    if isinstance(error, SummaryValidationError) and error.locations:
+        return "MODEL_SEMANTIC: " + ",".join(error.locations)
     if isinstance(error, SemanticValidationError):
         return "MODEL_SEMANTIC: unknown_ref" if "unknown_ref" in str(error) else "MODEL_SEMANTIC"
     if str(error).startswith("provider finish_reason="):

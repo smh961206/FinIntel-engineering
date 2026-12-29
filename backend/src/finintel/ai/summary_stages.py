@@ -10,6 +10,16 @@ STAGES = (*LEGACY_EDITIONS, "详述", "分章", "输出")
 MARKERS = re.compile(r"^【(综述|补充|详述|分章|输出)】[ \t]*\r?$", re.MULTILINE)
 
 
+# 仅输出固定错误代号和契约位置。模型自定义字段名和引用值不能进入任务诊断。
+ISSUE_LOCATION = re.compile(
+    r"(?:summary_(?:focus|title|sections|sources|number|phase|edition)"
+    r"|live_(?:source|number|direction|trade)|uncited_chapter_anchors|uncited_timeline"
+    r"|unknown_ref|missing_anchor|blank_chapter|transcript_only)"
+    r"@(?:title|brief|brief_anchor_refs(?:/sections)?|sections(?:\.[0-9]{1,2}"
+    r"(?:\.(?:heading|text|anchor_refs))?)?|final_transcript|edition|timeline\.[0-9]{1,3})"
+)
+
+
 def full_chapter_page(payload: Mapping[str, object]) -> bool:
     """只识别新版分章分页。旧版、归并和专题引用范围不变。"""
     meta = payload.get("content_meta")

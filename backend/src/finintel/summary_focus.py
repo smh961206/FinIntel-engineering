@@ -6,6 +6,13 @@ from itertools import islice, zip_longest
 from typing import Any
 
 POLICY = "finance-focus-v1"
+CONTEXT_POLICY = "finance-context-v2"
+# 跨句提问、限定范围和回答常不在同一条原句。单独分配取样机会，不能用命中词推断立场。
+_CONTEXT = (
+    re.compile(r"海外市场|境外市场|外围市场|海外配置|高位起步|低位起步|相对的?低点起步"),
+    re.compile(r"机构投资|机构.{0,8}(?:入场|进场)|进场|入场|宽基|增量资金|存量资金|资金性质"),
+    re.compile(r"价值陷阱|估值陷阱|资金成本|价值投资|机构资金|资金来源"),
+)
 TOPICS = {
     "政策": r"稳市|增量政策|存量政策|降准|降息|加息|央行|平准基金|中央汇金|货币政策|财政政策",
     "资金": r"净流[入出]|资金流[入出]|ETF|增持|减持|中长期资金|保险资金|资金面|流动性|成交[量额]",
@@ -36,6 +43,21 @@ def _spread(indices: list[int], texts: Sequence[str]) -> Iterator[int]:
         items.sort(key=lambda i: not _WEIGHT.search(texts[i]))
     for turn in zip_longest(*buckets.values()):
         yield from (i for i in turn if i is not None)
+
+
+def context_windows(texts: Sequence[str]) -> Iterator[range]:
+    """每类最多两个完整邻域，占用原有 180 条增量预算，留出至少 114 条给原策略。"""
+    for pattern in _CONTEXT:
+        hits = [i for i, text in enumerate(texts) if pattern.search(text)]
+        if not hits:
+            continue
+        # 保留首次点题和带判断的后续回应，不把孤立的市场名称当成结论。
+        first = hits[0]
+        yield range(max(0, first - 3), min(len(texts), first + 8))
+        later = [i for i in hits if i >= first + 8]
+        if later:
+            center = max(later, key=lambda i: bool(_WEIGHT.search(texts[i])) or "起步" in texts[i])
+            yield range(max(0, center - 4), min(len(texts), center + 7))
 
 
 def candidates(texts: Sequence[str]) -> Iterator[int]:
