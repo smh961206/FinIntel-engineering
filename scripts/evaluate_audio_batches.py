@@ -21,8 +21,16 @@ class Batch:
     context_from: int | None  # 仅相邻批可沿用上文，不能重送前批音频
 
 
-def replay(pieces: Iterable[ClosedPiece], *, until_ms: int, final: bool = False) -> list[Batch]:
+def replay(
+    pieces: Iterable[ClosedPiece],
+    *,
+    until_ms: int,
+    final: bool = False,
+    steady_wait_ms: int = 24_000,
+) -> list[Batch]:
     """模拟封口、定时唤醒和最终清单事件。未来未封口的片不能用于决策。"""
+    if steady_wait_ms <= 0:
+        raise ValueError("续批等待必须为正")
     if until_ms < 0:
         raise ValueError("无效的观察时间")
     result: list[Batch] = []
@@ -50,7 +58,7 @@ def replay(pieces: Iterable[ClosedPiece], *, until_ms: int, final: bool = False)
                 emit(piece.closed_ms, "断点")
             context = None
         if count == first:
-            deadline = piece.closed_ms + (12_000 if not result else 24_000)
+            deadline = piece.closed_ms + (12_000 if not result else steady_wait_ms)
         previous = piece
         count += 1
         if not result and count == 2:

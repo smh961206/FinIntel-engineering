@@ -73,3 +73,33 @@ def test_no_pause_first_latency_and_downstream_input_cost(step: int, expected: i
     assert asr_inputs(current) == 2
     assert asr_inputs([(b.first, b.stop) for b in trial]) == expected
     assert pieces[current[0][1] - 1].closed_ms - trial[0].ready_ms == 3 * step
+
+
+@pytest.mark.parametrize(("step", "before", "after"), [(6000, 26, 21), (8000, 34, 26)])
+def test_steady_wait_tradeoff(step: int, before: int, after: int) -> None:
+    pieces = stream(100, step)
+    original = replay(pieces, until_ms=100 * step, final=True)
+    longer = replay(pieces, until_ms=100 * step, final=True, steady_wait_ms=25_000)
+    assert (len(original), len(longer)) == (before, after)
+    assert original[0] == longer[0] == Batch(0, 2, 2 * step, "首批", None)
+    assert max(b.ready_ms - pieces[b.first].closed_ms for b in longer) <= 25_000
+    assert [i for b in longer for i in range(b.first, b.stop)] == list(range(100))
+    assert longer[-1].ready_ms == 100 * step
+
+
+@pytest.mark.parametrize("lag", [999, 1000, 1001])
+def test_fifth_piece_must_close_before_deadline(lag: int) -> None:
+    rows = [*stream(6), ClosedPiece(36000, 42000, 42000 + lag)]
+    result = replay(rows, until_ms=44000, final=True, steady_wait_ms=25000)
+    if lag < 1000:
+        assert result[1:] == [Batch(2, 7, 42000 + lag, "满批", 0)]
+    else:
+        assert result[1:] == [Batch(2, 6, 43000, "超时", 0), Batch(6, 7, 44000, "尾批", 1)]
+
+
+def test_longer_wait_cannot_bridge_a_gap() -> None:
+    trial = [*stream(3), ClosedPiece(19444, 20084, 21000)]
+    result = replay(trial, until_ms=21500, final=True, steady_wait_ms=25000)
+    assert result[1:] == [Batch(2, 3, 21000, "断点", 0), Batch(3, 4, 21500, "尾批", None)]
+    with pytest.raises(ValueError, match="续批等待"):
+        replay(trial, until_ms=21500, steady_wait_ms=0)
