@@ -9,7 +9,7 @@
 | 博主、账号、房间核验、下播安排 | [creator_api.py](../../backend/src/finintel/collection/creator_api.py) |
 | 直播监控、场次与阅读 | [live_read.py](../../backend/src/finintel/live_read.py)、[live_documents.py](../../backend/src/finintel/live_documents.py) |
 | 直播回放、归档 HLS | [playback.py](../../backend/src/finintel/recording/playback.py) |
-| 任务、诊断、重新处理、快照与 SSE | [runtime/api.py](../../backend/src/finintel/runtime/api.py) |
+| 任务、诊断、快照与 SSE | [runtime/api.py](../../backend/src/finintel/runtime/api.py) |
 | 提示词、词库、外部服务 | [prompt_admin.py](../../backend/src/finintel/ai/prompt_admin.py)、[glossary_api.py](../../backend/src/finintel/transcription/glossary_api.py)、[service_admin.py](../../backend/src/finintel/ai/service_admin.py) |
 | 站内通知与巡检状态 | [notice_api.py](../../backend/src/finintel/notice_api.py) |
 

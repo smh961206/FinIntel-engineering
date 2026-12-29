@@ -1,7 +1,7 @@
 openapi: 3.1.1
 info:
   title: FinIntel API
-  version: 0.6.0-draft
+  version: 0.7.0-draft
   description: >-
     本契约覆盖已注册接口和规划接口。实际注册受运行模式和授权通道影响，详见 docs/architecture/api-current.md。
     请求与响应 DTO 按 API 定义，供应商及业务类型特有的载荷仍须执行领域校验。
@@ -1675,48 +1675,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LiveSessionPage'
-        '400':
-          $ref: '#/components/responses/HTTP400'
-        '401':
-          $ref: '#/components/responses/HTTP401'
-        '403':
-          $ref: '#/components/responses/HTTP403'
-        '404':
-          $ref: '#/components/responses/HTTP404'
-        '409':
-          $ref: '#/components/responses/HTTP409'
-        '412':
-          $ref: '#/components/responses/HTTP412'
-        '422':
-          $ref: '#/components/responses/HTTP422'
-        '429':
-          $ref: '#/components/responses/HTTP429'
-        '503':
-          $ref: '#/components/responses/HTTP503'
-  /live-sessions/{session_id}/reprocess:
-    post:
-      operationId: reprocessLiveStage
-      tags: [live]
-      summary: 预览单阶段重新处理，提交原预览摘要后确认
-      parameters:
-      - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
-      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
-      - name: Idempotency-Key
-        in: header
-        required: true
-        description: 预览使用独立请求标识，确认使用预览返回的 digest
-        schema: {type: string, minLength: 1, maxLength: 128}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/LiveReprocessRequest'}
-      responses:
-        '200':
-          description: 预览或已提交任务
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/LiveReprocessResult'}
         '400':
           $ref: '#/components/responses/HTTP400'
         '401':
@@ -6511,57 +6469,6 @@ paths:
           $ref: '#/components/responses/HTTP422'
         '503':
           $ref: '#/components/responses/HTTP503'
-  /tasks/{id}/retry-failed-asr:
-    post:
-      operationId: retryFailedAsrTask
-      tags:
-      - tasks
-      summary: 重试已证实未外发的失败直播转写
-      description: 仅接受终态失败、未发送外部请求且无费用或外部运行记录的直播 ASR；为同一音频创建关联的替代任务，重复确认返回已受理任务。
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      - name: Idempotency-Key
-        in: header
-        required: true
-        schema:
-          type: string
-          minLength: 1
-          maxLength: 128
-      - name: X-CSRF-Token
-        in: header
-        required: true
-        schema:
-          type: string
-      responses:
-        '202':
-          description: 已受理或返回同一重试任务
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Accepted'
-        '400':
-          $ref: '#/components/responses/HTTP400'
-        '401':
-          $ref: '#/components/responses/HTTP401'
-        '403':
-          $ref: '#/components/responses/HTTP403'
-        '404':
-          $ref: '#/components/responses/HTTP404'
-        '409':
-          $ref: '#/components/responses/HTTP409'
-        '412':
-          $ref: '#/components/responses/HTTP412'
-        '422':
-          $ref: '#/components/responses/HTTP422'
-        '429':
-          $ref: '#/components/responses/HTTP429'
-        '503':
-          $ref: '#/components/responses/HTTP503'
   /prompts/{id}/versions:
     get:
       operationId: listPromptVersions
@@ -10144,26 +10051,6 @@ components:
         last_protocol: FLV
         stop_error: {stage: CAPTURE, exception_type: OSError, errno: 5, errno_name: EIO}
         last_candidate_failure: FLV:IPC_TIMEOUT
-    LiveReprocessRequest:
-      type: object
-      additionalProperties: false
-      required: [stage]
-      properties:
-        stage: {type: string, enum: [asr, correction, reading, timeline, summary]}
-        sequence: {type: [integer, 'null'], minimum: 0}
-        confirm: {type: [string, 'null'], pattern: '^[0-9a-f]{64}$'}
-      example: {stage: reading, sequence: 12}
-    LiveReprocessResult:
-      type: object
-      additionalProperties: false
-      required: [digest, scope, impact, cost, task_id]
-      properties:
-        digest: {type: string, pattern: '^[0-9a-f]{64}$'}
-        scope: {type: string}
-        impact: {type: string}
-        cost: {type: string}
-        task_id: {type: [string, 'null'], format: uuid}
-      example: {digest: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', scope: '分片 12～17', impact: 仅重新分段, cost: 按实际用量结算, task_id: null}
     LiveStageCounts:
       type: object
       additionalProperties: false

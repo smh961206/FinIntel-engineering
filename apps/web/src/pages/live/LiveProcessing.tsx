@@ -2,11 +2,10 @@ import { useTabState } from "../../stores/tabState";
 import { ProgressPanel, type ProgressView, type Inspection } from "./ProgressPanel";
 import { summaryBadge, summaryBusy, summaryTiming } from "./summaryState";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Clock3, ListChecks, RotateCw } from "lucide-react";
+import { Clock3, ListChecks } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
 import {
-  reprocessBusy,
   sessionTasksRunning,
   failedGroups,
   stageFailed,
@@ -30,9 +29,6 @@ import {
 import { cn, formatBeijingTime } from "../../lib/utils";
 
 import { liveTaskHref } from "../taskPresentation";
-import { ReprocessForm } from "./LiveReprocess";
-import type { ReprocessDraft } from "./useReprocessSegments";
-
 import { liveDelay } from "./sessionPresentation";
 import { sessionTasksHref } from "./sessionTasks";
 
@@ -338,12 +334,10 @@ export function LiveProcessing({
   session,
   defaultOpen = false,
   reportIssue,
-  allowReprocess = false,
   inspection,
   onInspect,
 }: {
   session: ApiSchemas["LiveSession"];
-  allowReprocess?: boolean;
   inspection?: Inspection;
   onInspect?: (open: boolean) => void;
   defaultOpen?: boolean;
@@ -379,13 +373,7 @@ export function LiveProcessing({
   useEffect(() => {
     if (locating && !open && saved) setSaved(null);
   }, [locating, open, saved, setSaved]);
-  const [editing, setEditing] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [draft, setDraft] = useState<ReprocessDraft>();
   const content = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const scrollTop = useRef(0);
-  const busy = reprocessBusy(session);
   const detailed = session.processing && rows.every((row) => row.counts);
   const loading = !detailed && inspection?.loading;
   useEffect(() => {
@@ -417,36 +405,24 @@ export function LiveProcessing({
     setView({ session: session.id, expanded: {} });
   }
 
-  useLayoutEffect(() => {
-    const dialog = content.current;
-    if (!open || !dialog) return;
-    if (editing) {
-      // 返回选片时，列表可能已经把焦点放回上次选择。
-      if (!dialog.contains(document.activeElement))
-        dialog
-          .querySelector<HTMLElement>('input:checked, [data-dialog-section="footer"] button')
-          ?.focus({ preventScroll: true });
-    } else if (draft) {
-      const body = dialog.querySelector('[data-dialog-section="body"]');
-      if (body) body.scrollTop = scrollTop.current;
-      (trigger.current ?? dialog).focus({ preventScroll: true });
-    }
-  }, [open, editing, draft]);
-  if (!rawRows && !session.task_groups?.length && !delay && !progress && !allowReprocess && !open)
+  // 旧场次可能只有录像信息，仍允许打开进度读取完整明细。
+  const recorded =
+    session.session_state === "CLOSED" &&
+    !!session.ended_at &&
+    session.recorded_ms > 0 &&
+    session.recording_state !== "NOT_RECORDED";
+  if (!rawRows && !session.task_groups?.length && !delay && !progress && !recorded && !open)
     return null;
   const hasSummaryRow = rows.some((row) => row.kind === "live.summary");
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (submitting) return;
         if (!next) {
           leave();
           return;
         }
         setOpen(true);
-        setEditing(false);
-        setDraft(undefined);
         if (error) {
           rememberProcessingError(session.id, errorKey);
           setSeenError(true);
@@ -495,119 +471,87 @@ export function LiveProcessing({
             previousCount: a.textContent,
           });
         }}
-
         variant="large"
-        className={editing ? "h-[min(680px,var(--cap))]" : loading ? "h-[var(--cap)]" : undefined}
+        className={loading ? "h-[var(--cap)]" : undefined}
       >
-        {editing ? (
-          <ReprocessForm
-            session={session}
-            busy={busy || !allowReprocess}
-            setSubmitting={setSubmitting}
-            draft={draft}
-            onBack={(value) => {
-              setDraft(value);
-              setEditing(false);
-            }}
-          />
-        ) : (
-          <>
-            <DialogHeader>
-              <DialogTitle icon={ListChecks}>AI 处理进度</DialogTitle>
-              <DialogDescription>
-                {session.creator_name ?? session.platform_nickname ?? "本场直播"} ·{" "}
-                {session.platform === "douyin" ? "抖音" : "B站"} ·{" "}
-                {formatBeijingTime(session.started_at ?? session.detected_at)}
-                {inspection?.synced
-                  ? " · 最近同步 " + formatBeijingTime(new Date(inspection.synced).toISOString())
-                  : ""}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogBody className="space-y-4">
-              {inspection?.failed && (
-                <p role="alert" className="flex items-center gap-2 text-sm text-warning">
-                  同步失败，显示上次结果，待更新。
-                  <Button size="compact" onClick={inspection.retry}>
-                    重试
-                  </Button>
-                </p>
+        <DialogHeader>
+          <DialogTitle icon={ListChecks}>AI 处理进度</DialogTitle>
+          <DialogDescription>
+            {session.creator_name ?? session.platform_nickname ?? "本场直播"} ·{" "}
+            {session.platform === "douyin" ? "抖音" : "B站"} ·{" "}
+            {formatBeijingTime(session.started_at ?? session.detected_at)}
+            {inspection?.synced
+              ? " · 最近同步 " + formatBeijingTime(new Date(inspection.synced).toISOString())
+              : ""}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="space-y-4">
+          {inspection?.failed && (
+            <p role="alert" className="flex items-center gap-2 text-sm text-warning">
+              同步失败，显示上次结果，待更新。
+              <Button size="compact" onClick={inspection.retry}>
+                重试
+              </Button>
+            </p>
+          )}
+          {restored && view.previousCount && (
+            <p className="text-xs text-secondary">
+              上次查看「{view.previousCount}」，任务状态变化后以最新统计为准。
+            </p>
+          )}
+          {inspection?.retryReport && (
+            <Button size="compact" onClick={inspection.retryReport}>
+              重新读取整场总结
+            </Button>
+          )}
+          {loading ? (
+            <InlineLoading label="正在读取处理进度" className="h-full w-full justify-center" />
+          ) : (
+            <ProgressPanel
+              session={session}
+              data={detailed ? session.processing : undefined}
+              inspection={inspection}
+              reportIssue={reportIssue}
+              available={
+                !detailed && (rows.length || progress) ? (
+                  <AvailableStages rows={rows} progress={progress} />
+                ) : null
+              }
+              delay={delay}
+              view={view}
+              update={setView}
+              seek={(ms) => {
+                if (!inspection?.seek.current) return;
+                inspection.seek.current(ms);
+                leave();
+              }}
+            >
+              {rows.map((row) => (
+                <StageCard
+                  key={row.kind}
+                  sessionId={session.id}
+                  row={row}
+                  summary={row.kind === "live.summary" ? progress : undefined}
+                />
+              ))}
+              {progress && !hasSummaryRow && (
+                <SummaryOnlyCard progress={progress} sessionId={session.id} />
               )}
-              {restored && view.previousCount && (
-                <p className="text-xs text-secondary">
-                  上次查看「{view.previousCount}」，任务状态变化后以最新统计为准。
-                </p>
-              )}
-              {inspection?.retryReport && (
-                <Button size="compact" onClick={inspection.retryReport}>
-                  重新读取整场总结
-                </Button>
-              )}
-              {loading ? (
-                <InlineLoading label="正在读取处理进度" className="h-full w-full justify-center" />
-              ) : (
-                <ProgressPanel
-                  session={session}
-                  data={detailed ? session.processing : undefined}
-                  inspection={inspection}
-                  reportIssue={reportIssue}
-                  available={
-                    !detailed && (rows.length || progress) ? (
-                      <AvailableStages rows={rows} progress={progress} />
-                    ) : null
-                  }
-                  delay={delay}
-                  view={view}
-                  update={setView}
-                  seek={(ms) => {
-                    if (!inspection?.seek.current) return;
-                    inspection.seek.current(ms);
-                    leave();
-                  }}
-                >
-                  {rows.map((row) => (
-                    <StageCard
-                      key={row.kind}
-                      sessionId={session.id}
-                      row={row}
-                      summary={row.kind === "live.summary" ? progress : undefined}
-                    />
-                  ))}
-                  {progress && !hasSummaryRow && (
-                    <SummaryOnlyCard progress={progress} sessionId={session.id} />
-                  )}
-                </ProgressPanel>
-              )}
-            </DialogBody>
-            <DialogFooter className="justify-between">
-              <Link
-                data-id="all-tasks"
-                className="inline-flex items-center rounded-md px-2 py-1.5 text-xs font-medium text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                to={sessionTasksHref(session.id)}
-              >
-                查看本场全部任务
-              </Link>
-              <div className="flex flex-wrap gap-2">
-                {allowReprocess && !busy && (
-                  <Button
-                    ref={trigger}
-                    onClick={() => {
-                      scrollTop.current =
-                        content.current?.querySelector('[data-dialog-section="body"]')?.scrollTop ??
-                        0;
-                      setEditing(true);
-                    }}
-                  >
-                    <RotateCw aria-hidden />
-                    重新处理
-                  </Button>
-                )}
-                <DialogClose asChild>
-                  <Button>关闭</Button>
-                </DialogClose>
-              </div>
-            </DialogFooter>
-          </>
-        )}
+            </ProgressPanel>
+          )}
+        </DialogBody>
+        <DialogFooter className="justify-between">
+          <Link
+            data-id="all-tasks"
+            className="inline-flex items-center rounded-md px-2 py-1.5 text-xs font-medium text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            to={sessionTasksHref(session.id)}
+          >
+            查看本场全部任务
+          </Link>
+          <DialogClose asChild>
+            <Button>关闭</Button>
+          </DialogClose>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

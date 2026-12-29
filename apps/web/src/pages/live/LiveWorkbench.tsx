@@ -81,7 +81,6 @@ interface Props {
   bookmarks?: SyncedBookmarks;
   diagnosticPlayer?: React.Ref<GapPlayer>;
   origin?: TaskResultOrigin | null;
-  summaryAction?: React.ReactNode;
   summary?: ApiSchemas["LiveTranscriptSummary"] | undefined;
   session: ApiSchemas["LiveSession"];
   segments: readonly Segment[];
@@ -103,7 +102,6 @@ export function LiveWorkbench({
   diagnosticPlayer,
   origin,
   summary,
-  summaryAction,
   progressSeek,
   taskStart = null,
   taskSequence = null,
@@ -1106,7 +1104,6 @@ export function LiveWorkbench({
                 ) : (
                   <LiveSummary
                     progress={session.analysis_progress}
-                    action={summaryAction}
                     panel={summaryPanel}
                     active={panelName === "总结"}
                     key={summary.version}

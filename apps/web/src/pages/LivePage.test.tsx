@@ -2859,17 +2859,7 @@ it.each([403, 404])("后台播放失去回放索引（%s）时移除浮条和隐
   expect(window.location.pathname).toBe("/contents");
 });
 
-const reprocessPath = directory + "/" + session.id + "/reprocess";
-const previewReceipt = {
-  digest: "a".repeat(64),
-  scope: "分片 #0",
-  impact: "保留当前稿，生成候选版本。",
-  cost: "按实际使用量结算。",
-  task_id: null,
-};
-const redoTask = "8416a2f2-4ef7-47e8-95f3-455ffd9d8e9a";
-
-async function renderReprocess(
+async function renderClosedSession(
   extra: Partial<ApiSchemas["LiveSession"]>,
   report?: ApiSchemas["LiveTranscriptSummary"],
   onDetail?: () => void,
@@ -2910,7 +2900,7 @@ async function renderReprocess(
 
 it("长场详情带回终态计数，首次打开与重开均不追加请求", async () => {
   const count = vi.fn();
-  const user = await renderReprocess(
+  const user = await renderClosedSession(
     {
       ai_state: "SUCCESS",
       stage_health: [],
@@ -2963,7 +2953,7 @@ it.each([
   ["RUNNING", 2],
   ["FAILED", 2],
 ] as const)("重开进度时仅复用新鲜的已完成明细 %s", async (ai_state, expected) => {
-  const user = await renderReprocess({ ai_state });
+  const user = await renderClosedSession({ ai_state });
   const requests: string[] = [];
   server.use(
     http.get(directory + "/" + session.id, ({ request }) => {
@@ -2987,244 +2977,6 @@ it.each([
   await screen.findByLabelText("本场处理概况");
   await waitFor(() => expect(requests).toEqual(Array(expected).fill("?include_processing=true")));
 });
-
-async function openReprocess(extra: Partial<ApiSchemas["LiveSession"]> = {}) {
-  const user = await renderReprocess(extra);
-  expect(screen.queryByRole("button", { name: "重新生成总结" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
-  const dialog = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
-  await user.click(await dialog.findByRole("button", { name: "重新处理" }));
-  expect(screen.queryByRole("radio", { name: "整场总结" })).toBeNull();
-  return user;
-}
-
-it("处理进度与分片共用一个弹窗，返回保留位置和选择，关闭后清空", async () => {
-  const user = await renderReprocess({});
-  const open = screen.getByRole("button", { name: "AI 处理进度" });
-  await user.click(open);
-  const original = await screen.findByRole("dialog", { name: "AI 处理进度" });
-  const body = original.querySelector('[data-dialog-section="body"]');
-  if (!body) throw Error("缺少进度正文");
-  body.scrollTop = 78;
-  await user.click(within(original).getByRole("button", { name: "重新处理" }));
-  expect(screen.getAllByRole("dialog", { hidden: true })).toEqual([original]);
-  expect(document.querySelectorAll(".fi-dialog-overlay")).toHaveLength(1);
-  await user.click(screen.getByRole("radio", { name: "分句分段" }));
-  await user.type(screen.getByRole("searchbox", { name: "搜索分片" }), "第一");
-  await user.click(await screen.findByRole("radio", { name: /#0/ }));
-  await user.click(screen.getByRole("button", { name: "返回进度" }));
-  expect(screen.getByRole("dialog", { name: "AI 处理进度" })).toBe(original);
-  expect(original.querySelector('[data-dialog-section="body"]')?.scrollTop).toBe(78);
-  const again = screen.getByRole("button", { name: "重新处理" });
-  expect(again).toHaveFocus();
-  await user.click(again);
-  expect(screen.getByRole("searchbox", { name: "搜索分片" })).toHaveValue("第一");
-  expect(screen.getByRole("radio", { name: "分句分段" })).toBeChecked();
-  expect(screen.getByRole("radio", { name: /#0/ })).toBeChecked();
-  await user.click(screen.getByRole("button", { name: "关闭" }));
-  expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
-  await user.click(open);
-  await user.click(screen.getByRole("button", { name: "重新处理" }));
-  expect(screen.getByRole("searchbox", { name: "搜索分片" })).toHaveValue("");
-  expect(screen.getByRole("radio", { name: "音频转写" })).toBeChecked();
-  expect(screen.getByRole("button", { name: "预览影响和费用" })).toBeDisabled();
-  await user.keyboard("{Escape}");
-  expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
-});
-
-it("从直播业务页按时间选择原分片，先看影响与费用，明确确认后才创建关联任务", async () => {
-  const calls: { body: unknown; key: string | null; csrf: string | null }[] = [];
-  server.use(
-    http.post(reprocessPath, async ({ request }) => {
-      calls.push({
-        body: await request.json(),
-        key: request.headers.get("Idempotency-Key"),
-        csrf: request.headers.get("X-CSRF-Token"),
-      });
-      return HttpResponse.json({
-        ...previewReceipt,
-        task_id: calls.length === 1 ? null : redoTask,
-      });
-    }),
-  );
-  const user = await openReprocess();
-  expect(screen.getByRole("radio", { name: "音频转写" })).toBeChecked();
-  const preview = screen.getByRole("button", { name: "预览影响和费用" });
-  expect(preview).toBeDisabled();
-  expect(calls).toHaveLength(0);
-  expect(await screen.findAllByRole("radio", { name: /#0/ })).toHaveLength(1);
-  await user.click(screen.getByRole("radio", { name: /第一段已加载/ }));
-  await user.click(preview);
-  expect(await screen.findByText(previewReceipt.impact)).toBeVisible();
-  expect(screen.getByText(previewReceipt.cost)).toBeVisible();
-  expect(calls).toHaveLength(1);
-  expect(calls[0]).toMatchObject({ body: { stage: "asr", sequence: 0 }, csrf: "test-csrf-token" });
-  expect(calls[0]?.key).toMatch(/.+/);
-  expect(calls[0]?.key).not.toBe(previewReceipt.digest);
-  await user.click(screen.getByRole("button", { name: "确认并提交" }));
-  expect(await screen.findByRole("link", { name: "查看任务" })).toHaveAttribute(
-    "href",
-    "/tasks/" + redoTask + "?from=live&live_session_id=" + session.id,
-  );
-  expect(calls).toHaveLength(2);
-  expect(calls[1]).toEqual({
-    body: { stage: "asr", sequence: 0, confirm: previewReceipt.digest },
-    csrf: "test-csrf-token",
-    key: previewReceipt.digest,
-  });
-});
-
-it("按关键词查找后页校对稿，切换处理阶段和修改范围仍保留所选分片", async () => {
-  const user = await renderReprocess({});
-  const body = vi.fn();
-  server.use(
-    http.get(content + "/transcript", ({ request }) => {
-      const params = new URL(request.url).searchParams;
-      if (params.get("part_no") !== "1")
-        return HttpResponse.json({ items: [first], next_cursor: null });
-      return HttpResponse.json(
-        params.get("cursor")
-          ? {
-              items: [
-                {
-                  ...first,
-                  id: "later",
-                  sequence_no: 101,
-                  start_ms: 3600000,
-                  end_ms: 3630000,
-                  text: "这里有关键语句。",
-                },
-              ],
-              next_cursor: null,
-            }
-          : { items: [first], next_cursor: first.id },
-      );
-    }),
-    http.post(reprocessPath, async ({ request }) => {
-      body(await request.json());
-      return HttpResponse.json({ ...previewReceipt, scope: "分片 100～109" });
-    }),
-  );
-  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
-  await user.click(await screen.findByRole("button", { name: "重新处理" }));
-  const input = await screen.findByRole("searchbox", { name: "搜索分片" });
-  await user.type(input, "关键");
-  await user.click(await screen.findByRole("radio", { name: /#101/ }));
-  await user.click(screen.getByRole("radio", { name: "智能校对" }));
-  expect(screen.getByRole("radio", { name: /#101/ })).toBeChecked();
-  await user.click(screen.getByRole("radio", { name: "分句分段" }));
-  await user.click(screen.getByRole("button", { name: "预览影响和费用" }));
-  expect(await screen.findByText("分片 100～109")).toBeVisible();
-  expect(screen.getByText(/所选分片 #101/)).toHaveTextContent("01:00:00");
-  expect(body).toHaveBeenCalledExactlyOnceWith({ stage: "reading", sequence: 101 });
-  await user.click(screen.getByRole("button", { name: "修改范围" }));
-  expect(screen.getByRole("searchbox", { name: "搜索分片" })).toHaveValue("关键");
-  expect(screen.getByRole("radio", { name: /#101/ })).toBeChecked();
-  await user.click(screen.getByRole("button", { name: "清空搜索" }));
-  expect(screen.getByRole("button", { name: "预览影响和费用" })).toBeDisabled();
-});
-
-it("用原始时间直接查到跨小时片段，排除相邻边界、原稿和不可校对分片", async () => {
-  const user = await renderReprocess({});
-  const ranges = vi.fn();
-  server.use(
-    http.get(content + "/transcript", ({ request }) => {
-      const params = new URL(request.url).searchParams;
-      if (params.has("from_ms"))
-        ranges(params.get("from_ms"), params.get("to_ms"), params.get("part_no"));
-      return HttpResponse.json({
-        items: [
-          { ...first, end_ms: 3600000 },
-          {
-            ...first,
-            id: "no-proof",
-            text: "不可显示的原稿",
-            corrected_version_id: null,
-            sequence_no: 88,
-            start_ms: 3600000,
-            end_ms: 3630000,
-          },
-        ],
-        next_cursor: null,
-      });
-    }),
-  );
-  await user.click(screen.getByRole("button", { name: "AI 处理进度" }));
-  await user.click(await screen.findByRole("button", { name: "重新处理" }));
-  await user.type(await screen.findByRole("searchbox", { name: "搜索分片" }), "01:00:00");
-  await waitFor(() => expect(ranges).toHaveBeenCalledWith("3600000", "3600001", "1"));
-  await user.click(await screen.findByRole("radio", { name: /#88/ }));
-  expect(screen.queryByRole("radio", { name: /#0/ })).toBeNull();
-  expect(screen.queryByText("不可显示的原稿")).toBeNull();
-  await user.click(screen.getByRole("radio", { name: "智能校对" }));
-  expect(screen.getByRole("radio", { name: /#88/ })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "预览影响和费用" })).toBeDisabled();
-  await user.click(screen.getByRole("button", { name: "清空搜索" }));
-  await user.type(screen.getByRole("searchbox", { name: "搜索分片" }), "#0");
-  await user.click(await screen.findByRole("radio", { name: /#0/ }));
-  expect(screen.getByRole("button", { name: "预览影响和费用" })).toBeEnabled();
-});
-
-it("待核验媒体不开放预览或确认", async () => {
-  await openReprocess({ recording_validation_state: "PENDING" });
-  expect(screen.getByText(/录像仍在核验/)).toBeVisible();
-  expect(screen.queryByRole("button", { name: "预览影响和费用" })).toBeNull();
-});
-
-it.each([409, 503, 200])(
-  "提交整场重建返回 %i 时不重发，失效需重新预览，回执不明查任务",
-  async (status) => {
-    const bodies: unknown[] = [];
-    server.use(
-      http.post(reprocessPath, async ({ request }) => {
-        bodies.push(await request.json());
-        if (bodies.length === 1)
-          return HttpResponse.json({
-            ...previewReceipt,
-            scope: "整场",
-            cost: "本地重建，不调用模型。",
-          });
-        if (status === 200)
-          return HttpResponse.json({
-            ...previewReceipt,
-            task_id: redoTask,
-            digest: "b".repeat(64),
-          });
-        return HttpResponse.json(
-          {
-            type: "about:blank",
-            title: "预览已过期",
-            code: "RERUN_NOT_ALLOWED",
-            request_id: "redo",
-            status,
-            retryable: false,
-          },
-          { status },
-        );
-      }),
-    );
-    const user = await openReprocess();
-    await user.click(screen.getByRole("radio", { name: "重建时间轴" }));
-    await user.click(screen.getByRole("button", { name: "预览影响和费用" }));
-    await user.click(await screen.findByRole("button", { name: "确认重建" }));
-    if (status === 409) {
-      expect(await screen.findByText(/请重新预览后再确认/)).toBeVisible();
-      expect(screen.getByRole("button", { name: "预览影响和费用" })).toBeEnabled();
-    } else {
-      expect(await screen.findByText(/提交结果尚未核实/)).toBeVisible();
-      expect(screen.getByRole("link", { name: "查看本场任务" })).toHaveAttribute(
-        "href",
-        "/tasks?live_session_id=" + session.id,
-      );
-      expect(screen.queryByRole("button", { name: "预览影响和费用" })).toBeNull();
-    }
-    expect(screen.queryByRole("button", { name: "确认重建" })).toBeNull();
-    expect(bodies).toEqual([
-      { stage: "timeline" },
-      { stage: "timeline", confirm: previewReceipt.digest },
-    ]);
-  },
-);
 
 const originState = {
   taskSession: session.id,
@@ -3376,9 +3128,9 @@ const closedWithProgress: ApiSchemas["LiveSession"] = {
 it("已发布同场总结首读只查一次详情，新的报告版本重新核验", async () => {
   const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
   const read = vi.fn();
-  const user = await renderReprocess(closedWithProgress, publishedReport, read);
+  const user = await renderClosedSession(closedWithProgress, publishedReport, read);
   await user.click(await screen.findByRole("button", { name: "总结" }));
-  await screen.findByRole("button", { name: "重新生成总结" });
+  await screen.findByText("整场复盘");
   expect(read).toHaveBeenCalledTimes(1);
   expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["live", "detail", session.id] });
   server.use(
@@ -3398,43 +3150,34 @@ it("已发布同场总结首读只查一次详情，新的报告版本重新核�
   );
 });
 
-it("只从总结页重新生成，打开仅预览一次，取消不提交，确认绑定本次摘要", async () => {
-  const bodies: unknown[] = [];
-  server.use(
-    http.post(reprocessPath, async ({ request }) => {
-      const body = await request.json();
-      bodies.push(body);
-      return HttpResponse.json({
-        ...previewReceipt,
-        scope: "整场",
-        task_id: bodies.length === 3 ? redoTask : null,
-      });
-    }),
-  );
-  const user = await renderReprocess(closedWithProgress, publishedReport);
-  await user.click(await screen.findByRole("button", { name: "总结" }));
-  const trigger = await screen.findByRole("button", { name: "重新生成总结" });
-  expect(bodies).toEqual([]);
-  await user.click(trigger);
-  expect(await screen.findByText(previewReceipt.cost)).toBeVisible();
-  expect(screen.queryByLabelText("处理阶段")).toBeNull();
-  expect(screen.queryByText("修改范围")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "取消" }));
-  expect(bodies).toEqual([{ stage: "summary" }]);
-  await user.click(trigger);
-  await user.click(await screen.findByRole("button", { name: "确认重新生成" }));
-  expect(await screen.findByText(/已受理「整场总结」/)).toBeVisible();
-  expect(bodies).toEqual([
-    { stage: "summary" },
-    { stage: "summary" },
-    { stage: "summary", confirm: previewReceipt.digest },
-  ]);
-});
+it.each([null, "PENDING"] as const)(
+  "已下播录像 %s 仅支持查看总结与处理进度，不发起重做",
+  async (state) => {
+    const submit = vi.fn(() => new HttpResponse(null, { status: 404 }));
+    server.use(http.post(directory + "/" + session.id + "/reprocess", submit));
+    const user = await renderClosedSession(
+      { ...closedWithProgress, recording_state: "STOPPED", recording_validation_state: state },
+      publishedReport,
+    );
+    await user.click(screen.getByRole("button", { name: "总结" }));
+    await screen.findByText("整场复盘");
+    expect(screen.getByRole("button", { name: "复制整场总结" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /重新生成|重新处理/ })).toBeNull();
+    const progress = screen.getByRole("button", { name: "AI 处理进度" });
+    await user.click(progress);
+    const dialog = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
+    expect(dialog.getByRole("link", { name: "查看本场全部任务" })).toBeVisible();
+    expect(dialog.queryByRole("button", { name: /重新处理|重试转写|预览影响和费用/ })).toBeNull();
+    await user.click(dialog.getByText("关闭"));
+    await waitFor(() => expect(progress).toHaveFocus());
+    expect(submit).not.toHaveBeenCalled();
+  },
+);
 
 it.each(["模拟报告", "发布任务不同步", "等待重试"])("%s 时不开放手动生成", async (reason) => {
   const progress = closedWithProgress.analysis_progress;
   if (!progress) throw Error("缺少进度");
-  const user = await renderReprocess(
+  const user = await renderClosedSession(
     {
       ...closedWithProgress,
       analysis_progress:
@@ -3685,7 +3428,7 @@ it("暂时无法读取任务时可原地重试，当前分片没有校对版本�
 });
 
 it("进度首开等待完整明细，不能闪现简版阶段结论", async () => {
-  const user = await renderReprocess(closedWithProgress, publishedReport);
+  const user = await renderClosedSession(closedWithProgress, publishedReport);
   let finish!: () => void;
   const wait = new Promise<void>((resolve) => {
     finish = resolve;

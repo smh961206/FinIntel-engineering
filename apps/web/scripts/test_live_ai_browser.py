@@ -1,4 +1,4 @@
-"""使用本地构建和合成响应检查直播自动处理入口、排版来源、重新处理预览和窄屏布局。"""
+"""使用本地构建和合成响应检查直播自动处理入口、排版来源、只读进度与总结和窄屏布局。"""
 
 import json
 import os
@@ -159,58 +159,18 @@ def verify_reading(page: Page, routes: dict[str, object]) -> None:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
-    # 第二部分有同号分片，向导只能选择第一部分。重载以隔离上一项的逐字稿缓存。
-    routes[f"/contents/{key(2)}/transcript"] = {
-        "items": [
-            *[line(i) for i in range(20)],
-            {**line(1), "part_no": 2, "sequence_no": 0, "text": "第二部分同号分片。"},
-        ],
-        "next_cursor": None,
-    }
-    receipt = {
-        "digest": "a" * 64,
-        "scope": "分片 #0",
-        "impact": "保留当前稿，生成候选版本。",
-        "cost": "按实际使用量结算。",
-        "task_id": None,
-    }
-    previews: list[object] = []
+def verify_read_only_progress(page: Page, routes: dict[str, object]) -> None:
     blocked: list[str] = []
 
-    def preview_only(route: Route) -> None:
+    def read_only(route: Route) -> None:
         request = route.request
-        if not request.url.startswith(ORIGIN + "/"):
-            blocked.append("外部请求")
-            route.abort()
-        elif request.method == "GET":
-            route.fallback()  # 仍由本地构建及合成响应处理。
-        elif (
-            request.method == "POST"
-            and request.url == f"{ORIGIN}/api/v1/live-sessions/{key(1)}/reprocess"
-            and request.post_data_json
-            in ({"stage": "asr", "sequence": 0}, {"stage": "summary"})
-            and request.headers.get("x-csrf-token")
-            == FIXTURES["sessionFixture"]["csrf_token"]
-            and request.headers.get("idempotency-key")
-            not in (None, "", receipt["digest"])
-        ):
-            previews.append(request.post_data_json)
-            if request.post_data_json["stage"] == "summary":
-                route.fulfill(
-                    json={
-                        **receipt,
-                        "scope": "整场",
-                        "impact": "保留已有总结和时间轴。",
-                    }
-                )
-            else:
-                route.fulfill(json=receipt)
+        if request.method == "GET" and request.url.startswith(ORIGIN + "/"):
+            route.fallback()
         else:
             blocked.append(request.method + " " + urlsplit(request.url).path)
             route.abort()
 
-    page.route("**/*", preview_only)
+    page.route("**/*", read_only)
     page.reload()
     progress = page.get_by_role("button", name="AI 处理进度", exact=True)
     expect(progress).to_be_visible()
@@ -241,87 +201,28 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
     assert header.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     progress.click()
     parent = page.get_by_role("dialog", name="AI 处理进度")
-    trigger = parent.get_by_role("button", name="重新处理", exact=True)
-    original = parent.element_handle()
-    progress_body = parent.locator('[data-dialog-section="body"]')
-    saved = progress_body.evaluate("el => { el.scrollTop = 96; return el.scrollTop }")
-    trigger.click()
-    dialog = page.get_by_role("dialog")
-
-    def check_layout() -> None:
-        # get_by_role 会排除被 aria-hidden 遮住的父弹窗，另查实际节点和遮罩。
-        expect(page.locator('[role="dialog"]')).to_have_count(1)
-        expect(page.locator(".fi-dialog-overlay")).to_have_count(1)
-        if dialog.get_by_role("heading", name="重新生成总结").count() == 0:
-            assert dialog.evaluate("(node, previous) => node === previous", original)
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-        assert dialog.evaluate("""root => [root, ...root.querySelectorAll(
-            '[data-dialog-section], dl, dd, select, button'
-        )].every(el => {
-            const rect = el.getBoundingClientRect();
-            return rect.left >= -1 && rect.right <= innerWidth + 1
-                && el.scrollWidth <= el.clientWidth + 1;
-        })""")
-
-    stage = dialog.get_by_role("radiogroup", name="处理阶段")
-    expect(stage.get_by_role("radio")).to_have_count(4)
-    expect(stage.get_by_role("radio", name="整场总结")).to_have_count(0)
-    expect(stage.get_by_role("radio", name="音频转写")).to_be_checked()
-    options = dialog.get_by_role("radiogroup", name="选择分片")
-    expect(options.get_by_role("radio")).to_have_count(20)
-    expect(options).not_to_contain_text("第二部分同号分片")
-    search = dialog.get_by_role("searchbox", name="搜索分片")
-    preview = dialog.get_by_role("button", name="预览影响和费用")
-    expect(preview).to_be_disabled()
-    check_layout()
-    search.fill("离线分片 17")
-    expect(options.get_by_role("radio")).to_have_count(1)
-    expect(options.locator("mark")).to_have_text("离线分片 17")
-    search.press("Escape")
-    expect(search).to_have_value("")
-    search.fill("00:19")
-    expect(options.get_by_role("radio")).to_have_count(1)
-    expect(options).to_contain_text("#19")
-    search.press("Escape")
-    expect(options.get_by_role("radio")).to_have_count(20)
-    options.get_by_text("#0", exact=True).click()
-    segment = options.get_by_role("radio", name="#0", exact=False)
-    expect(segment).to_be_checked()
-    for label in ("校对", "分段", "转写"):
-        stage.get_by_text(label, exact=True).click()
-        expect(segment).to_be_checked()
-    check_layout()
-    expect(preview).to_be_enabled()
-    check_layout()
-    assert not previews
-    preview.click()
-    expect(dialog.get_by_role("heading", name="确认处理范围")).to_be_visible()
-    for field in ("scope", "impact", "cost"):
-        expect(dialog.get_by_text(str(receipt[field]), exact=True)).to_be_visible()
-    # 只做可点击性检查，不触发确认。
-    dialog.get_by_role("button", name="确认并提交").click(trial=True)
-    check_layout()
-    dialog.get_by_role("button", name="修改范围").click()
-    expect(segment).to_be_checked()
-    expect(segment).to_be_focused()
-    dialog.get_by_role("button", name="返回进度").click()
     expect(parent).to_be_visible()
-    expect(trigger).to_be_focused()
-    assert progress_body.evaluate("el => el.scrollTop") == saved
-    check_layout()
-    trigger.click()
-    expect(segment).to_be_checked()
-    expect(segment).to_be_focused()
-    check_layout()
-    dialog.get_by_role("button", name="关闭", exact=True).click()
+    expect(parent.get_by_role("link", name="查看本场全部任务")).to_be_visible()
+    for name in ("重新处理", "重试转写", "预览影响和费用"):
+        expect(parent.get_by_role("button", name=name)).to_have_count(0)
+    expect(parent.get_by_role("radiogroup", name="处理阶段")).to_have_count(0)
+    expect(page.locator('[role="dialog"]')).to_have_count(1)
+    expect(page.locator(".fi-dialog-overlay")).to_have_count(1)
+    assert parent.evaluate("""root => [root, ...root.querySelectorAll(
+        '[data-dialog-section], [data-dialog-section="footer"] button, [data-dialog-section="footer"] a'
+    )].every(el => {
+        const rect = el.getBoundingClientRect();
+        return rect.left >= -1 && rect.right <= innerWidth + 1
+            && el.scrollWidth <= el.clientWidth + 1;
+    })""")
+    parent.get_by_text("关闭", exact=True).click()
     expect(page.locator('[role="dialog"]')).to_have_count(0)
     expect(page.locator(".fi-dialog-overlay")).to_have_count(0)
     expect(progress).to_be_focused()
     progress.click()
-    trigger.click()
-    expect(segment).not_to_be_checked()
+    expect(parent).to_be_visible()
     page.keyboard.press("Escape")
-    expect(page.locator('[role="dialog"]')).to_have_count(0)
+    expect(parent).to_be_hidden()
     expect(progress).to_be_focused()
     routes[f"/contents/{key(2)}/live-summary"] = {
         "session_id": key(1),
@@ -348,21 +249,12 @@ def verify_reprocess(page: Page, routes: dict[str, object]) -> None:
     expect(copy).to_have_text("")
     expect(copy).to_have_attribute("title", "复制整场总结 · 当前稿 · " + "c" * 64)
     expect(page.get_by_text("当前稿 · cccccccc")).to_have_count(0)
-    regenerate = page.get_by_role("button", name="重新生成总结", exact=True)
-    expect(regenerate).to_be_visible()
-    assert regenerate.evaluate(
-        "el => el.parentElement.scrollWidth <= el.parentElement.clientWidth + 1"
-    )
-    assert previews == [{"stage": "asr", "sequence": 0}]
-    regenerate.click()
-    expect(dialog.get_by_label("处理阶段")).to_have_count(0)
-    expect(dialog.get_by_text(str(receipt["cost"]), exact=True)).to_be_visible()
-    dialog.get_by_role("button", name="确认重新生成").click(trial=True)
-    check_layout()
-    dialog.get_by_role("button", name="取消").click()
-    expect(dialog).to_be_hidden()
-    expect(regenerate).to_be_focused()
-    assert previews == [{"stage": "asr", "sequence": 0}, {"stage": "summary"}]
+    title = page.get_by_role("heading", name="整场复盘与下一阶段的关键问题")
+    expect(title).to_be_visible()
+    expect(page.get_by_role("button", name="重新生成总结")).to_have_count(0)
+    assert title.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.unroute("**/*", read_only)
     assert not blocked, blocked
 
 
@@ -514,12 +406,12 @@ def verify(browser: Browser, width: int, height: int, *, dark: bool = False) -> 
     expect(page).to_have_url(ORIGIN + "/settings/providers")
     expect(page.get_by_role("link", name="直播自动处理")).to_have_count(0)
     verify_reading(page, routes)
-    verify_reprocess(page, routes)
+    verify_read_only_progress(page, routes)
     verify_overview(page, routes)
     assert not errors, errors
     page.close()
     print(
-        f"{width}×{height} 博主详情、旧入口、分段来源、覆盖率、搜索复制、两处预览、取消与布局通过"
+        f"{width}×{height} 博主详情、旧入口、分段来源、覆盖率、搜索复制、只读进度与总结、焦点恢复与布局通过"
     )
 
 

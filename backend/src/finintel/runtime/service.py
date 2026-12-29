@@ -1864,7 +1864,7 @@ class TaskRuntime:
         if source.task.kind.startswith("prompt.test"):
             raise RerunNotAllowed("提示词评测须在提示词工程重新选择样本并确认费用范围")
         if source.task.kind in LIVE_TASK_KINDS:
-            raise RerunNotAllowed("直播结果重跑须先重新核验媒体和基准版本")
+            raise RerunNotAllowed("直播任务不支持手动重跑。")
         if not is_terminal_task_state(source.task.state):
             raise RerunNotAllowed("only a terminal task can be rerun")
         async with self.database.session() as session:

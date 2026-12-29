@@ -16,9 +16,8 @@ from sqlalchemy import select
 from finintel.db.models import DocumentVersion, TaskAttempt
 from finintel.db.session import Database
 from finintel.history import delete_record
-from finintel.live_reprocess import LiveReprocessRequest, LiveReprocessResult, reprocess
 from finintel.runtime.config import RuntimeConfig
-from finintel.runtime.errors import IdempotencyConflict, InvalidTaskInput, RuntimeErrorBase
+from finintel.runtime.errors import InvalidTaskInput, RuntimeErrorBase
 from finintel.runtime.events import (
     EventStreamStore,
     format_heartbeat,
@@ -48,7 +47,6 @@ from finintel.runtime.task_filters import BillingState, TaskFilters, TaskFocus, 
 from finintel.runtime.task_issues import issue_code
 from finintel.runtime.task_trace import read_task_trace
 from finintel.runtime.trace_models import TaskTracePage, TraceSection
-from finintel.transcription.failed_asr import retry_failed_asr
 
 Dependency = Callable[..., Awaitable[Any]]
 ConnectionValidator = Callable[[Request], Awaitable[bool]]
@@ -166,45 +164,6 @@ def build_task_router(
         from finintel.runtime.exception_review import review_exception
 
         await review_exception(runtime.database, id, body.archived, if_match)
-
-    @router.post(
-        "/tasks/{id}/retry-failed-asr",
-        response_model=Accepted,
-        status_code=202,
-        operation_id="retryFailedAsrTask",
-        dependencies=write_auth,
-    )
-    async def retry_failed_asr_task(
-        id: uuid.UUID,
-        idempotency_key: Annotated[
-            str, Header(alias="Idempotency-Key", min_length=1, max_length=128)
-        ],
-    ) -> Accepted:
-        view = await retry_failed_asr(runtime, id, idempotency_key)
-        return Accepted(
-            task_id=view.task.id,
-            state=TaskState(view.task.state),
-            status_url=f"/api/v1/tasks/{view.task.id}",
-            resource_id=None,
-            resource_url=None,
-        )
-
-    @router.post(
-        "/live-sessions/{session_id}/reprocess",
-        operation_id="reprocessLiveStage",
-        dependencies=write_auth,
-        tags=["live"],
-    )
-    async def reprocess_live_stage(
-        session_id: uuid.UUID,
-        body: LiveReprocessRequest,
-        idempotency_key: Annotated[
-            str, Header(alias="Idempotency-Key", min_length=1, max_length=128)
-        ],
-    ) -> LiveReprocessResult:
-        if body.confirm and body.confirm != idempotency_key:
-            raise IdempotencyConflict("确认标识与预览摘要不匹配。")
-        return await reprocess(runtime, session_id, body)
 
     @router.delete(
         "/live-sessions/{session_id}",

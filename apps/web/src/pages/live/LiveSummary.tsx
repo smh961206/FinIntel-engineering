@@ -68,17 +68,14 @@ function plainText(view: SummaryLayout, liveTitle?: string) {
     .join("\n\n");
 }
 
-function SummaryArticle({ view, action }: { view: SummaryLayout; action?: React.ReactNode }) {
+function SummaryArticle({ view }: { view: SummaryLayout }) {
   const { title, lead, points, topics, notes, responses, chapters, notice } = view;
   return (
     <>
       <header className="space-y-1.5">
-        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-          <h2 className="min-w-0 flex-[1_1_14rem] text-xl font-semibold leading-7 tracking-tight">
-            <ReadingText text={title} />
-          </h2>
-          {action}
-        </div>
+        <h2 className="text-xl font-semibold leading-7 tracking-tight">
+          <ReadingText text={title} />
+        </h2>
         {lead && (
           <p className="whitespace-pre-line text-secondary">
             <ReadingText text="主题摘要：" />
@@ -219,14 +216,12 @@ function SummaryArticle({ view, action }: { view: SummaryLayout; action?: React.
 }
 
 export function LiveSummary({
-  action,
   summary,
   progress,
   liveTitle,
   panel,
   active = true,
 }: {
-  action?: React.ReactNode;
   summary: ApiSchemas["LiveTranscriptSummary"];
   progress?: ApiSchemas["LiveAnalysisProgress"] | null | undefined;
   liveTitle?: string;
@@ -238,10 +233,9 @@ export function LiveSummary({
   const [manual, setManual] = useState<string | null>(null);
   if (!view) {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-6 text-sm text-secondary">
-        <p role="status">暂无可用总结。</p>
-        {action}
-      </div>
+      <p role="status" className="px-4 py-6 text-sm text-secondary">
+        暂无可用总结。
+      </p>
     );
   }
   const previous =
@@ -276,7 +270,7 @@ export function LiveSummary({
       >
         <article className="@container min-w-0 space-y-5 px-4 pt-4 pb-6 text-[13px] leading-[1.75] text-ink [overflow-wrap:anywhere] sm:px-5">
           <ManualCopy text={manual} close={() => setManual(null)} />
-          <SummaryArticle view={view} action={action} />
+          <SummaryArticle view={view} />
         </article>
       </div>
     </SearchableReading>

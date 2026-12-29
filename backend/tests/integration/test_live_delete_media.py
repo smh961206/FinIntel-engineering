@@ -309,7 +309,8 @@ async def _abandon_failed_asr(tmp_path: Path) -> None:
         task_id, hold_id = await _failed_asr_hold(database, content)
         blocked = await _delete(_app(database), session)
         assert blocked.status_code == 409
-        assert "重试转写" in blocked.json()["detail"]
+        assert "确认放弃未转写内容" in blocked.json()["detail"]
+        assert "重试转写" not in blocked.json()["detail"]
         async with database.session() as db:
             hold = await db.get(MediaHold, hold_id)
             assert hold

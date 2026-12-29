@@ -528,23 +528,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/live-sessions/{session_id}/reprocess": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 预览单阶段重新处理，提交原预览摘要后确认 */
-        post: operations["reprocessLiveStage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/live-sessions/{session_id}": {
         parameters: {
             query?: never;
@@ -2003,26 +1986,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/tasks/{id}/retry-failed-asr": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 重试已证实未外发的失败直播转写
-         * @description 仅接受终态失败、未发送外部请求且无费用或外部运行记录的直播 ASR；为同一音频创建关联的替代任务，重复确认返回已受理任务。
-         */
-        post: operations["retryFailedAsrTask"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/prompts/{id}/versions": {
         parameters: {
             query?: never;
@@ -3460,35 +3423,6 @@ export interface components {
             stop_error?: components["schemas"]["RecordingStopError"] | null;
             /** @description 最近运行内最后一个取流候选的失败分类，格式为协议和固定错误码。独立于停录异常。 */
             last_candidate_failure?: string | null;
-        };
-        /**
-         * @example {
-         *       "stage": "reading",
-         *       "sequence": 12
-         *     }
-         */
-        LiveReprocessRequest: {
-            /** @enum {string} */
-            stage: "asr" | "correction" | "reading" | "timeline" | "summary";
-            sequence?: number | null;
-            confirm?: string | null;
-        };
-        /**
-         * @example {
-         *       "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-         *       "scope": "分片 12～17",
-         *       "impact": "仅重新分段",
-         *       "cost": "按实际用量结算",
-         *       "task_id": null
-         *     }
-         */
-        LiveReprocessResult: {
-            digest: string;
-            scope: string;
-            impact: string;
-            cost: string;
-            /** Format: uuid */
-            task_id: string | null;
         };
         LiveStageCounts: {
             completed: number;
@@ -6943,45 +6877,6 @@ export interface operations {
             503: components["responses"]["HTTP503"];
         };
     };
-    reprocessLiveStage: {
-        parameters: {
-            query?: never;
-            header: {
-                "X-CSRF-Token": string;
-                /** @description 预览使用独立请求标识，确认使用预览返回的 digest */
-                "Idempotency-Key": string;
-            };
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LiveReprocessRequest"];
-            };
-        };
-        responses: {
-            /** @description 预览或已提交任务 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LiveReprocessResult"];
-                };
-            };
-            400: components["responses"]["HTTP400"];
-            401: components["responses"]["HTTP401"];
-            403: components["responses"]["HTTP403"];
-            404: components["responses"]["HTTP404"];
-            409: components["responses"]["HTTP409"];
-            412: components["responses"]["HTTP412"];
-            422: components["responses"]["HTTP422"];
-            429: components["responses"]["HTTP429"];
-            503: components["responses"]["HTTP503"];
-        };
-    };
     getLive: {
         parameters: {
             query?: {
@@ -10388,40 +10283,6 @@ export interface operations {
             409: components["responses"]["HTTP409"];
             412: components["responses"]["HTTP412"];
             422: components["responses"]["HTTP422"];
-            503: components["responses"]["HTTP503"];
-        };
-    };
-    retryFailedAsrTask: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": string;
-                "X-CSRF-Token": string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 已受理或返回同一重试任务 */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Accepted"];
-                };
-            };
-            400: components["responses"]["HTTP400"];
-            401: components["responses"]["HTTP401"];
-            403: components["responses"]["HTTP403"];
-            404: components["responses"]["HTTP404"];
-            409: components["responses"]["HTTP409"];
-            412: components["responses"]["HTTP412"];
-            422: components["responses"]["HTTP422"];
-            429: components["responses"]["HTTP429"];
             503: components["responses"]["HTTP503"];
         };
     };

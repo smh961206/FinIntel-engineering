@@ -7,13 +7,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
+import pytest
 import yaml
 from jsonschema import Draft202012Validator, FormatChecker
 
 from finintel.db.models import Task
+from finintel.live_policy import STAGES
 from finintel.runtime.config import load_runtime_config
-from finintel.runtime.errors import TaskSuperseded
+from finintel.runtime.errors import RerunNotAllowed, TaskSuperseded
 from finintel.runtime.events import format_reset, format_sse_event
 from finintel.runtime.models import (
     EVENT_PAYLOAD_TYPES,
@@ -109,6 +112,18 @@ def test_event_envelope_and_sse_frames_use_string_cursors_and_versioned_payload(
         "event: stream.reset\n"
         'data: {"reason":"epoch_changed","snapshot_url":"/api/v1/snapshot"}\n\n'
     )
+
+
+@pytest.mark.parametrize("kind", STAGES)
+def test_generic_rerun_rejects_live_stages(kind: str) -> None:
+    task = Task(id=uuid.uuid4(), kind=kind, state="SUCCESS")
+    runtime = cast(
+        TaskRuntime, SimpleNamespace(get_task=AsyncMock(return_value=SimpleNamespace(task=task)))
+    )
+    with pytest.raises(RerunNotAllowed, match="直播任务不支持手动重跑"):
+        asyncio.run(
+            TaskRuntime.rerun(runtime, task.id, stage=kind, use_latest_config=False, reason="test")
+        )
 
 
 def test_task_idempotency_key_is_canonical_and_rerun_sensitive() -> None:

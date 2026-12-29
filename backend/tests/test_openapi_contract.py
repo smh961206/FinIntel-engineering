@@ -74,6 +74,14 @@ def test_api_inventory_matches_lifespan_registrations(tmp_path: Path) -> None:
     )
 
 
+def test_live_reprocessing_endpoints_are_retired(tmp_path: Path) -> None:
+    formal = _formal_openapi()
+    runtime = asyncio.run(mounted_app("fake", None, tmp_path)).openapi()
+    for path in ("/live-sessions/{session_id}/reprocess", "/tasks/{id}/retry-failed-asr"):
+        assert path not in formal["paths"]
+        assert f"/api/v1{path}" not in runtime["paths"]
+
+
 def test_formal_openapi_311_is_valid_and_matches_implemented_operations(tmp_path: Path) -> None:
     formal = _formal_openapi()
     runtime = asyncio.run(mounted_app("fake", None, tmp_path)).openapi()
@@ -101,7 +109,6 @@ def test_formal_openapi_311_is_valid_and_matches_implemented_operations(tmp_path
         ("/tasks/{id}/resume", "post"): ("resumeTask", "200"),
         ("/tasks/{id}/cancel", "post"): ("cancelTask", "200"),
         ("/tasks/{id}/rerun", "post"): ("rerunTask", "202"),
-        ("/tasks/{id}/retry-failed-asr", "post"): ("retryFailedAsrTask", "202"),
         ("/snapshot", "get"): ("getSnapshot", "200"),
         ("/stream", "get"): ("streamEvents", "200"),
         ("/fake/tasks", "post"): ("createFakeTask", "202"),

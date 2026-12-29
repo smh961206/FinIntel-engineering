@@ -2,8 +2,6 @@ import { useBackgroundPlaybackPage } from "./live/workspacePlayback";
 import { useReadingVisit } from "./live/useReadingVisit";
 import { useTaskResultOrigin, type TaskResultOrigin } from "./live/useTaskResultOrigin";
 import { TaskResultNotice } from "./live/TaskResultNotice";
-import { canReprocess } from "./live/stageStatus";
-import { LiveReprocess } from "./live/LiveReprocess";
 import { summaryBusy, summaryPublished, summaryReadIssue } from "./live/summaryState";
 import { readableSummary } from "./live/digestText";
 import { LiveProcessing } from "./live/LiveProcessing";
@@ -161,7 +159,6 @@ function Documents({
   playbackAllowed: boolean;
   diagnosticPlayer: React.RefObject<GapPlayer | null>;
 }) {
-  const background = useBackgroundPlaybackPage();
   const { state: incoming, key } = useLocation() as {
     key: string;
     state: {
@@ -360,17 +357,6 @@ function Documents({
       segments={rows}
       timeline={timeline.data}
       summary={ended ? (summary.data ?? undefined) : undefined}
-      summaryAction={
-        !background &&
-        playbackAllowed &&
-        canReprocess(session) &&
-        summary.isSuccess &&
-        summary.data &&
-        !summary.data.simulated &&
-        !summaryReadIssue(session, summary.data, false) ? (
-          <LiveReprocess session={session} />
-        ) : null
-      }
       hasMore={transcript.hasNextPage}
       loading={{
         transcript:
@@ -559,9 +545,6 @@ function LiveRecord({ id }: { id: string }) {
                     !report.data.simulated &&
                     !!readableSummary(report.data),
                 }}
-                allowReprocess={
-                  detail.isFetchedAfterMount && detail.isSuccess && canReprocess(session)
-                }
                 reportIssue={
                   session.processing || canReadSummary(session)
                     ? summaryReadIssue(session, report.data, report.isError)

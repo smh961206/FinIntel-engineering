@@ -188,7 +188,7 @@ it("仅被未外发失败转写阻止时可明确放弃未转写内容并删除"
     http.get(url + "/" + id, () =>
       HttpResponse.json({
         ...live,
-        delete_blocker: "本场有失败且未生成逐字稿的转写，请重试转写，或确认放弃未转写部分后删除。",
+        delete_blocker: "本场有转写失败，部分音频未生成逐字稿。删除前须确认放弃未转写内容。",
         failed_asr_abandon_count: 8,
       }),
     ),

@@ -185,6 +185,10 @@ it("直播转写未识别失败回到直播详情，供应商配置失败进入�
 
 it("原失败保留诊断，已恢复不再提示修复，未知费用仍需核对", () => {
   const task = failedTask("live.summary", "SUMMARY_CITATIONS_MISSING");
+  expect(taskGuidance(task)).toEqual({
+    advice: "请核对后续分章是否已用原文摘录补全。 可在直播详情核对处理进度和缺口。",
+    destination: "直播详情",
+  });
   task.context.scope = "整场 · 历史失败，已恢复";
   expect(taskDisplayState(task)).toBe("RECOVERED");
   expect(taskStatusInfo(task)).toMatchObject({

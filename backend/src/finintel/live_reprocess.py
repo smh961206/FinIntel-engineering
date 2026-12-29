@@ -1,4 +1,4 @@
-"""直播详情的单阶段二次确认。请求只提供定位，不接受模型、正文或文件路径。"""
+"""历史直播单阶段重做兼容逻辑，供离线回归使用。ADR-330 已撤销用户接口。"""
 
 from dataclasses import dataclass, replace
 from uuid import UUID

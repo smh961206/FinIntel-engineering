@@ -1324,6 +1324,7 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-04:
+    live_read_only_330: UI-038 移除直播手动重做入口及两条写接口，保留自动处理和只读追溯。离线验证通过，未部署。见 docs/development/M1-08.md。
     reading_quality_329: 离线验证，未上线。候选断句复核与单窗原意校验。待实播核对延迟、误报和修复。见 docs/development/M1-live-reading-quality.md。
     live_ui_20261229: 4eaf3180 本机 Web 已发布。后台播放切换任务页释放进度弹窗，保留返回定位。合成验证通过，真机与实播交互待验。见 docs/development/ADR-326-P1-reading.md。
     d09_release_20261229: 首批等待不变时延长续批上限 1 秒可减少合成批数，仍待同语音端到端评测。见 docs/development/M1-transition-20261229.md。
@@ -1343,10 +1344,11 @@ tasks:
     status: in_progress
     delivery_316: bec666b1 已合入空识别开关、总结精简、旧标题与同场导航。12 月 28 日首轮本机 API 和 Web 已发布。首轮真实登录后直播查询超时，fb2b8345 上线后未再现。分组标题与总结发布归属通过。02:50 受限预载中 390 像素首次访问样本时索引先到，3 次预载被隔离，首次告警保留，03:35～03:37 终验通过。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-04.yaml
-    requirement_documents: [docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md, docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-299.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-308.md, docs/adr/ADR-319.md]
-    remaining: ADR-320 已发布并核对三场历史数据。自然实播待验同场任务统计、连续位置、覆盖、异常定位及三类产出。11:08 场已用候选版本只读核对时间轴摘录提示，待实际页面复验。时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 版本保护。
+    requirement_documents: [docs/adr/ADR-330.md, docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md, docs/adr/ADR-179.md, docs/adr/ADR-228.md, docs/adr/ADR-299.md, docs/adr/ADR-304.md, docs/adr/ADR-306.md, docs/adr/ADR-308.md, docs/adr/ADR-319.md]
+    remaining: ADR-320 已发布并核对三场历史数据。自然实播待验同场任务统计、连续位置、覆盖、异常定位及三类产出。11:08 场已用候选版本只读核对时间轴摘录提示，待实际页面复验。时间轴、逐字稿、回放、覆盖率和总结页签已有实现及样本证据。补验跨场主题质量、超大共享锚点、浏览器断线恢复、窄屏回放、M1-07 正式报告与索引一致性及 UI-038 上线后的只读与版本保护。
     reading_states: 7444f105 已独立部署本机 Web 11de33949d7a。三页签单句进展和文字操作通过隔离 Chrome 已部署资源回归，录制器未切换。72a63dae 后续三页签修订已独立发布 Web 570b2d8b18af。4 场真实回放在候选和部署后均通过，移动真机及自然实播待验。
     evidence:
+      - docs/development/M1-08.md
       - docs/development/M1-live-reading-quality.md
       - docs/adr/ADR-329.md
       - docs/development/M1-04/reading-states.md
@@ -1438,7 +1440,7 @@ tasks:
     read_candidate: 候选 f1a5dee1 含 b61d2f44 的同请求状态复用及 2beadaba 的查询次数断言。跨请求与跨场隔离、实机长场延迟待验。见 docs/development/consistency-20261228/README.md。
     delivery_316: bec666b1 已合入交付筛选、恢复标记和同场总结入口。首轮 4ec0322f 补强恢复范围与实际对账投影。计数跳转合成任务集合原 18 项不符数从 12 降至 0，新增 2 项重试通过。首轮实机遇到数据库超时，e0352930 仍超时，88378104 定向查询 3 场用时 1231 ms。fb2b8345 已单独部署，真实登录双宽度复验未再现数据库和 API 超时。筛选刷新与发布归属通过。4741e547 复验关闭前在途读取已结束，当次窄屏首次预载告警保留，b089cd4f 终验通过。旧链接、缺末页及混合来源仍需专项覆盖。见 docs/development/M1-07-delivery-316.md。
     history: docs/history/progress/M1-08.yaml
-    remaining: ADR-326 P0-03、06 已上线，真实已恢复任务跨三入口一致。费用、交付待核真实样本待验，完整统计仍有波动，列表未达 NFR-04 的 500 ms 目标。后续核对筛选、详情和处理建议。ADR-321 手选场次、提示词使用入口、同片追溯、校对版本对照、异常恢复历史、三区定位、原行还焦及经费用返回原任务和直播已在本机部署，待登录后真实验证。其余分类证据按已有结果与调用逐项补齐，暂缓复杂关系图。原 UI-037 的 P0～P2 已有部署及部分实测记录；待补直接依赖、等待授权、重试后成功、历史缺失及只读导航的真实样本。UI-038 写操作由业务模块验收。
+    remaining: ADR-326 P0-03、06 已上线，真实已恢复任务跨三入口一致。费用、交付待核真实样本待验，完整统计仍有波动，列表未达 NFR-04 的 500 ms 目标。后续核对筛选、详情和处理建议。ADR-321 手选场次、提示词使用入口、同片追溯、校对版本对照、异常恢复历史、三区定位、原行还焦及经费用返回原任务和直播已在本机部署，待登录后真实验证。其余分类证据按已有结果与调用逐项补齐，暂缓复杂关系图。原 UI-037 的 P0～P2 已有部署及部分实测记录；待补直接依赖、等待授权、重试后成功、历史缺失及只读导航的真实样本。UI-038 直播分析只读按 ADR-330 验收。
     requirement_documents: [docs/development/M1-08.md, docs/adr/ADR-070.md, docs/development/M1-08/task-center.md, docs/adr/ADR-321.md, docs/adr/ADR-326.md, docs/product/simplification.md]
     evidence:
       - docs/development/ADR-326.md
@@ -1680,8 +1682,8 @@ tasks:
     status: in_progress
     delivery_316: 86f8701f 已合入按交付状态搜索与模拟场景隔离。4ec0322f 含 e46adea5 与 7535c4ca，对齐直播计数与任务筛选。e46adea5 的 15 组共 30 个搜索计划达到原门槛。76442403 仅调整直播页链接断言。首轮任务查询 4 次数据库超时。fb2b8345 上线后本次超时 0，筛选与刷新通过。旧视图、重试次数与跨页任务数仍待专项复验。见 docs/development/M1-07-delivery-316.md。
     evidence: [docs/development/ADR-326.md, docs/development/R1.md]
-    completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，已结束且有录像的直播在总结页和 AI 处理进度底部单阶段预览和确认，真实重做待验。
-    remaining: ADR-326 P0-05 登录后隔离模拟快照 503、403 及真实恢复通过。后续核对导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。已验临时 PG17 合成分页与费用排序，仍待核实大集合开销。登录后的真实长场原句、实际版本与重做、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
+    completed_scope: UI-041 当前 Web 范围完成离线验证。区分监控意愿和实际状态。任务、费用、直播与评测之间保留来源和原筛选。支持按内容归组、范围统计、分片和版本等高级条件、个人视图、平铺排序、请求号查找及结果版本复核。任务诊断只读，直播分析按 ADR-330 撤下手动重做。
+    remaining: ADR-326 P0-05 登录后隔离模拟快照 503、403 及真实恢复通过。后续核对导航与搜索、作品监控意愿、跨页返回。ADR-321 的选场、版本交集与三区跨页返回待验。正式前置 M1-04、M1-06、M1-08 未通过。已验临时 PG17 合成分页与费用排序，仍待核实大集合开销。登录后的真实长场原句、实际版本与自动恢复、单次调用和费用对账仍须独立验收。批量、配置改选、候选发布及未上线业务来源留在对应任务。
   M1-11:
     coverage_archive_20261229: 87b7c251 与 1c95d8cb Web 已上线，合并阶段与覆盖，实场 5/5、三个缺口、定位末片及跨片可播。345 项回归和五组合成 Chrome 验证通过，移动真机待验。见 docs/development/M1-unattended-20261229.md。
     reading_quality_329: 离线验证，未上线。精简纯应答生成说明，保留定位和引语。待实际页面回看。见 docs/development/M1-live-reading-quality.md。
@@ -1720,7 +1722,7 @@ tasks:
       burst_320: 4eb16575 已上线 API 280a56847643、Web 18a63089de50。3533 任务登录五轮 HTTP 中位 1086 → 283 ms，点击至弹窗 1289 → 318 ms，完成组各 5/5 低于一秒。三档隔离六并发通过。独立进程首次 1136 ms、一次点击超时、实播和长期高分位仍需跟进。录制器未切换。
       development: 2026-12-28 用户确认暂停后续开发。保持功能简单、交互直观，控制技术复杂度。已上线范围不变，待验项保留。
       evidence: docs/development/M1-04/ai-progress.md
-    requirement_documents: [docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md, docs/adr/ADR-326.md, docs/product/simplification.md]
+    requirement_documents: [docs/adr/ADR-330.md, docs/adr/ADR-320.md, docs/development/M1-04/ai-progress.md, docs/adr/ADR-326.md, docs/product/simplification.md]
     reading_tab_icons_317: 2026-12-28 阅读页签等宽排列，状态图标原位切换，列表保留一枚总结标签。Web 022ead97 已上线，后续 e1fb14e7 保留此改动。可访问的页面资源和三场只读数据经隔离浏览器复验，见 R2.md。登录后与真机待验。
     reading_status_compact_317: 2026-12-28 列表单条提示与单行阅读页签已通过本地构建、181 项回归和三场数据隔离浏览器验证。未发布，登录后与真机待验。详见 R2.md。
     reading_status_317: 2026-12-28 16:05 已核对本机 API 定向更新 58e9330f 和 Web 8daa3a77。三场的分项状态、正文、恢复链接和五阶段统计经运行服务只读查询及隔离 Chrome 验证。证据见 R2.md，登录后端到端与真机待验。

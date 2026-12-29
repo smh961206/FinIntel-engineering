@@ -1,4 +1,3 @@
-import { summaryBusy } from "./summaryState";
 import type { ApiSchemas } from "../../api/client";
 import type { Task } from "../../api/tasks";
 import { taskStateLabels } from "../../components/taskStatus";
@@ -71,35 +70,5 @@ export function sessionTasksRunning(session: ApiSchemas["LiveSession"]) {
     !!session.stage_health?.some((row) => row.running > 0) ||
     !!session.task_groups?.some((group) => group.state === "RUNNING") ||
     session.analysis_progress?.summary_state === "PROCESSING"
-  );
-}
-
-export function sessionTasksActive(session: ApiSchemas["LiveSession"]) {
-  return (
-    !!session.stage_health?.some(
-      (row) => row.running > 0 || (row.kind !== "live.summary" && row.pending > 0),
-    ) ||
-    !!session.task_groups?.some(
-      (group) => group.state === "PENDING" || group.state === "RUNNING",
-    ) ||
-    session.analysis_progress?.summary_state === "PROCESSING"
-  );
-}
-
-export function canReprocess(session: ApiSchemas["LiveSession"]) {
-  return (
-    session.session_state === "CLOSED" &&
-    !!session.ended_at &&
-    !!session.recorded_ms &&
-    session.recording_state !== "NOT_RECORDED"
-  );
-}
-
-export function reprocessBusy(session: ApiSchemas["LiveSession"]) {
-  return !!(
-    sessionTasksActive(session) ||
-    summaryBusy(session.analysis_progress) ||
-    session.stage_health?.some((row) => row.pending > 0) ||
-    session.task_groups?.some((group) => ["QUEUED", "RETRY_WAITING"].includes(group.state))
   );
 }
