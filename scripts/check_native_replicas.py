@@ -96,7 +96,7 @@ class IndependentProof:
     pieces: int
 
 
-def _isolated(root: Path, temp: Path, seal: Seal) -> None:
+def _isolated(root: Path, temp: Path, seal: Seal, size: int) -> None:
     # 禁止子进程及 FFmpeg 访问原始媒体。父进程保留保护检查和最后的逐件比对。
     worker = Path(__file__).resolve().with_name("independent_rebuild.py")
     cmd = [
@@ -129,7 +129,7 @@ def _isolated(root: Path, temp: Path, seal: Seal) -> None:
         stderr=subprocess.DEVNULL,
     ) as child:
         try:
-            child.communicate(json.dumps(asdict(seal)).encode(), timeout=600)
+            child.communicate(json.dumps(asdict(seal)).encode(), timeout=max(600, size / 1024**2))
         except BaseException:
             # 护栏中断时同时终止本次隔离 FFmpeg，不能遗留后台读取。
             if child.poll() is None:
@@ -146,9 +146,11 @@ def independent_check(folder: Path, run: RecordingRun) -> IndependentProof:
         bundle.mkdir()
         output.mkdir()
         seal = prepare(folder, run, bundle)
-        _isolated(folder.parent, temp, seal)
+        proof = InputEvidence.from_metadata(run.process_info["input_capture"])
+        _isolated(folder.parent, temp, seal, proof.size)
         manifest, videos, _ = read_archive_manifest(folder, run)
-        proof = InputEvidence.from_metadata(manifest["input_capture"])
+        if manifest["input_capture"] != proof.metadata():
+            raise ValueError("复核期间输入证据变化")
         verify_input(folder, run=seal.run, session=seal.session, fence=seal.fence, evidence=proof)
         pieces = manifest["segments"][len(videos) :]
         for name in [*(part.name for part in proof.paths(folder)), *(row[0] for row in pieces)]:

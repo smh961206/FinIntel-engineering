@@ -164,9 +164,11 @@ def _segment(restored: Path, destination: Path) -> None:
         *_output("video", "mkv", 60, resilient=True),
         *_output("spool", "ts", 6, resilient=True),
     ]
+    # 整场重新分片按输入量分配超时，单片提取仍有独立上限。
+    timeout = max(300, restored.stat().st_size / (2 * 1024**2))
     with restored.open("rb") as stream:
         result = subprocess.run(
-            args, cwd=destination, stdin=stream, stderr=subprocess.PIPE, timeout=300, check=True
+            args, cwd=destination, stdin=stream, stderr=subprocess.PIPE, timeout=timeout, check=True
         )
     if result.stderr:
         raise ValueError("原生分片复演有错误输出")

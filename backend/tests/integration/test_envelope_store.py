@@ -10,6 +10,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from threading import Event
 from typing import Any
 from unittest.mock import patch
 from uuid import UUID
@@ -32,6 +33,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.recording import envelope_store as envelopes
+from finintel.recording import reclaim
 from finintel.recording.archive_check import check_run
 from finintel.recording.cleanup_preview import cleanup_preview
 from finintel.recording.independent import NAME
@@ -46,6 +48,7 @@ from finintel.recording.reclaim import (
     sweep_isolated,
 )
 from finintel.recording.reclaim_status import ENVELOPE_PREFIX, PLAN_PREFIX
+from finintel.recording.rolling import live_rolling_policy
 from finintel.recording.session import Session
 from finintel.recording.supervisor import RecorderSupervisor, TrialStream
 from test_input_recovery import Store, _sample
@@ -61,7 +64,11 @@ def _database() -> Database:
 
 
 async def _sample_run(
-    database: Database, root: Path, previous: RecordingRun | None = None
+    database: Database,
+    root: Path,
+    previous: RecordingRun | None = None,
+    *,
+    source: Path | None = None,
 ) -> RecordingRun:
     if previous is None:
         creator, content, sid = await create_live(database)
@@ -72,9 +79,14 @@ async def _sample_run(
             live = await db.get_one(LiveSession, sid)
             creator, content = live.creator_id, live.content_id
         offset, number = previous.process_info["last_end_ms"], previous.run_no + 1
-    sample = _sample(10 + number * 2, "flv", b_frames=True)
 
     async def chunks() -> AsyncIterator[bytes]:
+        if source is not None:
+            with source.open("rb") as data:
+                while block := data.read(128 * 1024):
+                    yield block
+            return
+        sample = _sample(10 + number * 2, "flv", b_frames=True)
         for start in range(0, len(sample), 32768):
             yield sample[start : start + 32768]
 
@@ -89,7 +101,8 @@ async def _sample_run(
 
     store = RunStore()
     start = datetime.now(UTC)
-    result = await RecorderSupervisor(root, store).capture(
+    policy = live_rolling_policy(root) if source is not None else None
+    result = await RecorderSupervisor(root, store, rolling=policy).capture(
         Session(sid, start, run_no=number - 1, last_end_ms=offset or None),
         creator,
         TrialStream(chunks(), continuous=True),
@@ -179,7 +192,45 @@ async def _exercise(root: Path, database: Database) -> None:
                 )
             ).scalar_one()
 
-    _, _, other = await create_live(database)
+    # 模拟短场任务早已启用，本次首次部署长场支持。旧长场不回填，旧短场继续补偿。
+    size = run.process_info["input_capture"]["size"]
+    with patch.object(envelopes, "LONG_START", "test.new.long.start"):
+        assert await envelopes.sweep(database, root) is None
+        with (
+            patch.object(envelopes, "_LEGACY_BYTES", size - 1),
+            patch.object(envelopes, "persist", side_effect=AssertionError("历史长场不能补写")),
+        ):
+            assert await envelopes.sweep(database, root) is None
+            async with database.session() as db:
+                closed = await db.get_one(LiveSession, run.session_id)
+                historical = await envelopes.retention_review(db, closed, [run], has_gaps=False)
+                assert any("不自动回填" in reason for reason in historical["保留原因"])
+        with (
+            patch.object(envelopes, "_LEGACY_BYTES", size),
+            patch.object(envelopes, "persist", return_value="READY") as pending,
+        ):
+            assert await envelopes.sweep(database, root) == rid
+            pending.assert_awaited_once_with(database, root, rid)
+
+    # 另一账号在封装读取期间开播。当前线程必须让行，不能提交临时或正式凭据。
+    entered = Event()
+
+    def waiting(folder: Path, _run: RecordingRun, _: dict[str, Any], stop: Event) -> None:
+        entered.set()
+        assert stop.wait(10)
+        raise InterruptedError("测试让行")
+
+    with patch.object(envelopes, "encode", waiting):
+        running = asyncio.create_task(envelopes.persist(database, root, rid))
+        assert await asyncio.to_thread(entered.wait, 10)
+        _, _, other = await create_live(database)
+        with pytest.raises(InterruptedError, match="录制优先"):
+            await asyncio.wait_for(running, 10)
+    async with database.session() as db:
+        assert not await db.scalar(
+            select(Setting.id).where(Setting.key == ENVELOPE_PREFIX + str(rid))
+        )
+    assert not (folder / envelopes._PENDING).exists()
     assert await envelopes.sweep(database, root) is None
     with pytest.raises(InterruptedError):
         await envelopes.persist(database, root, rid)
@@ -337,6 +388,18 @@ async def _two_phases(
     assert ts_size == sum(len(v) for k, v in expected.items() if k.startswith("spool-"))
     with pytest.raises(ValueError, match="先核销 TS"):
         await prepare_native(database, root, sid, phase="input")
+    # 模拟上版未完成的内联计划，按原计划续接，不能另建同阶段凭据。
+    async with database.session_factory.begin() as db:
+        saved = (
+            await db.execute(select(Setting).where(Setting.key == PLAN_PREFIX + str(sid)))
+        ).scalar_one()
+        inline = await reclaim._expanded(db, sid, saved.value)
+        assert inline.pop("evidence_sha256")
+        saved.value = inline
+        frozen = (
+            await db.execute(select(Setting).where(Setting.key == reclaim._evidence_key(sid, "ts")))
+        ).scalar_one()
+        frozen.key = "test.legacy." + frozen.key
     for _ in range(2 * len(expected)):
         if await advance(database, root, sid):
             break
@@ -368,6 +431,7 @@ async def _two_phases(
         ).scalar_one()
         assert plan["status"] == "DONE"
         assert plan["released_bytes"] == ts_size + proof.size
+        plan = await reclaim._expanded(db, sid, plan)
         video = Video(**json.loads((folder / "manifest.json").read_bytes())["videos"][0])
         blob = (
             await db.execute(select(MediaBlob).where(MediaBlob.sha256 == video.digest))
@@ -450,6 +514,32 @@ async def _automatic(database: Database, root: Path) -> None:
     for _ in folders:
         assert await sweep_isolated(database, root) == (sid, "READY")
     assert await sweep_isolated(database, root) == (sid, "TS_PLANNED")
+    async with database.session_factory.begin() as db:
+        checkpoint = (
+            await db.execute(select(Setting.value).where(Setting.key == PLAN_PREFIX + str(sid)))
+        ).scalar_one()
+        assert "files" not in checkpoint
+        assert "signature" not in checkpoint
+        frozen = (
+            await db.execute(select(Setting).where(Setting.key == reclaim._evidence_key(sid, "ts")))
+        ).scalar_one()
+        payload = frozen.value
+        assert len(payload["files"]) == len(ts)
+        frozen.value = {**payload, "files": payload["files"][:-1]}
+    with pytest.raises(ValueError, match="冻结清单"):
+        await step_isolated(database, root, sid)
+    async with database.session_factory.begin() as db:
+        restored = await db.get_one(Setting, frozen.id)
+        restored.value = payload
+        progress = (
+            await db.execute(select(Setting).where(Setting.key == PLAN_PREFIX + str(sid)))
+        ).scalar_one()
+        progress.value = {**checkpoint, "next": 1}
+    with pytest.raises(ValueError, match="回收位置"):
+        await step_isolated(database, root, sid)
+    async with database.session_factory.begin() as db:
+        current_progress = await db.get_one(Setting, progress.id)
+        current_progress.value = checkpoint
     assert all(p.read_bytes() == data for p, data in original.items())
     async with database.session_factory.begin() as db:
         gap = RecordingGap(
@@ -460,7 +550,23 @@ async def _automatic(database: Database, root: Path) -> None:
     assert all(p.exists() for p in original)
     async with database.session_factory.begin() as db:
         await db.delete(await db.get_one(RecordingGap, gap.id))
-    for i in range(len(ts) * 2):
+    # 第一件隔离后改写另一运行的正式录像，长度和 mtime 不变也必须停止。
+    clip = folders[-1] / "video-000000.mkv"
+    meta = clip.stat()
+    before = original[clip]
+    move = reclaim._move
+
+    def change_after_stage(*args: Any, **kwargs: Any) -> None:
+        move(*args, **kwargs)
+        clip.write_bytes(before[:-1] + bytes([before[-1] ^ 1]))
+        os.utime(clip, ns=(meta.st_atime_ns, meta.st_mtime_ns))
+
+    with patch.object(reclaim, "_move", change_after_stage):
+        assert await drain_isolated(database, root, steps=10) == {sid: "BLOCKED"}
+    assert len(list(folders[0].glob(".reclaim-*.ts"))) == 1
+    assert all(p.read_bytes() == original[p] for p in inputs)
+    clip.write_bytes(before)
+    for i in range(1, len(ts) * 2):
         result = await step_isolated(database, root, sid)
         assert result == ("TS_DONE" if i == len(ts) * 2 - 1 else "ADVANCED")
         assert all(p.read_bytes() == original[p] for p in inputs)

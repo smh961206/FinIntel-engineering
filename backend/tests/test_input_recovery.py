@@ -472,7 +472,7 @@ def test_packet_order_timing_and_track_boundaries(monkeypatch: pytest.MonkeyPatc
         "0, 32, 32, 32, 10, " + "3" * 64,
         "1, 32, 32, 32, 10, " + "4" * 64,
     ]
-    monkeypatch.setattr(equivalence, "_packets", lambda *_: lines)
+    monkeypatch.setattr(equivalence, "_packets", lambda *_, **__: (line for line in lines))
     parts = [(Path("fixture"), 0, 64)]
     video, audio = equivalence._tracks(parts, "matroska")
     lines[-1] = lines[-1].replace("32, 32, 32", "34, 34, 32")
@@ -846,3 +846,80 @@ def _assert_independent_rebuild(root: Path, folder: Path, run: RecordingRun) -> 
             rebuild(bundle, seal, output)
     finally:
         original.rename(folder)
+
+
+@pytest.mark.parametrize(
+    ("out", "error", "status"),
+    [
+        (b"frame\n", b"error", 0),
+        (b"frame\n", b"", 1),
+        (b"missing-newline", b"", 0),
+        (b"x" * 4097 + b"\n", b"", 0),
+        (b"x" * 4097, b"", 0),
+    ],
+)
+def test_framehash_rejects_partial_or_failed_process(
+    monkeypatch: pytest.MonkeyPatch, out: bytes, error: bytes, status: int
+) -> None:
+    import sys
+
+    from finintel.recording.equivalence import _packets
+
+    launch = subprocess.Popen
+
+    def fake(_: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+        code = f"import os;os.write(1,{out!r});os.write(2,{error!r});os._exit({status})"
+        return launch([sys.executable, "-IB", "-c", code], **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", fake)
+    with pytest.raises(ValueError, match=r"解码|媒体包证据"):
+        list(_packets(Path("fixture"), "flv"))
+
+
+@pytest.mark.parametrize("longer", [True, False])
+def test_replay_requires_identical_packet_count(
+    monkeypatch: pytest.MonkeyPatch, longer: bool
+) -> None:
+    from finintel.recording import equivalence
+
+    def fake(*args: Any, decode: bool = True, **kwargs: Any) -> Any:
+        yield "first"
+        if longer == decode:
+            yield "extra"
+
+    monkeypatch.setattr(equivalence, "_packets", fake)
+    with pytest.raises(ValueError, match="复演的逐包"):
+        list(equivalence._lines(Path("clip.mkv"), "matroska", Path("replay"), None))
+
+
+def test_native_preflight_reserves_workspace_before_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+    from types import SimpleNamespace
+
+    from finintel.recording import equivalence
+    from finintel.recording.input_journal import InputEvidence
+
+    size = 1024**3 + 1
+    info = {"input_capture": InputEvidence(size, "a" * 64, "b" * 64).metadata()}
+    run = RecordingRun(process_info=info)
+    free = 5 * 1024**3 + size * 6
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: SimpleNamespace(free=free - 1))
+    with pytest.raises(ValueError, match="空间不足"):
+        equivalence._materialize(tmp_path, run, info, tmp_path, native=True)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: SimpleNamespace(free=free))
+    with pytest.raises(ValueError, match="核验上限"):
+        equivalence._materialize(tmp_path, run, info, tmp_path)
+    other = {
+        "input_capture": InputEvidence(
+            size, "a" * 64, "b" * 64, name="capture-input.mp4", media_format="mp4"
+        ).metadata()
+    }
+    with pytest.raises(ValueError, match="仅支持连续 FLV"):
+        equivalence._materialize(
+            tmp_path, RecordingRun(process_info=other), other, tmp_path, native=True
+        )
+    # 空间足够时继续检查原始关闭凭据，不因旧的总大小上限拒绝。
+    with pytest.raises(FileNotFoundError):
+        equivalence._materialize(tmp_path, run, info, tmp_path, native=True)

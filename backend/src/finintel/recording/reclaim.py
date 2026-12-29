@@ -7,9 +7,11 @@ import json
 import logging
 import os
 import re
+import stat
 import subprocess
 from collections.abc import Callable
-from dataclasses import asdict
+from contextlib import ExitStack
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -40,6 +42,7 @@ from .diagnostics import _folder
 from .envelope_store import _eligible, _registered, _validate, persist, restore
 from .equivalence import Comparison, compare_replicas, verify_native_replicas
 from .flv_retry import RecordingBusy, idle_probe
+from .independent import NAME
 from .input_journal import InputEvidence, verify_input
 from .lease import LeaseConflict, Video
 from .reclaim_status import ENVELOPE_PREFIX, PLAN_PREFIX, protections, recording_protected
@@ -51,6 +54,7 @@ from .replicas import (
     _fingerprint,
     _identity,
     prove_replicas,
+    read_archive_manifest,
 )
 from .retirement import LIVE_DELETE_PREFIX
 from .supervisor import claim_recorded_runs
@@ -373,6 +377,52 @@ async def _credentials(db: AsyncSession, runs: list[RecordingRun]) -> dict[str, 
     return {str(r.id): await _credential(db, r.id) for r in runs}
 
 
+def _evidence_key(sid: UUID, phase: Kind) -> str:
+    return f"recording.reclaim.evidence.v1.{sid}.{phase}"
+
+
+def _evidence_digest(sid: UUID, phase: Kind, evidence: dict[str, Any]) -> str:
+    data = json.dumps([str(sid), phase, evidence], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+async def _expanded(
+    db: AsyncSession, sid: UUID, checkpoint: dict[str, Any], *, lock: bool = False
+) -> dict[str, Any]:
+    """兼容旧内联计划。长场逐件只写进度，阶段证据独立冻结，执行前重新核对。"""
+    if "evidence_sha256" not in checkpoint:
+        return checkpoint
+    phase = checkpoint["phase"]
+    if (
+        phase not in ("ts", "input")
+        or {"files", "envelopes", "packet_proofs_v1"} & checkpoint.keys()
+    ):
+        raise ValueError("回收检查点不合法")
+    query = select(Setting.value).where(Setting.key == _evidence_key(sid, phase))
+    if lock:
+        query = query.with_for_update(nowait=True)
+    evidence = await db.scalar(query)
+    if (
+        not evidence
+        or _evidence_digest(sid, phase, evidence) != checkpoint["evidence_sha256"]
+        or set(evidence) != {"files", "signature", "envelopes", "packet_proofs_v1"}
+        or ("signature" in checkpoint) != (checkpoint["status"] in ("TS_DONE", "DONE"))
+    ):
+        raise ValueError("冻结清单缺失或摘要不符")
+    # 进度与分类型计量同一事务提交，不接受负下标或跨文件跳步。
+    cursor = checkpoint["next"]
+    completed = checkpoint["status"] in ("TS_DONE", "DONE")
+    if (
+        type(cursor) is not int
+        or not 0 <= cursor <= len(evidence["files"])
+        or completed != (cursor == len(evidence["files"]))
+        or checkpoint["released_by_kind"].get(phase, {}).get("files", 0) != cursor
+    ):
+        raise ValueError("回收位置与核销计量不一致")
+    # 只有阶段完成时，运行登记才新增核销标记并生成新的签名。
+    return {**evidence, **checkpoint}
+
+
 async def prepare_native(database: Database, root: Path, sid: UUID, *, phase: Kind) -> int:
     """按场次冻结全部连续运行。没有整场第一阶段凭据时禁止回收原始输入。"""
     key = PLAN_PREFIX + str(sid)
@@ -382,7 +432,8 @@ async def prepare_native(database: Database, root: Path, sid: UUID, *, phase: Ki
             raise ValueError("仅支持已完整封存的连续 FLV 合成运行")
         signature = _signature(live, runs, blobs)
         records = await _credentials(db, runs)
-        prior = await db.scalar(select(Setting.value).where(Setting.key == key))
+        checkpoint = await db.scalar(select(Setting.value).where(Setting.key == key))
+        prior = await _expanded(db, sid, checkpoint) if checkpoint is not None else None
         if phase == "ts":
             if prior is not None or any("reclaimed_envelope" in r.process_info for r in runs):
                 raise ValueError("不可重复创建 TS 计划")
@@ -417,23 +468,31 @@ async def prepare_native(database: Database, root: Path, sid: UUID, *, phase: Ki
                 select(Setting).where(Setting.key == key).with_for_update(nowait=True)
             )
             if (
-                (saved.value if saved else None) != prior
+                (saved.value if saved else None) != checkpoint
+                or (saved is not None and await _expanded(db, sid, saved.value, lock=True) != prior)
                 or _signature(*await _snapshot(db, sid)) != signature
                 or await _credentials(db, runs) != records
             ):
                 raise ValueError("复核期间证据变化")
             for run in runs:
                 await _registered(db, run.id, registered[run.id])
-            plan = {
+            evidence = {
                 "signature": signature,
                 "envelopes": records,
+                "packet_proofs_v1": proofs,
+                "files": files,
+            }
+            evidence_key = _evidence_key(sid, phase)
+            if await db.scalar(select(Setting.id).where(Setting.key == evidence_key)):
+                raise ValueError("已存在冻结清单，不覆盖")
+            db.add(Setting(key=evidence_key, value=evidence))
+            plan = {
                 "phase": phase,
                 "status": "PLANNED",
                 "next": 0,
-                "packet_proofs_v1": proofs,
+                "evidence_sha256": _evidence_digest(sid, phase, evidence),
                 "released_bytes": prior["released_bytes"] if prior else 0,
                 "released_by_kind": prior["released_by_kind"] if prior else {},
-                "files": files,
             }
             if saved:
                 saved.value = plan
@@ -455,10 +514,69 @@ def _file(entry: dict[str, Any], runs: list[RecordingRun]) -> tuple[RecordingRun
     return run, file
 
 
-def _move(folder: Path, file: Replica, remove: bool) -> None:
+type _Stamp = tuple[int, int, int, int, int]
+
+
+def _stamps(directory: int, videos: tuple[Video, ...]) -> tuple[_Stamp, ...]:
+    # 只复用同一批次内完整核对过的不可变文件。ctime 可捕获等长改写并还原 mtime。
+    stamps = []
+    for name in ("manifest.json", NAME, *(video.name for video in videos)):
+        info = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size <= 0:
+            raise ValueError("正式录像或凭据文件身份异常")
+        stamps.append((info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+    return tuple(stamps)
+
+
+@dataclass(frozen=True)
+class _Verified:
+    signature: dict[str, Any]
+    phase: Kind
+    record: dict[str, Any]
+    videos: tuple[Video, ...]
+    stamps: tuple[_Stamp, ...]
+
+    def recheck(self, directory: int) -> None:
+        if _stamps(directory, self.videos) != self.stamps:
+            raise ValueError("正式录像或凭据文件变化，保留剩余副本")
+
+
+def _verify_archive(
+    folder: Path, run: RecordingRun, plan: dict[str, Any], cached: _Verified | None
+) -> _Verified:
+    record = plan["envelopes"][str(run.id)]
+    with media_directory(folder) as directory:
+        if (
+            cached
+            and cached.phase == plan["phase"]
+            and cached.signature == plan["signature"]
+            and cached.record == record
+        ):
+            cached.recheck(directory)
+            return cached
+        _, videos, _ = read_archive_manifest(folder, run)
+        verified = _Verified(
+            plan["signature"], plan["phase"], record, videos, _stamps(directory, videos)
+        )
+        if _archive(folder, run, require_contiguous=True)[1] != videos:
+            raise ValueError("复核期间录像清单变化")
+        _validate(folder, run, record)
+        verified.recheck(directory)
+        return verified
+
+
+def _move(
+    folder: Path, file: Replica, remove: bool, *, archives: dict[Path, _Verified] | None = None
+) -> None:
     # 先在原目录内隔离，再按已提交的阶段清除。中断后只能补偿已冻结的同一文件。
     stage = ".reclaim-" + file.name
-    with media_directory(folder, exclusive=True) as directory:
+    with media_directory(folder, exclusive=True) as directory, ExitStack() as locks:
+        if archives:
+            for other, verified in archives.items():
+                handle = (
+                    directory if other == folder else locks.enter_context(media_directory(other))
+                )
+                verified.recheck(handle)
         identity = (file.device, file.inode, file.modified, file.size)
         names = os.listdir(directory)
         if file.name in names:
@@ -475,18 +593,21 @@ def _move(folder: Path, file: Replica, remove: bool) -> None:
         os.fsync(directory)
 
 
-async def advance(database: Database, root: Path, sid: UUID) -> bool:
+async def advance(
+    database: Database, root: Path, sid: UUID, *, _batch: dict[Path, _Verified] | None = None
+) -> bool:
     """每轮至多移动或清除一个文件。重复调用已完成的计划不再计费或计量。"""
     key = PLAN_PREFIX + str(sid)
     async with database.session() as db, db.begin():
         saved = await db.scalar(select(Setting).where(Setting.key == key))
         if not saved:
             raise ValueError("没有已核验的清理计划")
-        plan = saved.value
-        if plan["status"] in ("DONE", "TS_DONE"):
+        checkpoint = saved.value
+        if checkpoint["status"] in ("DONE", "TS_DONE"):
             return True
-        if plan["status"] not in ("PLANNED", "STAGED"):
+        if checkpoint["status"] not in ("PLANNED", "STAGED"):
             raise ValueError("未知回收阶段，保留原件")
+        plan = await _expanded(db, sid, checkpoint)
         live, runs, _ = await _snapshot(db, sid)
     entry = plan["files"][plan["next"]]
     run, file = _file(entry, runs)
@@ -509,14 +630,19 @@ async def advance(database: Database, root: Path, sid: UUID) -> bool:
     with _folder(root), claim_recorded_runs(root, live, runs):
         # 重启或替换后再次验证所有正式录像和清单，文件检查完成后再锁行。
         registered: dict[UUID, tuple[Video, ...]] = {}
-        for item in runs if native else [run]:
-            current_folder = root / item.id.hex
-            with media_directory(current_folder):
-                _, registered[item.id] = await asyncio.to_thread(_archive, current_folder, item)
-                if native:
-                    await asyncio.to_thread(
-                        _validate, current_folder, item, plan["envelopes"][str(item.id)]
-                    )
+        archives: dict[Path, _Verified] = {}
+        if native:
+            for item in runs:
+                current_folder = root / item.id.hex
+                cached = _batch.get(current_folder) if _batch is not None else None
+                verified = await asyncio.to_thread(
+                    _verify_archive, current_folder, item, plan, cached
+                )
+                archives[current_folder] = verified
+                registered[item.id] = verified.videos
+        else:
+            with media_directory(folder):
+                _, registered[run.id] = await asyncio.to_thread(_archive, folder, run)
         if not remove or stage.exists():
             name = stage.name if stage.exists() else file.name
             fingerprint = await asyncio.to_thread(_fingerprint, folder, name)
@@ -529,7 +655,8 @@ async def advance(database: Database, root: Path, sid: UUID) -> bool:
             current_snapshot = await _snapshot(db, sid)
             if (
                 not locked
-                or locked.value != plan
+                or locked.value != checkpoint
+                or await _expanded(db, sid, locked.value, lock=True) != plan
                 or _signature(*current_snapshot) != plan["signature"]
             ):
                 raise ValueError("清理计划或录制证据已经变化")
@@ -541,7 +668,10 @@ async def advance(database: Database, root: Path, sid: UUID) -> bool:
                 raise ValueError("封装凭据变化")
             for rid, videos in registered.items():
                 await _registered(db, rid, videos)
-            _move(folder, file, remove)
+            if native:
+                _move(folder, file, remove, archives=archives)
+            else:
+                _move(folder, file, remove)
             current = int(plan["next"]) + int(remove)
             done = current == len(plan["files"])
             ts_done = done and native and file.kind == "ts"
@@ -574,18 +704,26 @@ async def advance(database: Database, root: Path, sid: UUID) -> bool:
                     "files": counts["files"] + 1,
                 }
             locked.value = {
-                **plan,
+                **checkpoint,
                 "released_by_kind": released,
-                "signature": _signature(*current_snapshot),
+                **({"signature": _signature(*current_snapshot)} if done else {}),
                 "status": status,
                 "next": current,
                 "released_bytes": plan["released_bytes"] + (file.size if remove else 0),
             }
             _audit(db, sid, "released" if remove else "staged", entry)
-            return done
+        if _batch is not None:
+            for path, verified in archives.items():
+                if done:
+                    _batch.pop(path, None)
+                else:
+                    _batch[path] = verified
+        return done
 
 
-async def step_isolated(database: Database, root: Path, sid: UUID) -> str:
+async def step_isolated(
+    database: Database, root: Path, sid: UUID, *, _batch: dict[Path, _Verified] | None = None
+) -> str:
     """一次只提交一个检查点。重启后从库中重新决定下一步，不依赖调用者指定阶段。"""
     async with database.session() as db:
         plan = await db.scalar(select(Setting.value).where(Setting.key == PLAN_PREFIX + str(sid)))
@@ -612,13 +750,17 @@ async def step_isolated(database: Database, root: Path, sid: UUID) -> str:
     if plan["status"] == "TS_DONE":
         await prepare_native(database, root, sid, phase="input")
         return "INPUT_PLANNED"
-    if await advance(database, root, sid):
+    if await advance(database, root, sid, _batch=_batch):
         return "TS_DONE" if plan["phase"] == "ts" else "DONE"
     return "ADVANCED"
 
 
 async def sweep_isolated(
-    database: Database, root: Path, after: UUID | None = None
+    database: Database,
+    root: Path,
+    after: UUID | None = None,
+    *,
+    _batch: dict[Path, _Verified] | None = None,
 ) -> tuple[UUID | None, str]:
     """临时库专用。按场轮转，上一场缺证、占用或重建不符时，允许检查下一场。"""
     async with database.session() as db:
@@ -656,7 +798,7 @@ async def sweep_isolated(
     if not sid:
         return None, "IDLE"
     try:
-        return sid, await step_isolated(database, root, sid)
+        return sid, await step_isolated(database, root, sid, _batch=_batch)
     except (RecordingBusy, InterruptedError):
         return after, "BUSY"
     except (
@@ -667,6 +809,8 @@ async def sweep_isolated(
         LeaseConflict,
         subprocess.SubprocessError,
     ) as exc:
+        if _batch is not None:
+            _batch.clear()
         logger.warning("回收保留副本 session=%s error=%s", sid, type(exc).__name__)
         return sid, "BLOCKED"
 
@@ -676,10 +820,11 @@ async def drain_isolated(database: Database, root: Path, *, steps: int) -> dict[
     if steps < 1:
         raise ValueError("须指定本批检查步数")
     latest: dict[UUID, str] = {}
+    batch: dict[Path, _Verified] = {}
     cursor = None
     progressed = False
     for _ in range(steps):
-        cursor, state = await sweep_isolated(database, root, cursor)
+        cursor, state = await sweep_isolated(database, root, cursor, _batch=batch)
         if state == "BUSY":
             raise RecordingBusy("有新录制，暂停副本演练")
         if cursor is None:

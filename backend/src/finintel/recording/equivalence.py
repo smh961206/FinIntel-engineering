@@ -1,14 +1,19 @@
 """离线副本核对。只接受明确指定的隔离样本，不在播放、预览或录制请求中调用。"""
 
 import hashlib
+import os
 import re
+import selectors
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Generator, Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import chain, zip_longest
 from pathlib import Path
-from tempfile import TemporaryDirectory, TemporaryFile
+from tempfile import TemporaryDirectory
+from time import monotonic
 from typing import Any
 
 from finintel.db.models import RecordingRun
@@ -35,7 +40,9 @@ class Comparison:
     input_equal: bool | None
 
 
-def _packets(path: Path, container: str, *, decode: bool = True) -> list[str]:
+def _packets(
+    path: Path, container: str, *, decode: bool = True, check_idle: Callable[[], None] | None = None
+) -> Generator[str]:
     # 同一输入一路做包摘要，另一路全量解码。保留 SEI、参数集和压缩内容。
     args = [
         "ffmpeg",
@@ -85,18 +92,72 @@ def _packets(path: Path, container: str, *, decode: bool = True) -> list[str]:
             "null",
             "-",
         ]
-    with TemporaryFile() as out, TemporaryFile() as errors:
-        subprocess.run(
-            args,
-            stdout=out,
-            stderr=errors,
-            timeout=600 if path.stat().st_size > 128 * 1024**2 else 120,
-            check=True,
-        )
-        if errors.tell() or not 0 < out.tell() <= 64 * 1024**2:
-            raise ValueError("音视频解码有误或超过离线核验上限")
-        out.seek(0)
-        return out.read().decode("ascii").splitlines()
+    # 长场按行核对。限制单行和无输出等待时间，避免将整场 framehash 放进内存或临时盘。
+    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+        try:
+            assert child.stdout is not None
+            assert child.stderr is not None
+            pending = b""
+            with selectors.DefaultSelector() as poll:
+                poll.register(child.stdout, selectors.EVENT_READ)
+                poll.register(child.stderr, selectors.EVENT_READ)
+                last = checked = monotonic()
+                while poll.get_map():
+                    events = poll.select(1)
+                    now = monotonic()
+                    if check_idle and now - checked >= 1:
+                        check_idle()
+                        checked = now
+                    if not events and now - last > 120:
+                        raise subprocess.TimeoutExpired(args, 120)
+                    for key, _ in events:
+                        data = os.read(key.fd, 65536)
+                        if not data:
+                            poll.unregister(key.fd)
+                            continue
+                        if key.fileobj is child.stderr:
+                            raise ValueError("音视频解码有误")
+                        last = now
+                        *rows, pending = (pending + data).split(b"\n")
+                        if len(pending) > 4096:
+                            raise ValueError("媒体包证据单行超限")
+                        for row in rows:
+                            if not row or len(row) > 4096:
+                                raise ValueError("媒体包证据单行异常")
+                            yield row.decode("ascii")
+            if child.wait(timeout=5) or pending:
+                raise ValueError("音视频解码失败或媒体包证据截断")
+        finally:
+            if child.poll() is None:
+                child.kill()
+
+
+def _lines(
+    path: Path, container: str, replay: Path | None, check_idle: Callable[[], None] | None
+) -> Generator[str]:
+    with closing(_packets(path, container, check_idle=check_idle)) as lines:
+        if replay is None or container != "matroska":
+            yield from lines
+            return
+        # 同封装逐行核对完整包、时间和头部，任一侧提前结束都要拒绝。
+        with closing(
+            _packets(replay / path.name, container, decode=False, check_idle=check_idle)
+        ) as other:
+            for line, expected in zip_longest(lines, other):
+                if line is None or line != expected:
+                    raise ValueError("正式录像与复演的逐包内容或时间不一致")
+                yield line
+
+
+def _header(lines: Iterator[str]) -> tuple[list[str], str]:
+    header: list[str] = []
+    for line in lines:
+        if not line.startswith("#"):
+            return header, line
+        if len(header) >= 64:
+            raise ValueError("媒体包头部超限")
+        header.append(line)
+    raise ValueError("缺少音视频包")
 
 
 def _tracks(
@@ -118,56 +179,52 @@ def _tracks(
     for path, left, right in parts:
         if check_idle:
             check_idle()
-        lines = _packets(path, container)
-        # 同封装逐片比较精确时间字段，不对跨容器的时钟差设容差。
-        if (
-            replay is not None
-            and container == "matroska"
-            and lines != _packets(replay / path.name, container, decode=False)
-        ):
-            raise ValueError("正式录像与复演的逐包内容或时间不一致")
-        clocks = [Fraction(line.split(": ")[1]) * 1000 for line in lines if line.startswith("#tb ")]
-        codecs = [line.split(": ")[1] for line in lines if line.startswith("#codec_id ")]
-        if len(clocks) != 2 or codecs != ["h264", "aac"]:
-            raise ValueError("仅支持单路 H.264 和 AAC")
-        params = [
-            line
-            for line in lines
-            if line.startswith(("#dimensions ", "#sample_rate ", "#channel_layout_name "))
-        ]
-        if len(params) != 3 or (config is not None and params != config):
-            raise ValueError("音视频参数缺失或变化")
-        if config is None:
-            config = params
-            for param in config:
-                payload[0 if param.startswith("#dimensions ") else 1].update(param.encode() + b"\n")
-        first: list[Fraction | None] = [None, None]
-        last_video = Fraction(0)
-        for line in lines:
-            if line.startswith("#"):
-                continue
-            index, dts, pts, duration, size, digest, *_ = (v.strip() for v in line.split(","))
-            i = int(index)
-            if i not in (0, 1) or not re.fullmatch("[0-9a-f]{64}", digest) or int(size) <= 0:
-                raise ValueError("媒体包证据不完整")
-            dt, pt, length = (int(value) * clocks[i] for value in (dts, pts, duration))
-            if origin is None:
-                origin = max(Fraction(0), dt)
-            prev = previous[i]
-            # TS 可不携带视频包时长。只在完整分片摘要和 CSV 已精确复现时接受缺省值。
-            missing = replay is not None and container == "mpegts" and i == 0 and length == 0
-            if (length <= 0 and not missing) or (prev is not None and dt <= prev):
-                raise ValueError("媒体包时间不连续")
-            previous[i] = dt
-            if first[i] is None:
-                first[i] = pt - origin
-            if i == 0:
-                last_video = max(last_video, pt - origin + length)
-            payload[i].update(bytes.fromhex(digest))
-            timing[i].update(
-                f"{round(dt - origin)},{round(pt - origin)},{round(length)}\n".encode()
-            )
-            counts[i] += 1
+        with closing(_lines(path, container, replay, check_idle)) as lines:
+            header, packet = _header(lines)
+            clocks = [
+                Fraction(line.split(": ")[1]) * 1000 for line in header if line.startswith("#tb ")
+            ]
+            codecs = [line.split(": ")[1] for line in header if line.startswith("#codec_id ")]
+            if len(clocks) != 2 or codecs != ["h264", "aac"]:
+                raise ValueError("仅支持单路 H.264 和 AAC")
+            params = [
+                line
+                for line in header
+                if line.startswith(("#dimensions ", "#sample_rate ", "#channel_layout_name "))
+            ]
+            if len(params) != 3 or (config is not None and params != config):
+                raise ValueError("音视频参数缺失或变化")
+            if config is None:
+                config = params
+                for param in config:
+                    payload[0 if param.startswith("#dimensions ") else 1].update(
+                        param.encode() + b"\n"
+                    )
+            first: list[Fraction | None] = [None, None]
+            last_video = Fraction(0)
+            for line in chain((packet,), lines):
+                index, dts, pts, duration, size, digest, *_ = (v.strip() for v in line.split(","))
+                i = int(index)
+                if i not in (0, 1) or not re.fullmatch("[0-9a-f]{64}", digest) or int(size) <= 0:
+                    raise ValueError("媒体包证据不完整")
+                dt, pt, length = (int(value) * clocks[i] for value in (dts, pts, duration))
+                if origin is None:
+                    origin = max(Fraction(0), dt)
+                prev = previous[i]
+                # TS 可不携带视频包时长。只在完整分片摘要和 CSV 已精确复现时接受缺省值。
+                missing = replay is not None and container == "mpegts" and i == 0 and length == 0
+                if (length <= 0 and not missing) or (prev is not None and dt <= prev):
+                    raise ValueError("媒体包时间不连续")
+                previous[i] = dt
+                if first[i] is None:
+                    first[i] = pt - origin
+                if i == 0:
+                    last_video = max(last_video, pt - origin + length)
+                payload[i].update(bytes.fromhex(digest))
+                timing[i].update(
+                    f"{round(dt - origin)},{round(pt - origin)},{round(length)}\n".encode()
+                )
+                counts[i] += 1
         video_start, audio_start = first
         if video_start is None or audio_start is None:
             raise ValueError("分段音视频缺失或边界不符")
@@ -206,7 +263,12 @@ def _parts(
 
 
 def _materialize(
-    folder: Path, run: RecordingRun, manifest: dict[str, Any], temp: Path, *, limit: int
+    folder: Path,
+    run: RecordingRun,
+    manifest: dict[str, Any],
+    temp: Path,
+    *,
+    native: bool = False,
 ) -> tuple[InputEvidence, Path]:
     proof = InputEvidence.from_metadata(run.process_info["input_capture"])
     if (
@@ -214,8 +276,14 @@ def _materialize(
         or manifest["input_capture"] != proof.metadata()
     ):
         raise ValueError("原始输入未完整封存")
-    if not 0 < proof.size <= limit or shutil.disk_usage(temp).free < 5 * 1024**3 + proof.size:
-        raise ValueError("超出离线输入核验上限或空间不足")
+    # 原生复演还需要五倍输入空间，合卷前一次预检，复演启动时仍需再检查。
+    if native and proof.media_format != "flv":
+        raise ValueError("仅支持连续 FLV 原生复演")
+    if not native and proof.size > 512 * 1024**2:
+        raise ValueError("超出离线输入核验上限")
+    required = proof.size * (6 if native else 1)
+    if shutil.disk_usage(temp).free < 5 * 1024**3 + required:
+        raise ValueError("离线输入核验空间不足")
     verify_input(
         folder, run=str(run.id), session=str(run.session_id), fence=run.fence, evidence=proof
     )
@@ -240,9 +308,7 @@ def compare_replicas(folder: Path, run: RecordingRun, *, include_input: bool = T
     input_equal = None
     if include_input:
         with TemporaryDirectory() as temp:
-            proof, source = _materialize(
-                folder, run, manifest, Path(temp).resolve(), limit=512 * 1024**2
-            )
+            proof, source = _materialize(folder, run, manifest, Path(temp).resolve())
             input_equal = _tracks([(source, 0, end - start)], proof.media_format) == archive
     return Comparison(*archive, ts_equal, input_equal)
 
@@ -268,7 +334,7 @@ def verify_native_replicas(
     start = videos[0].start_ms
     with TemporaryDirectory() as temp:
         directory = Path(temp).resolve()
-        proof, source = _materialize(folder, run, manifest, directory, limit=1024**3)
+        proof, source = _materialize(folder, run, manifest, directory, native=True)
         target = directory / "replay"
         target.mkdir()
         replay = rebuild_native_ts(folder, run, videos, proof, source, target)

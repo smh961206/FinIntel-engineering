@@ -28,7 +28,6 @@ NAME = "envelope.v1"
 _MAGIC = b"FI-FLV\x01"
 _MAX_INDEX = 4 * 1024**2
 _MAX_DATA = 32 * 1024**2
-MAX_INPUT = 1024**3
 
 
 @dataclass(frozen=True)
@@ -87,8 +86,11 @@ def _chunks(folder: Path, proof: InputEvidence, parts: list[str], stop: Event) -
                     total.update(chunk)
                     digest.update(chunk)
                     yield chunk
-                if meta.st_mtime_ns != os.fstat(fd).st_mtime_ns or not os.path.samestat(
-                    meta, os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+                current = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+                if (
+                    meta.st_ctime_ns != current.st_ctime_ns
+                    or meta.st_mtime_ns != current.st_mtime_ns
+                    or not os.path.samestat(meta, current)
                 ):
                     raise ValueError("分卷读取期间发生替换")
             parts.append(digest.hexdigest())
@@ -108,9 +110,8 @@ def encode(
         proof.name != INPUT_NAME
         or proof.media_format != "flv"
         or manifest["input_capture"] != proof.metadata()
-        or proof.size > MAX_INPUT
     ):
-        raise ValueError("仅支持完整且未超限的 FLV 分卷")
+        raise ValueError("仅支持完整的 FLV 分卷")
     verify_closed_marker(
         folder, run=str(run.id), session=str(run.session_id), fence=run.fence, evidence=proof
     )
@@ -216,12 +217,7 @@ def rebuild(bundle: Path, seal: Seal, output: Path) -> None:
     index, headers = _unpack(bundle, seal)
     videos = tuple(Video(**v) for v in index["videos"])
     proof = InputEvidence.from_metadata(index["input_capture"])
-    if (
-        not videos
-        or proof.name != INPUT_NAME
-        or proof.media_format != "flv"
-        or proof.size > MAX_INPUT
-    ):
+    if not videos or proof.name != INPUT_NAME or proof.media_format != "flv":
         raise ValueError("独立重建输入不合法")
     if (
         len(index["segments"]) != len(videos) + len(index["spool_sha256"])
