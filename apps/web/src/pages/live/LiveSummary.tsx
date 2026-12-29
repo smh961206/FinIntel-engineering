@@ -2,6 +2,7 @@ import { useRef, useState, type RefObject } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
 import { readableSummary } from "./digestText";
+import { ReadingPlaceholder } from "./ReadingPlaceholder";
 import { ReadingText, SearchableReading } from "./ReadingNavigation";
 import type { SummaryLayout } from "./summaryLayout";
 
@@ -239,9 +240,11 @@ export function LiveSummary({
   const [manual, setManual] = useState<string | null>(null);
   if (!view) {
     return (
-      <p role="status" className="px-4 py-6 text-sm text-secondary">
-        暂无可用总结。
-      </p>
+      <ReadingPlaceholder
+        panel="总结"
+        status={{ label: "暂无", tone: "neutral" }}
+        title="暂无可用总结。"
+      />
     );
   }
   const previous =

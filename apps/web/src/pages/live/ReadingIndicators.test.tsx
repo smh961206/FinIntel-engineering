@@ -154,11 +154,19 @@ it("转写任务成功但没有可读正文时，空态和页签都不显示完�
     "暂无",
   );
   expect(screen.getByText("暂无逐字稿")).toBeVisible();
-  expect(screen.getByText("暂无逐字稿").parentElement?.querySelector("svg")).toBeNull();
+  const transcript = screen
+    .getByText("暂无逐字稿")
+    .parentElement?.querySelector('[data-reading-placeholder="逐字稿"]');
+  expect(transcript).toHaveClass("text-muted/65");
+  expect(transcript).toHaveAttribute("aria-hidden", "true");
+  expect(transcript?.querySelector("svg path[stroke-width='4']")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "时间轴" }));
-  expect(
-    screen.getByRole("region", { name: "主题时间轴" }).querySelector("[data-reading-placeholder]"),
-  ).toBeNull();
+  const topics = screen
+    .getByRole("region", { name: "主题时间轴" })
+    .querySelector('[data-reading-placeholder="时间轴"]');
+  expect(topics).toHaveClass("text-muted/65");
+  expect(topics).toHaveAttribute("aria-hidden", "true");
+  expect(topics?.querySelector("svg circle")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "逐字稿" }));
   expect(screen.queryByText("已完成")).toBeNull();
   expect(screen.getByRole("link", { name: "查看任务" })).toBeVisible();
@@ -224,9 +232,8 @@ it("逐字稿和时间轴只在页签显示任务图标，正文只写一次具�
       name,
     );
     expect(status?.querySelector("svg")?.querySelector(shape)).toBeTruthy();
-    expect(status?.querySelector("[data-reading-placeholder]")).toHaveClass(
-      name === "时间轴" ? "text-warning" : "text-accent",
-    );
+    expect(status?.querySelector("[data-reading-placeholder]")).toHaveClass("text-muted/65");
+    expect(heading).toHaveClass("text-ink");
     expect(status?.querySelector('[class*="animate-spin"]')).toBeNull();
     const link = within(panel).getByRole("link", { name: "查看任务" });
     expect(link).toHaveAttribute("href", "/tasks?live_session_id=session&kind=" + kind);
@@ -263,8 +270,8 @@ it.each([
   const color =
     state === "FAILED" ? "text-danger" : state === "PENDING" ? "text-warning" : "text-accent";
   expect(tab.querySelector("svg")).toHaveClass(color);
-  expect(panel.querySelector("[data-reading-placeholder]")).toHaveClass(color);
-  if (state === "FAILED") expect(within(panel).getByRole("heading")).toHaveClass(color);
+  expect(panel.querySelector("[data-reading-placeholder]")).toHaveClass("text-muted/65");
+  expect(within(panel).getByRole("heading")).toHaveClass("text-ink");
   expect(panel).not.toHaveTextContent(/暂无校对稿|尚未校对的原稿|仅显示已校对的内容/);
   expect(within(panel).getByRole("link", { name: "查看任务" })).toHaveAttribute(
     "href",
@@ -276,4 +283,39 @@ it.each([
   expect(within(panel).getByText(first.text)).toBeVisible();
   expect(panel.querySelector("[data-reading-placeholder]")).toBeNull();
   expect(within(panel).queryByRole("link", { name: "查看任务" })).toBeNull();
+});
+
+it.each([
+  ["live.topics", "时间轴", "时间轴生成失败"],
+  ["live_segment.asr", "逐字稿", "音频转写失败"],
+  ["live_segment.correct", "逐字稿", "逐字稿校对失败"],
+  ["transcript.reading_layout", "逐字稿", "逐字稿分段失败"],
+  ["live.summary", "总结", "总结生成失败"],
+] as const)("%s 失败只在页签标红，正文用浅灰插图和本场任务文字链接", (kind, panel, title) => {
+  render(
+    <LiveWorkbench
+      session={{
+        ...session,
+        ended_at: session.detected_at,
+        platform_state: "OFFLINE",
+        session_state: "CLOSED",
+        stage_health: [
+          { ...stage, kind, state: "FAILED", running: 0, failures: 1, unrecovered_failures: 1 },
+        ],
+      }}
+      segments={[]}
+      timeline={null}
+    />,
+  );
+  const tab = screen.getByRole("button", { name: panel });
+  fireEvent.click(tab);
+  expect(tab.querySelector("svg")).toHaveClass("lucide-circle-x", "text-danger");
+  const heading = screen.getByRole("heading", { name: title });
+  expect(heading).toHaveClass("text-ink");
+  const alert = heading.closest('[role="alert"]');
+  expect(alert?.querySelector("[data-reading-placeholder]")).toHaveClass("text-muted/65");
+  const link = screen.getByRole("link", { name: "查看任务" });
+  expect(link).toHaveClass("text-accent");
+  expect(link.querySelector("svg")).toBeNull();
+  expect(link).toHaveAttribute("href", "/tasks?live_session_id=session&kind=" + kind);
 });

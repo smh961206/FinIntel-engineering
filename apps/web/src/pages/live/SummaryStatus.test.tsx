@@ -92,6 +92,7 @@ it.each([
   const { container } = render(<SummaryStatus progress={{ ...progress, summary_state }} />);
   const art = container.querySelector("[data-reading-placeholder]");
   expect(art).toHaveAttribute("aria-hidden", "true");
+  expect(screen.getByRole("heading")).toHaveClass("text-ink");
   expect(art?.querySelectorAll("svg")).toHaveLength(1);
   expect(art).toHaveAttribute("data-reading-placeholder", "总结");
   expect(art?.querySelector("svg path[fill-opacity]")).toBeTruthy();
@@ -99,14 +100,16 @@ it.each([
 });
 
 it.each([
-  ["FAILED", "text-danger"],
-  ["CANCELLED", "text-warning"],
-  ["UNAVAILABLE", "text-warning"],
-] as const)("总结状态 %s 区分失败和需核对的提醒", (summary_state, color) => {
+  ["FAILED", "alert"],
+  ["CANCELLED", "status"],
+  ["UNAVAILABLE", "status"],
+] as const)("总结状态 %s 保留告警语义，正文不重复状态色", (summary_state, role) => {
   render(<SummaryStatus progress={{ ...progress, summary_state }} />);
 
-  expect(screen.getByRole("heading")).toHaveClass(color);
-  expect(document.querySelector("[data-reading-placeholder]")).toHaveClass(color);
+  expect(screen.getByRole("heading")).toHaveClass("text-ink");
+  expect(screen.getByRole(role).querySelector("[data-reading-placeholder]")).toHaveClass(
+    "text-muted/65",
+  );
 });
 
 it("没有可用逐字稿时显示确定原因，不保留生成动画或任务链接", () => {
@@ -122,7 +125,9 @@ it("没有可用逐字稿时显示确定原因，不保留生成动画或任务�
     />,
   );
 
-  expect(screen.getByRole("status").querySelector("svg")).toBeNull();
+  const status = screen.getByRole("status");
+  expect(status.querySelector("[data-reading-placeholder]")).toHaveClass("text-muted/65");
+  expect(status.querySelector('[class*="animate-spin"]')).toBeNull();
   expect(screen.getByRole("heading")).toHaveTextContent("未生成整场总结");
   expect(screen.getByRole("status")).toHaveTextContent("未形成可用逐字稿");
   expect(screen.queryByRole("link")).toBeNull();
@@ -195,11 +200,11 @@ it("跨阶段等待、执行区分虚实并保留操作，正文不重复页签�
   link.focus();
   expect(status).toHaveAttribute("aria-description", "等待下一步调度");
   expect(status.textContent).toBe("等待调度详述与发布");
-  expect(art).toHaveClass("text-warning");
+  expect(art).toHaveClass("text-muted/65");
   expect(art?.querySelector("[stroke-dasharray]")).toBeTruthy();
   rerender(page(true));
   expect(status.querySelector("[data-reading-placeholder]")).toBe(art);
-  expect(art).toHaveClass("text-accent");
+  expect(art).toHaveClass("text-muted/65");
   expect(art?.querySelector("[stroke-dasharray]")).toBeNull();
   expect(status.querySelector('[class*="animate-spin"]')).toBeNull();
   expect(art?.querySelectorAll("svg")).toHaveLength(1);
@@ -221,7 +226,7 @@ it.each(["READY", "PARTIAL"] as const)(
   },
 );
 
-it("同时提供时间轴和任务入口时主次文字操作均无底色", () => {
+it("同时提供时间轴和任务入口时突出任务，均为无图标文字操作", () => {
   render(
     <SummaryStatus
       progress={{ ...progress, summary_state: "WAITING", task_id: progress.task_id }}
@@ -229,14 +234,12 @@ it("同时提供时间轴和任务入口时主次文字操作均无底色", () =
     />,
   );
 
-  expect(screen.getByRole("button", { name: "查看时间轴" })).toHaveClass(
-    "text-accent",
-    "bg-transparent",
-  );
-  expect(screen.getByRole("link", { name: "查看任务" })).toHaveClass(
-    "bg-transparent",
-    "text-secondary",
-  );
+  const timeline = screen.getByRole("button", { name: "查看时间轴" });
+  const task = screen.getByRole("link", { name: "查看任务" });
+  expect(timeline).toHaveClass("text-secondary", "bg-transparent");
+  expect(task).toHaveClass("text-accent", "bg-transparent");
+  expect(task.querySelector("svg")).toBeNull();
+  expect(timeline.querySelector("svg")).toBeNull();
 });
 
 it.each([
@@ -305,7 +308,8 @@ it.each([
   ["NONE", "", "暂无下播整场总结"],
   ["PROCESSING", "正在整理分章。", "正在整理分章"],
   ["WAITING", "等待可用预算。", "等待可用预算"],
-  ["FAILED", "总结处理失败，请查看任务记录。", "总结处理失败"],
+  ["FAILED", "总结处理失败，请查看任务记录。", "总结生成失败"],
+  ["FAILED", "", "总结生成失败"],
   ["CANCELLED", "总结任务已取消。", "总结任务已取消"],
   ["READY", "已发布", "暂未读到已发布的总结"],
 ] as const)(
@@ -403,19 +407,91 @@ it("总结任务先报错时，正文与页签保持同一故障状态", () => {
   expect(tab.tone).toBe("danger");
   render(<SummaryStatus progress={analysis_progress} tab={tab} sessionId="live" />);
   expect(screen.getByRole("alert")).toHaveTextContent(tab.detail);
-  expect(screen.getByRole("heading")).toHaveClass("text-danger");
+  expect(screen.getByRole("heading")).toHaveClass("text-ink");
   expect(screen.getByRole("link")).toHaveAttribute(
     "href",
     "/tasks?live_session_id=live&kind=live.summary",
   );
 });
 
-it("空态保留文字，不重复页签图标", () => {
+it("暂无总结时在文字上方显示浅灰色静态文档插图", () => {
   render(
     <SummaryStatus
       progress={{ ...progress, task_id: null, summary_state: "NONE", summary_message: "" }}
     />,
   );
   expect(screen.getByRole("heading")).toHaveTextContent("暂无下播整场总结");
-  expect(screen.getByRole("status").querySelector("svg")).toBeNull();
+  const status = screen.getByRole("status");
+  const art = status.querySelector('[data-reading-placeholder="总结"]');
+  expect(art).toHaveClass("text-muted/65");
+  expect(art).toHaveAttribute("aria-hidden", "true");
+  expect(art?.querySelector("svg path[fill-opacity]")).toBeTruthy();
+  expect(status.querySelector('[class*="animate-spin"]')).toBeNull();
+});
+
+it.each([
+  ["WAITING", "AUDIO", "等待音频核验", null],
+  ["WAITING", "DISPATCH", "等待调度", 20],
+  ["PROCESSING", null, "正在整理分章", null],
+  ["WAITING", "QUEUE", "排队中", 0],
+] as const)("总结占位 %s / %s 使用同一排版，显示阶段「%s」", (state, reason, title, seconds) => {
+  render(
+    <SummaryStatus
+      sessionId="live"
+      openTimeline={vi.fn()}
+      progress={{
+        ...progress,
+        summary_state: state,
+        summary_wait_reason: reason,
+        summary_idle_seconds: seconds,
+        summary_message: reason ? "等待处理。" : "正在整理分章。",
+      }}
+    />,
+  );
+  const status = screen.getByRole("status");
+  expect(status.querySelector('[data-reading-placeholder="总结"]')).toHaveClass("text-muted/65");
+  expect(screen.getByRole("heading", { name: title })).toHaveClass("text-ink");
+  if (seconds !== null) expect(status).toHaveTextContent("距上次更新 " + String(seconds) + " 秒");
+  else expect(status).not.toHaveTextContent("距上次更新");
+  expect(screen.getByRole("button", { name: "查看时间轴" }).querySelector("svg")).toBeNull();
+  const task = screen.getByRole("link", { name: "查看任务" });
+  expect(task).toHaveClass("text-accent");
+  expect(task.querySelector("svg")).toBeNull();
+  expect(task).toHaveAttribute(
+    "href",
+    "/tasks?live_session_id=live" +
+      (reason === "AUDIO" || reason === "DISPATCH" ? "" : "&kind=live.summary"),
+  );
+});
+
+it("汇总进度未到且没有正文时保留取消状态与任务入口", () => {
+  const item: ApiSchemas["LiveSession"] = {
+    ...session,
+    analysis_progress: null,
+    stage_health: [
+      {
+        kind: "live.summary",
+        stage: "总结",
+        state: "CANCELLED",
+        pending: 0,
+        running: 0,
+        failures: 0,
+        unrecovered_failures: 0,
+        reconciling: 0,
+        retries: 0,
+        last_at: session.detected_at,
+        last_error: null,
+        last_task_id: "task",
+        issues: [],
+      },
+    ],
+  };
+  const tab = panelStatus(item, "总结", { readable: false, loading: false, failed: false });
+  expect(tab.label).toBe("已取消");
+  render(<SummaryStatus progress={null} tab={tab} sessionId="live" />);
+  expect(screen.getByRole("heading", { name: "总结生成已取消" })).toHaveClass("text-ink");
+  expect(screen.getByRole("link")).toHaveAttribute(
+    "href",
+    "/tasks?live_session_id=live&kind=live.summary",
+  );
 });

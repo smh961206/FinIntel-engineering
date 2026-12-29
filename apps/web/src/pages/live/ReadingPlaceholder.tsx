@@ -1,11 +1,11 @@
-import { ListChecks, ListTree } from "lucide-react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { statusColor, type ReadingStatus } from "./readingStatus";
+import type { ReadingStatus } from "./readingStatus";
 import type { PanelName } from "./sessionPresentation";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 
-const action = "gap-1.5 px-2 pointer-coarse:h-11";
+const action = "px-2 pointer-coarse:h-11";
 const primary = "text-accent hover:bg-accent-soft hover:text-accent-hover";
 
 // 仅页签显示动效。正文用空心轮廓表示等待，用实线表示处理，避免模拟实际进度。
@@ -61,6 +61,7 @@ export function ReadingPlaceholder({
   timing,
   taskHref,
   openTimeline,
+  retryAction,
 }: {
   panel: PanelName;
   status: Pick<ReadingStatus, "label" | "tone" | "spinning" | "waiting">;
@@ -68,73 +69,110 @@ export function ReadingPlaceholder({
   description?: string | undefined;
   timing?: string | undefined;
   taskHref?: string | undefined;
+  retryAction?: ReactNode;
   openTimeline?: (() => void) | undefined;
 }) {
   const { tone, label } = status;
   const waiting = status.waiting || (tone === "accent" && !status.spinning);
-  const prioritizeTask = taskHref && (!openTimeline || tone === "danger");
   return (
     <div className="flex min-h-full shrink-0 flex-col items-center justify-center gap-3 px-2 py-4 text-center [@container_reading_(height<14rem)]:gap-1 [@container_reading_(height<14rem)]:py-1">
       <div
-        role={tone === "danger" ? "alert" : "status"}
+        role={tone === "danger" || !!retryAction ? "alert" : "status"}
         aria-description={label}
         className="flex w-full max-w-sm flex-col items-center [overflow-wrap:anywhere]"
       >
-        {tone !== "neutral" && tone !== "success" && (
-          <div
-            aria-hidden
-            data-reading-placeholder={panel}
-            className={cn("mb-3 [@container_reading_(height<14rem)]:hidden", statusColor(status))}
-          >
-            <svg
-              width="76"
-              height="52"
-              viewBox="0 0 76 52"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <ReadingArt panel={panel} waiting={waiting} />
-            </svg>
-          </div>
-        )}
-        <h3
-          className={cn(
-            "text-balance text-base font-semibold leading-6",
-            tone === "danger" || (tone === "warning" && !waiting)
-              ? statusColor(status)
-              : "text-ink",
-          )}
+        <div
+          aria-hidden
+          data-reading-placeholder={panel}
+          className="mb-3 text-muted/65 [@container_reading_(height<14rem)]:mb-1 [@container_reading_(height<14rem)]:[&>svg]:h-9 [@container_reading_(height<10rem)]:hidden"
         >
-          {title}
-        </h3>
+          <svg
+            width="76"
+            height="52"
+            viewBox="0 0 76 52"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <ReadingArt panel={panel} waiting={waiting} />
+          </svg>
+        </div>
+        <h3 className="text-balance text-base font-semibold leading-6 text-ink">{title}</h3>
         {description && (
           <p className="mt-1 text-balance text-sm leading-5 text-secondary">{description}</p>
         )}
         {timing && <p className="mt-1 text-xs leading-5 tabular-nums text-muted">{timing}</p>}
       </div>
+      {retryAction}
       {(openTimeline || taskHref) && (
         <div className="flex flex-wrap items-center justify-center gap-x-1">
           {openTimeline && (
             <Button
               variant="ghost"
-              className={cn(action, !prioritizeTask && primary)}
+              className={cn(action, !taskHref && primary)}
               onClick={openTimeline}
             >
-              <ListTree aria-hidden /> 查看时间轴
+              查看时间轴
             </Button>
           )}
           {taskHref && (
-            <Button asChild variant="ghost" className={cn(action, prioritizeTask && primary)}>
-              <Link to={taskHref}>
-                <ListChecks aria-hidden /> 查看任务
-              </Link>
+            <Button asChild variant="ghost" className={cn(action, primary)}>
+              <Link to={taskHref}>查看任务</Link>
             </Button>
           )}
         </div>
       )}
     </div>
+  );
+}
+
+// 读取失败只重读资源。刷新或续页失败时保留已有正文和原位置。
+export function ReadingFailure({
+  panel,
+  stale,
+  message,
+  retrying,
+  retry,
+}: {
+  panel: PanelName;
+  stale: boolean;
+  message?: string;
+  retrying: boolean;
+  retry: () => void;
+}) {
+  const name = panel === "总结" ? "整场总结" : panel;
+  const retryAction = (
+    <Button
+      variant="ghost"
+      size={stale || message ? "compact" : "default"}
+      aria-label={"重试" + name}
+      aria-busy={retrying}
+      disabled={retrying}
+      className={cn(action, primary)}
+      onClick={retry}
+    >
+      {retrying ? "正在重试" : "重试"}
+    </Button>
+  );
+  if (stale || message) {
+    return (
+      <div
+        role={stale ? "status" : "alert"}
+        className="flex flex-wrap items-center gap-x-2 text-xs text-secondary"
+      >
+        {message ?? name + "刷新失败，仍显示上次结果"}
+        {retryAction}
+      </div>
+    );
+  }
+  return (
+    <ReadingPlaceholder
+      panel={panel}
+      status={{ tone: "warning", label: "读取失败" }}
+      title={name + "读取失败"}
+      retryAction={retryAction}
+    />
   );
 }

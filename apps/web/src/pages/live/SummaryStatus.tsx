@@ -35,6 +35,7 @@ function statusText(progress: Progress | null | undefined) {
     progress.summary_state === "WAITING" && reason ? waitingTitles[reason] : undefined;
   if (!message) {
     if (compact) return { title: compact };
+    if (progress.summary_state === "FAILED") return { title: "总结生成失败" };
     const title =
       progress.summary_state === "NONE" ? "暂无下播整场总结" : summaryBadge(progress).label;
     return { title };
@@ -48,7 +49,7 @@ function statusText(progress: Progress | null | undefined) {
       ? first.replace(/^.*已保存，(?:正在)?等待/, "等待")
       : (compact ?? first);
   return {
-    title,
+    title: progress.summary_state === "FAILED" && title === "总结处理失败" ? "总结生成失败" : title,
     description: !description || description === "请查看任务记录。" ? undefined : description,
   };
 }

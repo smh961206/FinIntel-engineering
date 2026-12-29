@@ -77,6 +77,7 @@ import { cn } from "../lib/utils";
 import { ReadFailure } from "../components/ReadFailure";
 import { CopyValue, ManualCopy } from "../components/CopyValue";
 import { useSyncedBookmarks } from "./live/useSyncedBookmarks";
+import { ReadingFailure } from "./live/ReadingPlaceholder";
 import { LiveWorkbench } from "./live/LiveWorkbench";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 import { useTabState } from "../stores/tabState";
@@ -308,8 +309,8 @@ function Documents({
       {...(openPanel ? { openPanel } : {})}
       failures={{
         transcript: transcriptFailed && (
-          <ReadFailure
-            name="逐字稿"
+          <ReadingFailure
+            panel="逐字稿"
             retrying={transcript.isFetching}
             stale={transcript.isRefetchError}
             {...(repeated
@@ -325,16 +326,16 @@ function Documents({
           />
         ),
         summary: ended && summary.isError && (
-          <ReadFailure
-            name="整场总结"
+          <ReadingFailure
+            panel="总结"
             stale={summary.isRefetchError}
             retrying={summary.isFetching}
             retry={() => void summary.refetch()}
           />
         ),
         timeline: timeline.isError && (
-          <ReadFailure
-            name="时间轴"
+          <ReadingFailure
+            panel="时间轴"
             stale={timeline.isRefetchError}
             retrying={timeline.isFetching}
             retry={() => void timeline.refetch()}

@@ -2,7 +2,7 @@ import { TabStatus } from "./ReadingIndicators";
 import { panelStatus } from "./readingStatus";
 import { taskVersionMessage, type TaskResultOrigin } from "./useTaskResultOrigin";
 import { TaskResultNotice } from "./TaskResultNotice";
-import { readingTopic, timelineGroups } from "./digestText";
+import { readableSummary, readingTopic, timelineGroups } from "./digestText";
 import { summaryHasNoTranscript } from "./summaryState";
 import { SummaryStatus } from "./SummaryStatus";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
@@ -127,6 +127,9 @@ export function LiveWorkbench({
   );
   const transcriptUnavailable =
     summaryHasNoTranscript(session.analysis_progress) && lines.length === 0;
+  const wrongSummary =
+    summary && (summary.session_id !== session.id || summary.content_id !== session.content_id);
+  const hasSummary = !!summary && !wrongSummary && !!readableSummary(summary);
   const current = timeline?.content_id === session.content_id ? timeline : undefined;
   const reportedEmpty = session.analysis_progress?.empty_asr_ranges;
   // 旧场次可能没有空白分片行。只有全稿读取完成后才可使用末行以后的已核验时段。
@@ -329,7 +332,7 @@ export function LiveWorkbench({
       loading: !!loading?.timeline,
     }),
     总结: panelStatus(session, "总结", {
-      readable: !!summary,
+      readable: hasSummary,
       report: summary,
       failed: !!failures?.summary,
       loading: !!loading?.summary,
@@ -1073,12 +1076,13 @@ export function LiveWorkbench({
                   panelName === "总结"
                     ? cn(
                         "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
-                        !summary && "[container:reading/size]",
+                        !hasSummary && "[container:reading/size]",
                       )
                     : "hidden"
                 }
               >
-                {failures?.summary && <div className="p-4">{failures.summary}</div>}
+                {failures?.summary &&
+                  (summary ? <div className="p-4">{failures.summary}</div> : failures.summary)}
                 {loading?.summary ? (
                   <div className="px-4 pt-1 sm:px-6">
                     <TextSkeleton label="正在读取整场总结" />
@@ -1092,11 +1096,12 @@ export function LiveWorkbench({
                       openTimeline={openTimeline}
                     />
                   )
-                ) : summary.session_id !== session.id ||
-                  summary.content_id !== session.content_id ? (
-                  <p role="alert" className="p-5 text-sm text-warning">
-                    总结与当前场次不匹配。
-                  </p>
+                ) : wrongSummary ? (
+                  <ReadingPlaceholder
+                    panel="总结"
+                    status={{ label: "待核对", tone: "danger" }}
+                    title="总结与当前场次不匹配。"
+                  />
                 ) : (
                   <LiveSummary
                     progress={session.analysis_progress}
@@ -1199,7 +1204,7 @@ export function LiveWorkbench({
                   hasContent={hasTranscript}
                 />
               )}
-              {failures?.transcript && !nextPageFailed && (
+              {failures?.transcript && !nextPageFailed && hasTranscript && (
                 <div className="p-4">{failures.transcript}</div>
               )}
               {read && missingRow && (
@@ -1226,6 +1231,7 @@ export function LiveWorkbench({
                   reviewFilter={read ? keyword : null}
                   keepVisibleId={result?.lineId ?? currentLineId}
                 >
+                  {!hasTranscript && !nextPageFailed && failures?.transcript}
                   {loading?.transcript && <TextSkeleton label="正在加载分片" />}
                   {withGaps(
                     paragraphs,
@@ -1319,7 +1325,9 @@ export function LiveWorkbench({
               }
               aria-label="主题时间轴"
             >
-              {failures?.timeline && <div className="p-4">{failures.timeline}</div>}
+              {failures?.timeline && topics.length > 0 && (
+                <div className="p-4">{failures.timeline}</div>
+              )}
               <SearchableReading
                 panel={chronology}
                 onInspect={() => setTimelineHold(true)}
@@ -1369,6 +1377,7 @@ export function LiveWorkbench({
                     tabIndex={0}
                     className="app-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pt-1 pb-3 empty:hidden focus-visible:-outline-offset-2"
                   >
+                    {!topics.length && failures?.timeline}
                     {loading?.timeline ? (
                       <TextSkeleton label="正在读取时间轴" />
                     ) : (

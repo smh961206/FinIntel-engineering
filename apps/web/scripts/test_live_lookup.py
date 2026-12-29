@@ -1191,10 +1191,16 @@ def verify(
             expect(
                 page.get_by_role("heading", name="暂无逐字稿", exact=True)
             ).to_be_visible()
+            expect(
+                reading.locator('[data-reading-placeholder="逐字稿"] svg')
+            ).to_be_visible()
             tabs.get_by_role("button", name="逐字稿").press("ArrowRight")
             expect(tabs.get_by_role("button", name="时间轴")).to_be_focused()
             expect(
                 page.get_by_role("heading", name="时间轴尚未生成", exact=True)
+            ).to_be_visible()
+            expect(
+                reading.locator('[data-reading-placeholder="时间轴"] svg')
             ).to_be_visible()
             if not mobile:
                 assert reading.bounding_box() == bounds

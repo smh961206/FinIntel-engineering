@@ -1194,7 +1194,15 @@ it("资料全部失败时保留各模块，重试录像索引不触发逐字稿�
     ["录像索引", "录像索引"],
   ] as const) {
     const panel = await screen.findByRole("region", { name: area });
-    expect(await within(panel).findByRole("button", { name: "重试" + resource })).toBeVisible();
+    const retry = await within(panel).findByRole("button", { name: "重试" + resource });
+    expect(retry).toBeVisible();
+    if (resource !== "录像索引") {
+      expect(panel.querySelector("[data-reading-placeholder]")).toHaveClass("text-muted/65");
+      expect(within(panel).getByRole("heading", { name: resource + "读取失败" })).toHaveClass(
+        "text-ink",
+      );
+      expect(retry.querySelector("svg")).toBeNull();
+    }
   }
   expect(
     screen.queryByText(
@@ -3465,6 +3473,8 @@ it("进度重查已发布但读取失败的总结，仍失败时可在原弹窗�
   openTaskResult({ taskSession: session.id, livePanel: "总结" }, first, closedWithProgress);
   const summary = await screen.findByRole("button", { name: "总结", pressed: true });
   await waitFor(() => expect(summary).toHaveAttribute("aria-description", "读取失败"));
+  expect(screen.getByRole("heading", { name: "整场总结读取失败" })).toHaveClass("text-ink");
+  expect(screen.getByRole("button", { name: "重试整场总结" }).querySelector("svg")).toBeNull();
   const before = read.mock.calls.length;
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "AI 处理进度" }));

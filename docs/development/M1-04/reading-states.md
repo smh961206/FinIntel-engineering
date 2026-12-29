@@ -1,11 +1,30 @@
 # M1-04 直播阅读页签状态
 
+## 2026-12-29 统一三个页签的占位和操作
+
+M1-11、UI-042。按用户确认，将同日的空态规则扩展到各处理阶段，现行样式见[直播阅读规范](../../design/ui-ux/live.md#阅读页签与检索)。任务失败、等待、排队、处理中、待核对、取消和暂无内容共用浅灰插图、正文色标题及无图标操作。首次读取失败、总结无可读正文及场次不匹配也覆盖。保留页签颜色、错误原因、等待时长、已读正文和资源重试。录制诊断、证据缺口及校对差异不属于占位提示。未改变任务、预算和发布判定。
+
+- 最初浏览器验证发现仅有取消任务、尚无汇总和正文时，总结回退至「暂无」。已显示取消及任务链接。新增测试对调度等待的任务范围最初期望错误，核实后按本场全部任务断言。音频核验与调度都按本场查看，分章与排队按总结类型筛选。保留并行提交 `74e7f36d` 对已有正文的简化。
+- 在 apps/web 运行 `node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/pages/live/{ReadingIndicators,SummaryStatus,LiveSummary,LiveWorkbench,LiveWorkbench.editions,LiveWorkbench.readingScope}.test.tsx src/pages/LivePage.test.tsx`，7 文件 272 项通过。Vite 临时构建、`pnpm typecheck`、`pnpm docs:sync`、`pnpm docs:check` 退出 0，生成清单无差异。后端 `.venv/bin/python -B -m pytest -q tests/test_web_current.py ../scripts/test_task_context.py` 16 项通过。
+- 本机临时目录 `/private/tmp/fi-read-style.3lYGhP` 的 `verify.py` 仅用合成数据和隔离 Chrome。检查 320、390、1440 像素宽度的浅深主题。每组覆盖四张反馈图的总结阶段，以及三个页签各自的等待、运行、失败、待对账、取消、暂无和读取失败，共 150 个画面。检查插图和操作、标题、动画及溢出，退出 0。
+- 沿用下方整站回归未完成记录，本轮只计阅读区定向通过。未部署，未验自然实播和移动真机。无需数据库迁移，回退本次 Web 修改即可。
+
 ## 2026-12-29 移除正文上方的任务提示条
 
 M1-11、UI-042，见 [ADR-317](../../adr/ADR-317.md)。总结、时间轴、逐字稿共用的任务提示和「查看任务」已从搜索框上方移除，逐字稿不再单列校对范围。保留页签状态、空态操作、读取失败重试和页头进度入口。仅有校对版本的文字可供搜索和复制。
 
 - 基于 `6e44e86f` 单独提取本轮改动验证。首次新增总结断言时默认仍选中逐字稿，改为先点击总结。Web 目录执行 `pnpm exec vitest run --maxWorkers=1 src/pages/live/{ReadingIndicators,LiveWorkbench,LiveWorkbench.editions,SummaryStatus,LiveWorkbench.readingScope,LiveSummary}.test.tsx`，143 项通过。改动文件 ESLint、Prettier、`pnpm typecheck` 和 Vite 临时包构建退出 0，仍有分块超过 500 kB 的提示。
 - 临时脚本 `/private/tmp/fi-reading.y8xTBi/src/apps/web/scripts/check_reading.py` 使用隔离 Chrome 和模拟响应。320、390、1440 像素宽度下，三个页签搜索框均可点击聚焦，与页签栏相距 13 像素，无额外提示条、任务链接或横向溢出。未部署，未验自然直播或移动真机。无需迁移，回退 Web 展示即可。
+
+## 2026-12-29 恢复三个页签的空态插图
+
+M1-11、UI-042。按用户确认更新 12 月 28 日的空态规则。此前共用组件排除了中性状态，单独解除该限制后，390 × 844 模拟直播的阅读区只有 195px 高，仍会命中旧的 14rem 隐藏条件。现按[阅读规范](../../design/ui-ux/live.md#阅读页签与检索)复用时间节点、声波和文档插图，暂无内容时用浅灰色，空间较小时缩小。等待、运行、异常、加载、正文和任务路由不变。
+
+- `node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/pages/live/{ReadingIndicators,SummaryStatus}.test.tsx` 定向运行 53 项通过。覆盖没有可用逐字稿、首段校对、等待、失败和切回正文。Vite 构建、ESLint、类型、改动文件 Prettier 与 Ruff 检查通过。清单同步无差异，Web 文档检查 8 项、后端清单及任务检查 16 项通过。
+- 最终临时包使用隔离 Chrome 和模拟响应。320、390、820、1440 宽的浅深色共 22 个画面通过，390 模拟在播 37 秒的时间轴、逐字稿，其余宽度检查全部三个页签。核对图形在标题上方、无持续动画、无横向溢出。140px 高度下收起插图，标题仍可见。另用 `test_live_lookup.verify(empty_documents=True)` 在 390、1440 宽核对键盘切换及插图可见，退出 0。
+- 全量 Vitest 在费用及任务筛选出现 5 项失败，另有 34 项跳过。录制期间负载高，停止本轮全量单测和首次构建的整站浏览器回归，分别退出 130、143，后者已通过 5 组。最终版仅计定向验收。临时脚本和日志位于本机 `/private/tmp/fi-placeholder.fWzM2C`。未部署、未验自然实播或真机。无迁移，回退只需恢复组件及对应测试和说明。
+
+## 2026-12-28 历史记录
 
 2026-12-28，UI-005、UI-013。本机 Web 最新版已完成五场真实回放和模拟状态复验，见[三页签状态与首段校对上线](#三页签状态与首段校对上线)。移动真机及在播首段自然到达仍待验。
 

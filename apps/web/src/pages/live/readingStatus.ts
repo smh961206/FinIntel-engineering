@@ -2,8 +2,7 @@ import { readableSummary } from "./digestText";
 import type { ApiSchemas } from "../../api/client";
 import type { StatusTone } from "../../components/ui/badge";
 import type { PanelName } from "./sessionPresentation";
-import { stageFailed, stageName } from "./stageStatus";
-import { taskTitle } from "../taskPresentation";
+import { stageFailed } from "./stageStatus";
 import { summaryBadge, summaryPublished, summaryReadIssue } from "./summaryState";
 
 type Session = ApiSchemas["LiveSession"];
@@ -64,15 +63,15 @@ export function statusColor(status: Pick<ReadingStatus, "tone" | "spinning">) {
   return status.tone === "accent" && !status.spinning ? "text-warning" : tones[status.tone];
 }
 
-const actions: Record<string, string> = {
-  "live_segment.asr": "转写音频",
-  "live_segment.correct": "校对文字",
-  "transcript.reading_layout": "整理段落",
-  "live.topics": "整理主题",
-  "live.summary": "生成总结",
+const readingSteps: Record<string, [string, string]> = {
+  "live_segment.asr": ["转写音频", "音频转写"],
+  "live_segment.correct": ["校对文字", "逐字稿校对"],
+  "transcript.reading_layout": ["整理段落", "逐字稿分段"],
+  "live.topics": ["整理主题", "时间轴生成"],
+  "live.summary": ["生成总结", "总结生成"],
 };
 
-function taskStatus(row: Stage, title: string): ReadingStatus {
+function taskStatus(row: Stage): ReadingStatus {
   const { kind, state } = row;
   const [label, tone] = (
     {
@@ -85,7 +84,7 @@ function taskStatus(row: Stage, title: string): ReadingStatus {
       CANCELLED: ["已取消", "neutral"],
     } as const
   )[state];
-  const action = actions[kind];
+  const [action, title] = readingSteps[kind] ?? ["", "任务"];
   const detail =
     action && state === "RUNNING"
       ? "正在" + action
@@ -130,8 +129,7 @@ export function panelStatus(
       });
   }
   const row = current(rows, panel);
-  const health = stages.find((item) => item.kind === row?.kind);
-  const task = row && taskStatus(row, health ? stageName(health) : taskTitle(row.kind));
+  const task = row && taskStatus(row);
   if (task?.tone === "warning" || task?.tone === "danger") return task;
   if (panel === "总结") {
     const progress = session.analysis_progress;
@@ -155,7 +153,8 @@ export function panelStatus(
         kind: "live.summary",
       };
     }
-    if (task?.tone === "accent") return task;
+    if (task?.tone === "accent" || (task?.taskState === "CANCELLED" && !input.readable))
+      return task;
     if (!progress || !summaryPublished(progress))
       return report && readableSummary(report)
         ? { label: "可阅读", tone: "neutral", detail: "已读取正文，发布状态待核对" }
