@@ -43,29 +43,51 @@ async def seed_ended(
     verified_silence: bool = False,
     failed_recovery: bool = False,
     marked_source: bool = False,
+    append_to: UUID | None = None,
 ) -> UUID:
-    _, content, session = await create_live(database)
+    if append_to is None:
+        _, content, session = await create_live(database)
+    else:
+        session = append_to
     end = datetime.now(UTC) - timedelta(minutes=10)
     start = end - timedelta(milliseconds=segments[-1][1])
     async with database.session_factory.begin() as db:
         live = await db.get(LiveSession, session)
         assert live
-        live.detected_at = live.clock_origin_at = start
-        live.ended_at = end
-        live.state = "FINALIZING"
-        live.platform_state = "OFFLINE"
-        run = RecordingRun(
-            session_id=session,
-            run_no=1,
-            fence=1,
-            state="STOPPED",
-            started_at=start,
-            ended_at=end + timedelta(seconds=1),
-            process_info={"synthetic": True, "last_end_ms": segments[-1][1]},
-        )
-        db.add(run)
-        await db.flush()
-        for seq, (left, right, text) in enumerate(segments):
+        sequence = 0
+        if append_to is not None:
+            content = live.content_id
+            existing = await db.scalar(
+                select(RecordingRun).where(RecordingRun.session_id == session)
+            )
+            assert existing
+            run = existing
+            sequence = len(
+                (
+                    await db.scalars(
+                        select(MediaSegment.id).where(
+                            MediaSegment.run_id == run.id, MediaSegment.track == "audio"
+                        )
+                    )
+                ).all()
+            )
+        else:
+            live.detected_at = live.clock_origin_at = start
+            live.ended_at = end
+            live.state = "FINALIZING"
+            live.platform_state = "OFFLINE"
+            run = RecordingRun(
+                session_id=session,
+                run_no=1,
+                fence=1,
+                state="STOPPED",
+                started_at=start,
+                ended_at=end + timedelta(seconds=1),
+                process_info={"synthetic": True, "last_end_ms": segments[-1][1]},
+            )
+            db.add(run)
+            await db.flush()
+        for seq, (left, right, text) in enumerate(segments, sequence):
             digest = uuid4().hex + uuid4().hex
             blob = MediaBlob(
                 sha256=digest,

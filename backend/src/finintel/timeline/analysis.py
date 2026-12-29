@@ -57,6 +57,7 @@ from .final_store import (
 from .generation import prepare
 from .heading import concise_timeline_output
 from .hierarchy import SummaryNode, next_node, node_count
+from .late_tail import may_summarize
 from .live_summary import apply_single_live_window
 from .live_window import next_window
 from .page_recovery import recover_page_draft, reusable_pages, successful_page
@@ -535,6 +536,8 @@ class AnalysisHandler:
                     base=head.id,
                     reproject=prior_report,
                 )
+            if self.pilot.session_id == "account" and not await may_summarize(db, frozen, head):
+                return None
             base = head.id if head else None
             structured = edition.MARKER in frozen.summary.task.body
             records = list(

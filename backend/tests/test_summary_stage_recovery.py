@@ -277,7 +277,7 @@ def test_scanner_resumes_a_failed_v13_chapter_then_dispatches_overview_and_detai
     db.scalars.return_value = records
     stack.runtime.database.session.return_value.__aenter__.return_value = db
     # 首次派发前新增转写或校对须等待，已有同一摘要与基线后可继续复核。
-    db.scalar.side_effect = ["CLOSED", uuid4(), "CLOSED", None]
+    db.scalar.side_effect = ["CLOSED", None, uuid4(), "CLOSED", None, None]
     assert asyncio.run(handler.plan(live=False, selected=coverage.session_id)) is None
     plan = asyncio.run(handler.plan(live=False, selected=coverage.session_id))
     db.scalar.side_effect = None
@@ -1038,7 +1038,7 @@ def test_automatic_template_regression_never_dispatches_old_timeline(
     monkeypatch.setattr(analysis, "freeze_report", AsyncMock(return_value=frozen))
     monkeypatch.setattr(analysis, "current", AsyncMock(return_value=(None, None)))
     db = AsyncMock()
-    db.scalar.side_effect = ["CLOSED", None]
+    db.scalar.side_effect = ["CLOSED", None, None]
     db.scalars.return_value = []
     stack.runtime.database.session.return_value.__aenter__.return_value = db
     with pytest.raises(ValueError, match="已阻止旧时间轴"):
