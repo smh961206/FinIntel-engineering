@@ -146,3 +146,26 @@ def test_isolate_only_verified_middle_spool(tmp_path: Path) -> None:
             _isolated_spool(tmp_path, 5, rows, {"points": [0, 16]})
         with pytest.raises(FileNotFoundError):
             _isolated_spool(tmp_path, 6, rows, None)
+
+
+def test_adjacent_packets_require_one_continuous_join() -> None:
+    source = track("abc")
+    edge = 3 * source.frame
+    whole = track("xabcdef")
+    for boundary in (2, 4):
+        prior = replace(whole, points=whole.points[:boundary], hashes=whole.hashes[:boundary])
+        last = replace(whole, points=whole.points[boundary:], hashes=whole.hashes[boundary:])
+        assert match_tail(source, last, edge, previous=prior) == 4 - boundary
+        with pytest.raises(ValueError, match="时间跳变"):
+            match_tail(
+                source,
+                replace(last, points=tuple(p + 1 for p in last.points)),
+                edge,
+                previous=prior,
+            )
+        with pytest.raises(ValueError, match="跨片编码"):
+            match_tail(source, last, edge, previous=replace(prior, channels=1))
+    with pytest.raises(ValueError, match="早于末片"):
+        match_tail(source, track("ef"), edge, previous=track("abcd"))
+    with pytest.raises(ValueError, match="唯一"):
+        match_tail(source, track("abc"), edge, previous=track("abc"))

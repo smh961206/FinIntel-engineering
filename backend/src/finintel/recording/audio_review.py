@@ -25,6 +25,7 @@ from finintel.db.models import (
     Task,
 )
 from finintel.history import visible
+from finintel.live_health import reconciliation_clause
 from finintel.live_media import seal_audio
 from finintel.live_policy import authorized_session
 from finintel.runtime.service import TaskRuntime, TaskView
@@ -36,7 +37,7 @@ from .access import sealed_bytes
 from .archive_audio import Supplement, extract_tail
 from .audio_status import spool_confirmed
 from .dispatch import _manifest, _read
-from .flv_retry import RecordingBusy, require_idle
+from .flv_retry import RecordingBusy, eligible, require_idle
 from .reclaim_status import recording_protected
 from .retirement import lock_retained_run
 from .speech import VERSION, speech_edges
@@ -65,12 +66,46 @@ async def _blocked(db: AsyncSession, live: LiveSession, run: RecordingRun) -> st
         or not await db.scalar(
             select(LiveSession.id).where(LiveSession.id == live.id, visible("live", LiveSession.id))
         )
-        or await db.scalar(select(Report.id).where(Report.content_id == live.content_id).limit(1))
-        or await db.scalar(
+    ):
+        return "FROZEN"
+    info = run.process_info
+    review = info["audio_review_v1"]
+    recovery = info.get("independent_video_recovery")
+    after_end = recovery.get("after_end") if isinstance(recovery, dict) else None
+    # 只有本版在等待超时后留下的同清单记录可续接。旧 FROZEN 和历史跳过片不追溯。
+    if (
+        review.get("late_tail_v1") is True
+        and review.get("state") == "UNVERIFIED"
+        and review.get("reason") == "MISSING_TRACK"
+        and review.get("manifest") == info.get("manifest_sha256")
+        and not review.get("skipped")
+        and review.get("end_ms") == info.get("last_end_ms")
+        and type(review.get("audio_end_ms")) is int
+        and _end(run) > review["audio_end_ms"]
+        and _end(run) > review["end_ms"]
+        and isinstance(after_end, dict)
+        and type(after_end.get("event_id")) is int
+        and after_end["event_id"] > 0
+    ):
+        if await db.scalar(
             select(Task.id)
-            .where(Task.content_id == live.content_id, task_stage_clause("live.summary"))
+            .where(
+                Task.content_id == live.content_id,
+                Task.kind.in_(
+                    ("live_segment.asr", "live_segment.correct", "live.analysis", "live.summary")
+                ),
+                reconciliation_clause(),
+            )
             .limit(1)
-        )
+        ):
+            return "WAIT_RECONCILIATION"
+        return None
+    if await db.scalar(
+        select(Report.id).where(Report.content_id == live.content_id).limit(1)
+    ) or await db.scalar(
+        select(Task.id)
+        .where(Task.content_id == live.content_id, task_stage_clause("live.summary"))
+        .limit(1)
     ):
         return "FROZEN"
     return None
@@ -95,10 +130,12 @@ async def _finish(runtime: TaskRuntime, run: RecordingRun, state: str, **details
     async with runtime.database.session_factory.begin() as db:
         current = await _owned(db, run)
         info = current.process_info
+        review = dict(info["audio_review_v1"])
+        review.pop("reason", None)
         current.process_info = {
             **info,
             "audio_review_v1": {
-                **info["audio_review_v1"],
+                **review,
                 "state": state,
                 "end_ms": _end(current),
                 **details,
@@ -159,8 +196,25 @@ def _verified(root: Path, blob: MediaBlob) -> bytes:
     return raw
 
 
+async def _previous_video(db: AsyncSession, video: MediaSegment, content: UUID) -> MediaBlob | None:
+    prior = await db.scalar(
+        select(MediaSegment).where(
+            MediaSegment.run_id == video.run_id,
+            MediaSegment.track == "video",
+            MediaSegment.sequence_no == video.sequence_no - 1,
+            MediaSegment.end_ms == video.start_ms,
+        )
+    )
+    return await _blob(db, prior, content) if prior else None
+
+
 async def preview(
-    runtime: TaskRuntime, root: Path, run: RecordingRun, audio: MediaSegment, video: MediaBlob
+    runtime: TaskRuntime,
+    root: Path,
+    run: RecordingRun,
+    audio: MediaSegment,
+    video: MediaBlob,
+    previous: MediaBlob | None = None,
 ) -> Supplement | None:
     loop = asyncio.get_running_loop()
 
@@ -176,6 +230,7 @@ async def preview(
         ts = _read(folder, len(records) - 1, records[-1:])[0]
         check()
         mkv = _verified(root, video)
+        check()
         return extract_tail(
             run.id,
             audio.sequence_no + 1,
@@ -185,6 +240,7 @@ async def preview(
             ts,
             mkv,
             check_idle=check,
+            previous=_verified(root, previous) if previous else None,
         )
 
     return await asyncio.to_thread(extract)
@@ -205,10 +261,15 @@ async def review_audio(
         ):
             return []
         blocked = await _blocked(db, live, run)
+        if blocked == "WAIT_RECONCILIATION":
+            return []
         last = await _last(db, run, "audio")
         video = await _last(db, run, "video")
-        if not blocked and not video and datetime.now(UTC) - live.ended_at < timedelta(minutes=5):
-            return []
+        recoverable = not video and bool(last) and eligible(live, run)
+        if not blocked and not video:
+            wait = timedelta(minutes=30 if recoverable else 5)
+            if datetime.now(UTC) - live.ended_at < wait:
+                return []
         if not blocked and last and video:
             if await recording_protected(db):
                 return []
@@ -217,6 +278,14 @@ async def review_audio(
             clip = await _blob(db, video, live.content_id)
             saved = last.source_pts.get("speech", {}).get("archive")
             registered = await _registered(db, last.artifact_id)
+            prior_clip = None
+            if (saved and saved.get("previous_sha256")) or (
+                not saved
+                and last.end_ms < video.end_ms
+                and video.sequence_no > 0
+                and video.start_ms <= last.end_ms
+            ):
+                prior_clip = await _previous_video(db, video, live.content_id)
             # 从实际 ASR 身份取全场序号，不能按其他运行的文件数推算。
             anchor = last
             if saved:
@@ -230,6 +299,9 @@ async def review_audio(
                 if not previous or previous.end_ms != last.start_ms:
                     raise ValueError("尾片前序已变化")
                 anchor = previous
+            review = run.process_info["audio_review_v1"]
+            if review.get("late_tail_v1") and anchor.end_ms != review.get("audio_end_ms"):
+                raise ValueError("迟到录像的原音频边界已变化")
             numbers = set(
                 await db.scalars(
                     select(Task.input_manifest["semantic_inputs"]["sequence_no"].as_integer())
@@ -250,7 +322,13 @@ async def review_audio(
             if saved:
                 wav = await _blob(db, last, live.content_id)
     if blocked or not last or not video:
-        await _finish(runtime, run, blocked or "UNVERIFIED", reason=blocked or "MISSING_TRACK")
+        await _finish(
+            runtime,
+            run,
+            blocked or "UNVERIFIED",
+            reason=blocked or "MISSING_TRACK",
+            **({"late_tail_v1": True} if not blocked and recoverable else {}),
+        )
         return []
     cid = live.content_id
 
@@ -266,6 +344,10 @@ async def review_audio(
         ):
             raise RecordingBusy("授权变化或录制中，停止追加")
         head = await _last(db, run, "video")
+        if prior_clip:
+            prior = await _previous_video(db, video, cid)
+            if not prior or prior.id != prior_clip.id or prior.sha256 != prior_clip.sha256:
+                raise ValueError("前一片录像已变化")
         if (
             not head
             or head.id != video.id
@@ -285,6 +367,7 @@ async def review_audio(
     if saved:
         if (
             saved["sha256"] != clip.sha256
+            or saved.get("previous_sha256") != (prior_clip.sha256 if prior_clip else None)
             or saved["manifest"] != run.process_info["manifest_sha256"]
         ):
             raise ValueError("尾片恢复来源变化")
@@ -307,11 +390,11 @@ async def review_audio(
             return []
         try:
             try:
-                tail = await preview(runtime, root, run, last, clip)
+                tail = await preview(runtime, root, run, last, clip, prior_clip)
             except subprocess.TimeoutExpired:
                 # 仅重试无副作用的本地提取。若其他账号开播，保留待核状态。
                 await require_idle(database)
-                tail = await preview(runtime, root, run, last, clip)
+                tail = await preview(runtime, root, run, last, clip, prior_clip)
         except subprocess.TimeoutExpired:
             await require_idle(database)
             await _finish(runtime, run, "UNVERIFIED", reason="PROBE_TIMEOUT")
@@ -356,6 +439,7 @@ async def review_audio(
         )
         saved = {
             "sha256": tail.origin,
+            **({"previous_sha256": prior_clip.sha256} if prior_clip else {}),
             "offset": tail.offset,
             "packets": tail.packets,
             "manifest": run.process_info["manifest_sha256"],
@@ -376,7 +460,15 @@ async def review_audio(
 
         async def submit_guard(db: AsyncSession) -> None:
             await guard(db)
-            if await _registered(db, artifact):
+            if await _registered(db, artifact) or await db.scalar(
+                select(Task.id)
+                .where(
+                    Task.content_id == cid,
+                    Task.kind == "live_segment.asr",
+                    Task.input_manifest["semantic_inputs"]["sequence_no"].as_integer() == seq + 1,
+                )
+                .limit(1)
+            ):
                 raise ValueError("尾片已有转写记录")
 
         tasks.append(

@@ -5,7 +5,7 @@ import hashlib
 import json
 import os
 import subprocess
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
-from finintel.db.models import LiveSession, MediaSegment, RecordingRun, Task
+from finintel.db.models import Document, LiveSession, MediaSegment, RecordingRun, Report, Task
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
 from finintel.live_policy import enable_standard_processing
@@ -44,7 +44,11 @@ def test_archive_resume(tmp_path: Path, probe_fails: bool) -> None:
     asyncio.run(_resume(tmp_path, probe_fails=probe_fails))
 
 
-async def _resume(root: Path, *, probe_fails: bool) -> None:
+def test_late_after_report(tmp_path: Path) -> None:
+    asyncio.run(_resume(tmp_path, probe_fails=False, late=True))
+
+
+async def _resume(root: Path, *, probe_fails: bool, late: bool = False) -> None:
     from test_archive_audio import media
 
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
@@ -128,7 +132,76 @@ async def _resume(root: Path, *, probe_fails: bool) -> None:
                 await ready_coverage(db, sid)
             recovered = await db.get(RecordingRun, rid)
             assert recovered
+            if late:
+                recovered.process_info = {
+                    **recovered.process_info,
+                    "input_protocol": "FLV",
+                    "stop_error_stage": "FINALIZE",
+                    "stop_error_type": "FlvContinuityError",
+                    "input_capture": {"fixture": True},
+                }
+        if late:
+            from finintel.recording.audio_review import _blocked
+
+            class Clock:
+                minutes = 10
+
+                @classmethod
+                def now(cls, tz: object = None) -> datetime:
+                    return datetime.now(UTC) + timedelta(minutes=cls.minutes)
+
+            with patch("finintel.recording.audio_review.datetime", Clock):
+                await scan()
+                async with database.session() as db:
+                    assert await db.scalar(pending_audio(sid)) == rid
+                Clock.minutes = 31
+                await scan()
+            async with database.session_factory.begin() as db:
+                assert not await db.scalar(pending_audio(sid))
+                doc = Document(kind="report", content_id=cid)
+                db.add(doc)
+                await db.flush()
+                db.add(
+                    Report(
+                        document_id=doc.id,
+                        kind="live_transcript",
+                        content_id=cid,
+                        report_key=f"transcript_final_v1:{sid}",
+                    )
+                )
+        async with database.session_factory.begin() as db:
+            recovered = await db.get(RecordingRun, rid)
+            assert recovered
             recovered.process_info = {**recovered.process_info, "recovered_video_end_ms": 3200}
+            if late:
+                assert await _blocked(db, live, recovered) == "FROZEN"
+                recovered.process_info = {
+                    **recovered.process_info,
+                    "independent_video_recovery": {"after_end": {"event_id": 1}},
+                }
+                await db.flush()
+                assert await _blocked(db, live, recovered) is None
+                baseline = recovered.process_info
+                for invalid in ({"late_tail_v1": False}, {"skipped": [0]}, {"state": "FROZEN"}):
+                    recovered.process_info = {
+                        **baseline,
+                        "audio_review_v1": {**baseline["audio_review_v1"], **invalid},
+                    }
+                    assert await _blocked(db, live, recovered) == "FROZEN"
+                recovered.process_info = baseline
+                unknown = Task(
+                    id=uuid4(),
+                    kind="live.summary",
+                    content_id=cid,
+                    state="RETRY_WAITING",
+                    control_reason="unknown_external_side_effect",
+                    idempotency_key=str(uuid4()),
+                )
+                db.add(unknown)
+                await db.flush()
+                assert await _blocked(db, live, recovered) == "WAIT_RECONCILIATION"
+                unknown.state = "SUCCESS"
+                unknown.control_reason = None
             await register_capture(
                 db,
                 Ticket(creator, sid, rid, 1, 1, True),
@@ -207,9 +280,15 @@ async def _resume(root: Path, *, probe_fails: bool) -> None:
                 pytest.raises(RuntimeError, match="建单后"),
             ):
                 await scan()
-            await recover_page(
-                app.runtime, stack.providers, root, real_sessions=(sid,), completed_manifests={}
-            )
+            completed = {rid: digest} if late else {}
+            for _ in range(2):
+                await recover_page(
+                    app.runtime,
+                    stack.providers,
+                    root,
+                    real_sessions=(sid,),
+                    completed_manifests=completed,
+                )
         checked = await check_once(database, {}, session_id=sid)
         assert checked
         assert not checked["待处理"]["音频"]
@@ -228,6 +307,9 @@ async def _resume(root: Path, *, probe_fails: bool) -> None:
             assert done
             assert audio_dispatch_confirmed(done.process_info)
             assert done.process_info["audio_review_v1"]["state"] == "APPENDED"
+            assert "reason" not in done.process_info["audio_review_v1"]
+            if late:
+                assert done.process_info["audio_review_v1"]["late_tail_v1"] is True
             first, second = (
                 await db.scalars(
                     select(MediaSegment)

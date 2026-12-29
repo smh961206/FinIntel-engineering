@@ -36,16 +36,21 @@ from finintel.ai.service_runtime import (
 from finintel.config.models import AnalysisPilot, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.models import (
     AgentRun,
+    Document,
+    DocumentVersion,
     LiveSession,
     PlatformAccount,
     PromptTemplate,
+    RecordingRun,
     SearchChunk,
     Setting,
     Task,
     TaskAttempt,
+    TranscriptSegment,
     UsageLedger,
     UsageReservation,
     VersionCitation,
+    VersionInput,
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
@@ -210,6 +215,8 @@ async def automatic_report(
     produced: list[dict[str, Any]] = []
     attempts: list[str] = []
 
+    revised = False
+
     def chat(req: httpx.Request) -> httpx.Response:
         nonlocal reject_once
         assert req.url.path.endswith("chat/completions")
@@ -231,7 +238,9 @@ async def automatic_report(
             assert "corrections" not in data["payload"]
             index = {"概览": 2, "详述": 3}.get(data["payload"].get("edition"), 0)
             assert body["max_tokens"] == 3100 + index
-            assert body["model"] == ("deepseek-v4-pro" if index == 0 else "deepseek-flash")
+            assert body["model"] == (
+                "deepseek-v4-pro" if index == 0 and not revised else "deepseek-flash"
+            )
             assert body["thinking"]["type"] == ("enabled" if index == 2 else "disabled")
             assert req.extensions["timeout"]["read"] == 120 + index
             if "edition" not in data["payload"]:
@@ -241,7 +250,7 @@ async def automatic_report(
                 if reject_page and len(attempts) == 2:
                     calls.pop()
                     return httpx.Response(429, headers={"Retry-After": "15"})
-                assert len(refs) == (1 if two_pages else 2)
+                assert len(refs) == (1 if two_pages else (3 if revised else 2))
                 answer = {
                     **reply,
                     "brief_anchor_refs": refs,
@@ -876,6 +885,111 @@ async def automatic_report(
                             run.model_snapshot["policy_revision"]
                             == t.input_manifest["chat_policy"]["revision"]
                         )
+                if not two_pages:
+                    from test_coverage_db import seed_ended
+
+                    # 首版之后先只收到录像时长，不能重付。随后补片进入校对交接窗口。
+                    async with database.session_factory.begin() as db:
+                        _, first = await current(db, session, coverage.content_id)
+                        assert first
+                        run_row = await db.scalar(
+                            select(RecordingRun).where(RecordingRun.session_id == session)
+                        )
+                        assert run_row
+                        run_row.process_info = {
+                            **run_row.process_info,
+                            "last_end_ms": 4000,
+                            "audio_review_v1": {
+                                "late_tail_v1": True,
+                                "state": "APPENDED",
+                                "audio_end_ms": 4000,
+                            },
+                        }
+                        live = await db.get(LiveSession, session)
+                        assert live
+                        setting = await db.scalar(
+                            select(Setting).where(
+                                Setting.key == CREATOR_PREFIX + str(live.creator_id)
+                            )
+                        )
+                        assert setting
+                        setting.value = {
+                            "settings": {**setting.value["settings"], "correction": True},
+                            "since": {
+                                **setting.value["since"],
+                                "correction": live.created_at.isoformat(),
+                            },
+                        }
+                    assert not await handler.scan(worker.runtime, live=False, selected=session)
+                    await seed_ended(database, ((3000, 4000, "尾声"),), append_to=session)
+                    assert not await handler.scan(worker.runtime, live=False, selected=session)
+                    assert len(calls) == 3
+                    tail = (await freeze_report(stack, session)).coverage.lines[-1]
+                    async with database.session_factory.begin() as db:
+                        segment = await db.scalar(
+                            select(TranscriptSegment).where(
+                                TranscriptSegment.content_id == coverage.content_id,
+                                TranscriptSegment.sequence_no == 2,
+                            )
+                        )
+                        assert segment
+                        tail_doc = Document(kind="transcript", content_id=coverage.content_id)
+                        db.add(tail_doc)
+                        await db.flush()
+                        correction = DocumentVersion(
+                            document_id=tail_doc.id,
+                            revision=1,
+                            origin="ai",
+                            body="尾声。",
+                            schema_version="1",
+                            input_hash="e" * 64,
+                        )
+                        db.add(correction)
+                        await db.flush()
+                        tail_doc.current_version_id = correction.id
+                        segment.corrected_document_id = tail_doc.id
+                        db.add(
+                            VersionCitation(
+                                version_id=correction.id, anchor_id=tail.anchor_id, position=0
+                            )
+                        )
+                        db.add(
+                            VersionInput(
+                                version_id=correction.id,
+                                input_version_id=tail.raw_version_id,
+                                role="raw_asr",
+                            )
+                        )
+                    revised = True
+                    coverage = (await freeze_report(stack, session)).coverage
+                    assert len(coverage.lines) == 3
+                    assert coverage.lines[-1].text == "尾声。"
+                    for headings in (
+                        ["本窗"],
+                        ["结论｜判断", "专题｜条件", "要点｜补充"],
+                        ["详述｜主线｜过程"],
+                    ):
+                        reply = {
+                            **reply,
+                            "sections": [
+                                {**reply["sections"][0], "heading": h, "text": h + "及尾声"}
+                                for h in headings
+                            ],
+                        }
+                        await execute(False)
+                    assert not await handler.scan(worker.runtime, live=False, selected=session)
+                    assert len(calls) == 6
+                    async with database.session() as db:
+                        _, revised_head = await current(db, session, coverage.content_id)
+                        assert revised_head
+                        assert revised_head.parent_version_id == first.id
+                        assert revised_head.revision == 2
+                        assert await db.get(DocumentVersion, first.id)
+                        await assert_published(db, UUID(revised_head.payload["task_id"]))
+                        audit = await audit_summary(db)
+                        assert audit["本轮可读"]
+                        assert audit["冻结材料"]["当前版次"] == 2
+                    assert len((await client.get(path)).json()["citations"]) == 3
                 return
             if unknown:
                 task = await handler.scan(worker.runtime, live=True)
@@ -1033,7 +1147,6 @@ async def automatic_report(
                         legacy = dict(previous_head.payload)
                         legacy.pop("projection")
                         legacy["view"] = {**legacy["view"], "version": canonical_sha256(raw)}
-                        from finintel.db.models import DocumentVersion
 
                         previous = DocumentVersion(
                             document_id=doc.id,

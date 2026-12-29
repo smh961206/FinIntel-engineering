@@ -108,7 +108,21 @@ def _track(fmt: str, data: bytes) -> Track:
     return Track(rate, channels, points, ids)
 
 
-def match_tail(source: Track, video: Track, packet_end: Fraction) -> int:
+def match_tail(
+    source: Track, video: Track, packet_end: Fraction, *, previous: Track | None = None
+) -> int:
+    # 只允许从末片内开始补音。前片用于证明接头，不能跳过前片中未登记的包。
+    boundary = 0
+    if previous is not None:
+        if (previous.rate, previous.channels) != (video.rate, video.channels):
+            raise ValueError("跨片编码变化")
+        boundary = len(previous.hashes)
+        video = Track(
+            video.rate,
+            video.channels,
+            previous.points + video.points,
+            previous.hashes + video.hashes,
+        )
     n = len(source.hashes)
     if (source.rate, source.channels) != (video.rate, video.channels) or n < 3:
         raise ValueError("接头编码不一致或锚点不足")
@@ -122,6 +136,8 @@ def match_tail(source: Track, video: Track, packet_end: Fraction) -> int:
     if len(hits) != 1:
         raise ValueError("无法唯一定位 TS 尾包")
     stop = hits[0]
+    if stop < boundary:
+        raise ValueError("接头早于末片")
     for points in (source.points, video.points[stop - n :]):
         if any(
             abs(t - points[0] - i * source.frame) > Fraction(2, 1000) for i, t in enumerate(points)
@@ -129,7 +145,7 @@ def match_tail(source: Track, video: Track, packet_end: Fraction) -> int:
             raise ValueError("接头存在时间跳变")
     if (len(video.hashes) - stop) * source.frame > 60:
         raise ValueError("超出单批音频上限")
-    return stop
+    return stop - boundary
 
 
 @dataclass(frozen=True)
@@ -150,13 +166,18 @@ def extract_tail(
     mkv: bytes,
     *,
     check_idle: Callable[[], None],
+    previous: bytes | None = None,
 ) -> Supplement | None:
     """按 AAC 帧裁剪后转采样。原始媒体、历史样本和视频时钟均保持不变。"""
     check_idle()
     source = _track("mpegts", ts)
     check_idle()
     video = _track("matroska", mkv)
-    offset = match_tail(source, video, packet_end)
+    prior = None
+    if previous is not None:
+        check_idle()
+        prior = _track("matroska", previous)
+    offset = match_tail(source, video, packet_end, previous=prior)
     count = len(video.hashes) - offset
     if not count:
         return None
