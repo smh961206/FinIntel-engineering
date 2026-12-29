@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import {
@@ -14,6 +14,11 @@ import {
 import type { ApiSchemas } from "./api/client";
 import { server } from "./test/server";
 import { useLayoutStore } from "./stores/layoutStore";
+
+beforeAll(async () => {
+  await import("./pages/OverviewPage");
+  await import("./components/ui/date-range-editor");
+});
 
 describe("application shell", () => {
   it("loads the formal session and renders the real-data overview", async () => {

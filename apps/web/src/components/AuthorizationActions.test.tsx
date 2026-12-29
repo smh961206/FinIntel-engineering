@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi, onTestFinished } from "vitest";
@@ -165,13 +165,20 @@ function scanState(state: "pending" | "scanned" | "confirmed") {
 }
 
 it("已扫码后会话读取短暂失败，继续原会话直至确认", async () => {
+  // 让交互和 MSW 正常调度，在每次状态可见后推进轮询与退避。
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const activity = await openDouyinScan((n) =>
     n === 2
       ? new HttpResponse(null, { status: 503 })
       : scanState(n === 1 ? "scanned" : "confirmed"),
   );
   expect(await screen.findByText("已扫码，正在复验")).toBeVisible();
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
   expect(await screen.findByText("正在重新连接授权会话", {}, { timeout: 2000 })).toBeVisible();
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
   expect(await screen.findByText("授权已确认", {}, { timeout: 2000 })).toBeVisible();
   expect(activity).toMatchObject({ starts: 1, reads: 3, images: 0 });
   expect([...activity.leases]).toEqual([expect.stringMatching(/^[a-f0-9]{64}$/)]);

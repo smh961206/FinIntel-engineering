@@ -250,8 +250,8 @@ def segments(count: int, prefix: str = "普通") -> list[dict[str, object]]:
                 "start_ms": start,
                 "end_ms": start + 1500,
                 "precision": "SEGMENT",
-                "raw_version_id": uuidish("2", 1),
-                "corrected_version_id": None,
+                "raw_version_id": uuidish("2", index + 1),
+                "corrected_version_id": uuidish("5", index + 1),
                 "anchor_id": uuidish("4", index + 1),
                 "text": "性能尾段"
                 if index == count - 1
@@ -574,7 +574,10 @@ def run_checks(
     dialog = page.get_by_role("dialog", name="全局搜索")
     dialog.get_by_label("全局搜索关键词").fill("海风")
     expect(dialog.get_by_role("button", name="海风说财经")).to_be_visible()
-    expect(dialog.get_by_role("button", name="年度策略复盘")).to_be_visible()
+    sessions = dialog.get_by_role("region", name="直播场次", exact=True)
+    expect(sessions.get_by_role("button", name="年度策略复盘")).to_be_visible()
+    tasks_found = dialog.get_by_role("region", name="任务", exact=True)
+    expect(tasks_found.get_by_role("button", name="年度策略复盘")).to_have_count(2)
     dialog.get_by_label("全局搜索关键词").fill("运行")
     expect(dialog.get_by_role("button", name="运行时模拟任务")).to_be_visible()
     page.keyboard.press("Escape")

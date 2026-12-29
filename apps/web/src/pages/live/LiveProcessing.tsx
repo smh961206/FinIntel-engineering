@@ -380,7 +380,7 @@ export function LiveProcessing({
     onInspect?.(open);
   }, [open, onInspect]);
   useLayoutEffect(() => {
-    if (!open || !view.returning || restored) return;
+    if (!open || !view.returning || restored || loading) return;
     const handle = requestAnimationFrame(() => {
       const dialog = content.current;
       const body = dialog?.querySelector('[data-dialog-section="body"]');
@@ -397,7 +397,7 @@ export function LiveProcessing({
       setSaved(null);
     });
     return () => cancelAnimationFrame(handle);
-  }, [open, view, detailed, restored, setSaved]);
+  }, [open, view, detailed, loading, restored, setSaved]);
   function leave() {
     setSaved(null);
     setRestored(false);

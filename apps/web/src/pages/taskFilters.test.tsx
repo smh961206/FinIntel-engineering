@@ -20,6 +20,7 @@ import { readViews } from "./taskViews";
 // 先加载真实路由模块，避免把首次转换代码的时间计入界面交互等待。
 beforeAll(async () => {
   await import("./TasksPage");
+  await import("../components/ui/date-range-editor");
 });
 
 const session = "00000000-0000-4000-8000-000000000222";
@@ -148,7 +149,8 @@ it("拒绝篡改或冲突的条件，来源和普通标签都只恢复完整合�
 
 it.each([live, overview])("无效条件阻止查询，主动移除后保留来源和其他有效条件 %s", async (url) => {
   const requests = openTasks(url + "&focus=bad&billing_state=reserved&period=week");
-  const remove = await screen.findByRole("button", { name: "移除无效范围" });
+  const list = within(await screen.findByTestId("tasks-page"));
+  const remove = list.getByRole("button", { name: "移除无效范围" });
   expect(requests).toHaveLength(0);
   await userEvent.click(remove);
   await waitFor(() => expect(requests).toHaveLength(1));

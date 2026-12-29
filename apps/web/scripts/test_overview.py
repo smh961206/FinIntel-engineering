@@ -315,7 +315,7 @@ def verify(
         expect(history_row).to_contain_text("#" + key(5)[:8])
         expect(history_row).to_contain_text("市场研判账号")
         expect(history_row).to_contain_text("已结束 · 录制失败")
-        expect(history_row).to_contain_text("AI 处理失败")
+        expect(history_row).not_to_contain_text("AI 处理失败")
         expect(history_row).to_contain_text("2026/12/18 07:00:00")
         expect(history_row).to_contain_text("01:00:00")
         expect(live.get_by_text("直播场次 / 平台", exact=True)).to_have_count(1)

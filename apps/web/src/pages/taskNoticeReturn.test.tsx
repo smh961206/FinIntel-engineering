@@ -169,11 +169,29 @@ it("已结束直播通知从进度定位已恢复任务，不继承普通筛选�
   const detail = within(await screen.findByTestId("task-detail-page"));
   expect(detail.getByText("已恢复")).toBeVisible();
   expect(detail.queryByText(/前往处理/)).toBeNull();
+  // 返回时先显示缓存场次，让明细在弹窗首次绘制后才到达。
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.get(api + "/live-sessions/" + session, async ({ request }) => {
+      if (new URL(request.url).searchParams.has("include_processing")) await pending;
+      return HttpResponse.json(closed);
+    }),
+  );
   await user.click(detail.getByRole("link", { name: "返回直播" }));
   await screen.findByLabelText("复制场次编号");
   expect(location.pathname + location.search).toBe("/live/" + session);
   expect(screen.getByText("已结束")).toBeVisible();
   const returned = within(await screen.findByRole("dialog", { name: "AI 处理进度" }));
+  try {
+    expect(await returned.findByText("正在读取处理进度")).toBeVisible();
+    await new Promise(requestAnimationFrame);
+    expect(returned.queryByRole("link", { name: "已恢复 1 次" })).toBeNull();
+  } finally {
+    release();
+  }
   await waitFor(() => expect(returned.getByRole("link", { name: "已恢复 1 次" })).toHaveFocus());
 });
 

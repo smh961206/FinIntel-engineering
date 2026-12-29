@@ -20,14 +20,18 @@ def selected_style(group: Locator) -> dict[str, str]:
       const style = getComputedStyle(button);
       const group = button.parentElement;
       const probe = document.createElement("span");
+      probe.style.transition = "none";
       probe.style.color = "var(--fi-accent)";
       group.append(probe);
       const accent = getComputedStyle(probe).color;
+      const tint = button.matches(".reading-tabs button:hover") ? 10 : 7;
+      probe.style.backgroundColor = `color-mix(in oklab, var(--fi-accent) ${tint}%, transparent)`;
+      const readingBackground = getComputedStyle(probe).backgroundColor;
       probe.remove();
       if (style.color !== accent || group.scrollWidth > group.clientWidth + 1)
         throw new Error(JSON.stringify([innerWidth,group.ariaLabel,style.color,accent,group.scrollWidth,group.clientWidth]));
       const line = getComputedStyle(button, "::after");
-      return {color:style.color, background:style.backgroundColor, shadow:style.boxShadow,
+      return {readingBackground, color:style.color, background:style.backgroundColor, shadow:style.boxShadow,
         line:line.borderBottomWidth, lineColor:line.borderBottomColor, bottom:line.bottom,
         height:style.height, radius:style.borderRadius, padding:style.padding, font:style.font,
         surface:getComputedStyle(group).backgroundColor};
@@ -135,7 +139,11 @@ def verify(bundle: Path) -> None:
                         and live["shadow"] != "none"
                     )
                     assert tabs["color"] == live["color"] and tabs["shadow"] == "none"
-                    assert tabs["background"] == "rgba(0, 0, 0, 0)"
+                    assert (
+                        tabs["background"]
+                        == tabs["readingBackground"]
+                        != "rgba(0, 0, 0, 0)"
+                    )
                     assert tabs["line"] == "2px" and tabs["lineColor"] == tabs["color"]
                     assert tabs["bottom"] == "0px" and live["line"] == "0px"
                     assert not errors, errors

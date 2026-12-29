@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 
 import { App } from "../App";
 import { SessionProvider } from "../session/SessionProvider";
@@ -12,6 +12,10 @@ import type { Account, Creator } from "../api/creators";
 import { credentialPageFixture, healthFixture, sessionFixture } from "../test/fixtures";
 import { server } from "../test/server";
 import { tabIdentity, useLayoutStore } from "../stores/layoutStore";
+
+beforeAll(async () => {
+  await import("./CreatorsPage");
+});
 
 const creator: Creator = {
   delete_blocker: null,

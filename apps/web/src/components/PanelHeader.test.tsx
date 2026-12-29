@@ -16,7 +16,11 @@ it.each([
   window.history.replaceState({}, "", "/" + path);
   render(<App />);
   const panel = within(await screen.findByRole("region", { name: title }));
-  const heading = panel.getByRole("heading", { name: title, level: 2 });
+  const heading =
+    path === "tasks"
+      ? screen.getByRole("heading", { name: "任务中心", level: 1 })
+      : panel.getByRole("heading", { name: title, level: 2 });
+  if (path === "tasks") expect(panel.queryByRole("heading", { name: title })).toBeNull();
   expect(heading).toBeVisible();
   expect(heading.querySelector('svg[aria-hidden="true"]')).toHaveClass("text-accent");
   expect(heading.compareDocumentPosition(panel.getByLabelText(search))).toBe(

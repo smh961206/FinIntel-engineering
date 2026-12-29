@@ -84,7 +84,12 @@ it("只给当前场次记一次访问，不保存标题正文，不因轮询改�
   );
   const { rerender } = open(view(1, 1));
   await screen.findByText("阅读中");
-  const previous = useLayoutStore.getState().viewStates[path(1)]?.values[visit];
+  // 阅读视图先挂载，访问记录随后由 useEffect 写入。
+  const previous = await waitFor(() => {
+    const raw = useLayoutStore.getState().viewStates[path(1)]?.values[visit];
+    expect(raw).toBeDefined();
+    return raw;
+  });
   const stored: unknown = JSON.parse(previous ?? "null");
   expect(stored).toMatchObject({ content: id(101), revision: 1 });
   expect(stored).toHaveProperty("opened", expect.any(Number));

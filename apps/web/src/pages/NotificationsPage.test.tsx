@@ -10,7 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { createRef, useState } from "react";
-import { expect, it, vi } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
@@ -21,6 +21,11 @@ import { server } from "../test/server";
 import { BrowserEventSource } from "../test/setup";
 import { NotificationReadActions } from "./NotificationReadActions";
 import { useNotificationSelection } from "./useNotificationSelection";
+
+beforeAll(async () => {
+  await import("./NotificationsPage");
+  await import("./LivePage");
+});
 
 const id = "10000000-0000-4000-8000-000000000001";
 const item: Notice = {
@@ -861,7 +866,8 @@ it.each([
     http.get("*/api/v1/live-sessions/" + session.id, () => HttpResponse.json(session)),
   );
   open();
-  await user.click(await screen.findByRole("link", { name: label }));
+  const inbox = within(await screen.findByRole("region", { name: "站内通知" }));
+  await user.click(await inbox.findByRole("link", { name: label }));
   if (reason.startsWith("EDITORIAL_")) {
     expect(await screen.findByText("本场未录制", {}, { timeout: 5000 })).toBeVisible();
     expect(window.location.pathname).toBe("/live/" + session.id);
@@ -1002,7 +1008,8 @@ it("混合已读、未读只提交所选版本，部分成功保留未处理项�
     }),
   );
   open("/notifications?filter=active");
-  const select = await screen.findByRole("checkbox", { name: "选择通知：" + item.title });
+  const inbox = within(await screen.findByRole("region", { name: "站内通知" }));
+  const select = await inbox.findByRole("checkbox", { name: "选择通知：" + item.title });
   expect(screen.getByRole("checkbox", { name: "选择通知：" + old.title })).toBeDisabled();
   const submit = screen.getByRole("button", { name: "批量已读" });
   expect(submit).toBeDisabled();
