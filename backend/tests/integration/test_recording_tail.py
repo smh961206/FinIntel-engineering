@@ -9,7 +9,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from live_fixture import create_live
+from live_fixture import create_live, idle_archive_dsn
 from sqlalchemy import select
 from test_live_pipeline import synthetic
 
@@ -531,7 +531,8 @@ def test_deferred_spool_recovers_independently_closed_video(
     from finintel.runtime.models import EventTopic
 
     async def exercise() -> None:
-        database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        dsn = idle_archive_dsn() if closed else os.environ["M004_APP_ASYNC_DSN"]
+        database = Database(DatabaseSettings(dsn))
         try:
             creator, _, session = await create_live(database)
             store = PgLeaseStore(database, auto_identity="fixture")
@@ -665,69 +666,52 @@ def test_deferred_spool_recovers_independently_closed_video(
                     await retry_closed_flv(database, tmp_path, attempted)
                 assert not attempted
                 assert not (await playback_index(database, session)).items
-                # 全套临时库还可能保有别的测试创建的直播。此时必须让行，
-                # 使用原有指定运行的整批预检路径完成本测试的对账验证。
+                # 该组使用空闲临时库。若受保护则夹具不完整，不能跳过解码与损坏断言。
                 from finintel.recording.reclaim_status import recording_protected
 
                 async with database.session() as db:
-                    busy = await recording_protected(db)
-                if not busy:
-                    # 瞬时超时不得登记任何前缀。到期时必须重新完整核验。
-                    retries: dict[UUID, tuple[int, float]] = {}
-                    with (
-                        patch("finintel.recording.flv_retry.time") as timer,
-                        patch(
-                            "finintel.recording.reconcile.verify_closed_videos",
-                            side_effect=subprocess.TimeoutExpired("probe", 1),
-                        ) as probe,
-                    ):
-                        timer.monotonic.return_value = 0
-                        await retry_closed_flv(database, tmp_path, attempted, retries)
-                        await retry_closed_flv(database, tmp_path, attempted, retries)
-                        assert retries == {ticket.run_id: (1, 60)}
-                        assert not attempted
-                        probe.assert_called_once()
-                    assert not (await playback_index(database, session)).items
-                    # 子进程尚持原文件锁时不消耗独立核验机会。
-                    with _claim(tmp_path, creator):
-                        await retry_closed_flv(database, tmp_path, attempted)
+                    assert not await recording_protected(db)
+                # 瞬时超时不得登记任何前缀。到期时必须重新完整核验。
+                retries: dict[UUID, tuple[int, float]] = {}
+                with (
+                    patch("finintel.recording.flv_retry.time") as timer,
+                    patch(
+                        "finintel.recording.reconcile.verify_closed_videos",
+                        side_effect=subprocess.TimeoutExpired("probe", 1),
+                    ) as probe,
+                ):
+                    timer.monotonic.return_value = 0
+                    await retry_closed_flv(database, tmp_path, attempted, retries)
+                    await retry_closed_flv(database, tmp_path, attempted, retries)
+                    assert retries == {ticket.run_id: (1, 60)}
                     assert not attempted
-                    assert not (await playback_index(database, session)).items
-                    # 开始核验后另一账号开播，必须在读取下一个批次前让行，且不消耗重试。
-                    with (
-                        patch(
-                            "finintel.recording.flv_retry.recording_protected",
-                            side_effect=[False, True],
-                        ),
-                        patch(
-                            "finintel.recording.reconcile.verify_closed_videos",
-                            side_effect=AssertionError,
-                        ),
-                    ):
-                        await retry_closed_flv(database, tmp_path, attempted)
-                    assert not attempted
-                    assert not (await playback_index(database, session)).items
+                    probe.assert_called_once()
+                assert not (await playback_index(database, session)).items
+                # 子进程尚持原文件锁时不消耗独立核验机会。
+                with _claim(tmp_path, creator):
+                    await retry_closed_flv(database, tmp_path, attempted)
+                assert not attempted
+                assert not (await playback_index(database, session)).items
+                # 开始核验后另一账号开播，必须在读取下一个批次前让行，且不消耗重试。
+                with (
+                    patch(
+                        "finintel.recording.flv_retry.recording_protected",
+                        side_effect=[False, True],
+                    ),
+                    patch(
+                        "finintel.recording.reconcile.verify_closed_videos",
+                        side_effect=AssertionError,
+                    ),
+                ):
+                    await retry_closed_flv(database, tmp_path, attempted)
+                assert not attempted
+                assert not (await playback_index(database, session)).items
                 with patch(
                     "finintel.recording.reconcile.recover_input", side_effect=AssertionError
                 ):
                     await retry_closed_flv(database, tmp_path, attempted)
-                    if busy:
-                        assert not attempted
-                        assert not (await playback_index(database, session)).items
-                        if damaged:
-                            # 共享测试库正忙，只验证让行。空闲分支在独立库执行。
-                            assert all(p.read_bytes() == raw for p, raw in originals.items())
-                            return
-                        await recover_real_prefix(
-                            database,
-                            tmp_path,
-                            session,
-                            ticket.run_id,
-                            expected_closed_videos=expected,
-                        )
-                    else:
-                        assert attempted == {ticket.run_id}
-                        assert await scan_archives() == (["partial"] if damaged else [])
+                    assert attempted == {ticket.run_id}
+                    assert await scan_archives() == (["partial"] if damaged else [])
                 async with database.session() as db:
                     row = (await db.execute(detail_query(session))).mappings().one()
                     view = _session_view(row)

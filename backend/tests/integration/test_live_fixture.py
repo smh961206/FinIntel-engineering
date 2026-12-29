@@ -5,12 +5,47 @@ from copy import deepcopy
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
-from live_fixture import seed_system_budget, temporary_summary_prompt, temporary_summary_route
+from live_fixture import (
+    idle_archive_dsn,
+    seed_system_budget,
+    temporary_summary_prompt,
+    temporary_summary_route,
+)
 
 from finintel.ai.prompts import PromptVersionService
 from finintel.ai.scene_routing import default_route
 from finintel.ai.service_policy import POLICY_KEY, PolicyVersion
 from finintel.db.models import Setting
+
+
+def test_archive_uses_same_local_port_and_runtime_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    base = "postgresql+psycopg://finintel_app@127.0.0.1:54567/"
+    monkeypatch.setenv("M004_APP_ASYNC_DSN", base + "finintel")
+    monkeypatch.setenv("PGPORT", "54567")
+    monkeypatch.delenv("M004_ARCHIVE_IDLE", raising=False)
+    assert idle_archive_dsn() == base + "finintel"
+    monkeypatch.setenv("M004_ARCHIVE_IDLE", "1")
+    assert idle_archive_dsn() == base + "m004_archive_idle"
+
+
+@pytest.mark.parametrize(
+    ("port", "target"),
+    [
+        ("54567", "finintel_app@192.0.2.1:54567/finintel"),
+        ("54567", "finintel_owner@127.0.0.1:54567/finintel"),
+        ("54567", "finintel_app@127.0.0.1:54567/finintel?hostaddr=192.0.2.1"),
+        ("54567", "finintel_app@127.0.0.1:54568/finintel"),
+        ("5432", "finintel_app@127.0.0.1:5432/finintel"),
+        ("", "finintel_app@127.0.0.1:/finintel"),
+    ],
+)
+def test_archive_rejects_other_targets(
+    monkeypatch: pytest.MonkeyPatch, port: str, target: str
+) -> None:
+    monkeypatch.setenv("PGPORT", port)
+    monkeypatch.setenv("M004_APP_ASYNC_DSN", "postgresql+psycopg://" + target)
+    with pytest.raises(ValueError, match="本机临时 PG"):
+        idle_archive_dsn()
 
 
 @pytest.mark.parametrize("seeded", [False, True])

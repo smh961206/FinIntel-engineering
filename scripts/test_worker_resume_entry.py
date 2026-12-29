@@ -16,6 +16,11 @@ SCENARIOS = {
     ],
     "test_asr_lost": ["test_manual_retry_requires_text_evidence_on_same_task_and_ledger"],
     "test_asr_reschedule": ["test_reschedule"],
+    "audio_batches_pg": [
+        f"test_same_audio_requests[{name}-{mode}]"
+        for name in ("five", "wait24", "wait25")
+        for mode in ("all", "stream")
+    ],
     "worker_window_pg": ["test_sustained_overload_then_catch_up"],
     "test_worker_stream_pg": [
         "test_three_waves_complete_old_and_new",
@@ -115,6 +120,7 @@ esac
     "args",
     [
         ("--worker-resume", "--extra"),
+        ("--audio-batches", "--extra"),
         ("--worker-resum",),
         ("--misspelled",),
         ("--live-recovery", "--worker-resume"),
@@ -160,13 +166,29 @@ def test_invalid_mode_stops_before_docker(tmp_path: Path, args: tuple[str, ...])
 def test_existing_modes_are_still_accepted(tmp_path: Path, command: str) -> None:
     result = run_entry(tmp_path, *command.split(), CHECK_ARGS_ONLY="1")
     assert result.returncode == 67
-    assert not (tmp_path / "docker.log").exists()
+    log = tmp_path / "docker.log"
+    if command in ("", "--live-recovery"):
+        assert log.read_text().splitlines() == [
+            "context inspect --format {{.Endpoints.docker.Host}}"
+        ]
+    else:
+        assert not log.exists()
 
 
-@pytest.mark.parametrize("mode", ["--worker-resume", "--worker-stream", "--worker-window"])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "--worker-resume",
+        "--worker-stream",
+        "--worker-window",
+        "--audio-batches",
+        "",
+        "--live-recovery",
+    ],
+)
 @pytest.mark.parametrize("key", ["DOCKER_HOST", "ENDPOINT"])
 def test_remote_docker_is_rejected(tmp_path: Path, key: str, mode: str) -> None:
-    result = run_entry(tmp_path, mode, **{key: "tcp://192.0.2.1"})
+    result = run_entry(tmp_path, *mode.split(), **{key: "tcp://192.0.2.1"})
     assert result.returncode == 2
     log = tmp_path / "docker.log"
     assert not log.exists() or "run " not in log.read_text()
@@ -222,6 +244,7 @@ def test_isolated_selection_and_teardown(
         for mode, module in (
             ("--worker-stream", "test_worker_stream_pg"),
             ("--worker-window", "worker_window_pg"),
+            ("--audio-batches", "audio_batches_pg"),
         )
         for case in ("", *SCENARIOS[module])
     ],

@@ -11,7 +11,7 @@ case "${1:-}" in
   "") [[ $# == 0 ]] || invalid_pipeline_args ;;
   --offline-transcript) [[ $# == 2 || $# == 3 ]] || invalid_pipeline_args ;;
   --local-playback) [[ $# == 3 ]] || invalid_pipeline_args ;;
-  --worker-resume|--worker-stream|--worker-window|--archive-audio|--correction-isolation|--monitor-check|--live-recovery|--business-notices|\
+  --worker-resume|--worker-stream|--worker-window|--audio-batches|--archive-audio|--correction-isolation|--monitor-check|--live-recovery|--business-notices|\
   --idle-cost|--idle-history|--idle-runtime|--summary-requests|--glossary|\
   --prompt-workspace|--auxiliary-display|--system-budget|--next-live-text|\
   --container-restart|--auto-restart|--container-recreate|--capacity-check|\
@@ -24,19 +24,27 @@ unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS
 export PATH="$PWD/.venv/bin:$PATH" PYTHONPATH="$PWD/src:$PWD/tests/integration"
 db_args=(--pull=never --rm -d -p 127.0.0.1::5432)
 db_storage=(--tmpfs /var/lib/postgresql/data)
-if [[ "${1:-}" == --worker-stream || "${1:-}" == --worker-window ]]; then
+local_docker=0
+unset M004_ARCHIVE_IDLE
+if [[ -z "${1:-}" || "$1" == --live-recovery ]]; then
+  local_docker=1
+fi
+if [[ "${1:-}" == --audio-batches || "${1:-}" == --worker-stream || "${1:-}" == --worker-window ]]; then
   # 独占匿名数据卷，随 --rm 容器释放。保留 PG 默认 WAL 同步。
   db_storage=(-v /var/lib/postgresql/data)
 fi
-if [[ "${1:-}" == --worker-resume || "${1:-}" == --worker-window || "${1:-}" == --worker-stream ||
+if [[ "${1:-}" == --audio-batches || "${1:-}" == --worker-resume || "${1:-}" == --worker-window || "${1:-}" == --worker-stream ||
     "${1:-}" == --archive-audio || "${1:-}" == --correction-isolation || "${1:-}" == --task-scope || "${1:-}" == --recording-reclaim || "${1:-}" == --recording-closeout || "${1:-}" == --recording-deep-long || "${1:-}" == --recording-deep-hours || "${1:-}" == --recording-long || "${1:-}" == --recording-hours || "${1:-}" == --ai-progress || "${1:-}" == --progress-perf ]]; then
   # 本专项只用本机临时库。禁止继承真实服务、测试选择器、凭据文件或外部 PG 选项。
   unset "${!FININTEL_@}" "${!PG@}" "${!M004_@}" "${!PYTEST_@}" LOCAL_TRANSCRIPT_SAMPLE
   export PGPASSFILE=/dev/null PYTHONDONTWRITEBYTECODE=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
   db_args+=(--cpus=1 --memory=512m)
+  local_docker=1
+fi
+if [[ "$local_docker" == 1 ]]; then
   if [[ "${DOCKER_HOST:-unix://}" != unix://* ]] ||
     [[ "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" != unix://* ]]; then
-    echo "Worker 续接回归仅允许本机 Docker 套接字" >&2
+    echo "本专项仅允许本机 Docker 套接字" >&2
     exit 2
   fi
 fi
@@ -82,6 +90,16 @@ fi
 python -m finintel.db.maintenance apply-queue-schema
 python -m finintel.db.maintenance grant-runtime
 python -m finintel.db.maintenance verify
+if [[ -z "${1:-}" || "$1" == --live-recovery ]]; then
+  # 仅克隆本次容器中尚无测试数据的模板。归档核验要求全库空闲，
+  # 不得结束其他用例保留的直播或让验收绕过保护。
+  docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+CREATE DATABASE m004_archive_idle TEMPLATE finintel;
+REVOKE ALL ON DATABASE m004_archive_idle FROM PUBLIC;
+GRANT CONNECT ON DATABASE m004_archive_idle TO finintel_app;
+SQL
+  export M004_ARCHIVE_IDLE=1
+fi
 if [[ "${1:-}" == "--monitor-check" || "${1:-}" == "--live-recovery" ]]; then
   M101_TEST_PORT="$port" python -m pytest -q --tb=short -m integration \
     tests/integration/test_collector_credentials.py::test_monitor_cooldown_rechecks_waiters_across_accounts \
@@ -161,13 +179,16 @@ if [[ "${1:-}" == --recording-closeout || "${1:-}" == --recording-deep-long || "
     python -B ../scripts/check_recording_long.py "$1"
   exit 0
 fi
-if [[ "${1:-}" == --worker-resume || "${1:-}" == --worker-window || "${1:-}" == --worker-stream ]]; then
+if [[ "${1:-}" == --audio-batches || "${1:-}" == --worker-resume || "${1:-}" == --worker-window || "${1:-}" == --worker-stream ]]; then
   # 积压快照和调度翻页需要空库。随后是消费整个队列的故障注入，最后按任务隔离。
   M004_EVIDENCE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/finintel-worker-resume.XXXXXXXX")
   export M004_EVIDENCE_DIR FININTEL_MEDIA_DIR="$M004_EVIDENCE_DIR/media"
   mkdir "$FININTEL_MEDIA_DIR"
-  echo "Worker 续接隔离报告 $M004_EVIDENCE_DIR/results.xml"
-  if [[ "$1" == --worker-window ]]; then
+  echo "$1 隔离报告 $M004_EVIDENCE_DIR/results.xml"
+  if [[ "$1" == --audio-batches ]]; then
+    export PYTHONPATH="$PWD/../scripts:$PWD/tests:$PYTHONPATH"
+    worker_cases=(tests/integration/audio_batches_pg.py)
+  elif [[ "$1" == --worker-window ]]; then
     worker_cases=(tests/integration/worker_window_pg.py)
   elif [[ "$1" == --worker-stream ]]; then
     worker_cases=(tests/integration/test_worker_stream_pg.py)
@@ -199,7 +220,7 @@ from xml.etree import ElementTree
 
 cases = ElementTree.parse(sys.argv[1]).findall(".//testcase")
 if not cases or any(case.find(tag) is not None for case in cases for tag in ("skipped", "failure", "error")):
-    sys.exit("Worker 续接回归没有执行或存在未通过项，请核对测试报告")
+    sys.exit("隔离回归没有执行或存在未通过项，请核对测试报告")
 # 标记误删可能使整组用例被 -m 静默排除，pytest 仍可退出 0。
 expected = {
     "test_worker_backlog_pg": {"test_retry_time_agrees_with_scheduler_after_restart"},
@@ -217,7 +238,12 @@ expected = {
         "test_busy_expired_lease_does_not_block_next_account",
     },
 }
-if sys.argv[2] == "--worker-window":
+if sys.argv[2] == "--audio-batches":
+    expected = {"audio_batches_pg": {
+        f"test_same_audio_requests[{name}-{mode}]"
+        for name in ("five", "wait24", "wait25") for mode in ("all", "stream")
+    }}
+elif sys.argv[2] == "--worker-window":
     expected = {"worker_window_pg": {"test_sustained_overload_then_catch_up"}}
 elif sys.argv[2] == "--worker-stream":
     expected = {"test_worker_stream_pg": {

@@ -89,6 +89,8 @@ PYTHONPATH=backend/src:scripts backend/.venv/bin/python -B scripts/check_closed_
 
 回归 [ADR-311](../adr/ADR-311.md) 时，录制保护通过后运行 `bash scripts/test_m1_pipeline.sh --live-recovery`。临时 PG 覆盖录像续租和超时回滚、双轨同序号登记、过期分段的两种发送时点以及总结的冻结来源。共用临时库的用例应结束自己模拟的过期运行，避免影响后续对账。另跑 `pnpm --dir apps/web test TasksPage RecordingNotice taskGuidance`。六种宽度的状态切换已纳入 `apps/web/scripts/test_tasks_browser.py`，按本机浏览器规则执行。完整命令见[本次记录](M1-02/live-recovery-311.md)。
 
+默认临时 PG 套件与 `--live-recovery` 将要求全库空闲的归档用例放到同一新容器的空白测试库。正常关场必须先验证残留直播游标触发保护，当前账号完成离线观测后再走原解码核验。禁止清除其他用例的在途状态或跳过忙碌时被保护的断言。B 站连续重连另在默认套件执行，分卷独立核对可用 `--archive-audio`。见[关场夹具与同因回归](M1-02/archive-idle-20261230.md)。
+
 ## Worker 发布和自动续接
 
 依据 [ADR-315](../adr/ADR-315.md) 和 [M1-14 分项报告](M1-14.md)，先在当前主线执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py`。本批重测只由集成负责人串行执行。录制保护未通过或资源余量不明时只做轻量离线检查。
@@ -111,6 +113,8 @@ PYTHONPATH=backend/src:backend/tests:scripts backend/.venv/bin/python -B -m pyte
 ```
 
 ## 直播校对和语义分段
+
+在主线运行录制保护检查，空闲时执行 `bash scripts/test_m1_pipeline.sh --audio-batches`。使用合成 PCM、临时 PG17、FFmpeg 和 HTTP Mock，按[同源分批对照](M1-03/audio-batches-20261230.md)逐一核验三种分组的整批与逐批到件。只检查请求、邻文、样本、回执和费用边界，无需平台授权或模型访问。
 
 录制保护通过后执行 `bash scripts/test_m1_pipeline.sh --correction-isolation`。使用临时 PG17、HTTP 替身及两个独立进程验证[跨场校对、重做和实体交接](M1-03/correction-isolation-20261228.md)。
 

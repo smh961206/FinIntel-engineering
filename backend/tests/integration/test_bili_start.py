@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 import pytest
-from live_fixture import create_live
+from live_fixture import create_live, idle_archive_dsn
 from sqlalchemy import func, select, update
 from test_live_pipeline import synthetic
 
@@ -128,11 +128,8 @@ async def _verify(
     pending: str | None = None,
     during_spawn: str | None = None,
 ) -> None:
-    database = Database(
-        DatabaseSettings(
-            os.environ["M004_APP_ASYNC_DSN"], pool_size=2 if pending else 1, max_overflow=0
-        )
-    )
+    dsn = idle_archive_dsn() if direct == "limit" else os.environ["M004_APP_ASYNC_DSN"]
+    database = Database(DatabaseSettings(dsn, pool_size=2 if pending else 1, max_overflow=0))
     try:
         creator, _, session_id = await create_live(database)
         async with database.session() as db:
@@ -457,7 +454,18 @@ async def _verify(
                             result = await observe_session(
                                 db, owner, account, cursor, observation, at
                             )
-                            cursor.cursor_data = {**cursor.cursor_data, **result}
+                            # 与 LivePoll 的写回一致，未知观测保留上次已知状态。
+                            cursor.state = observation.status
+                            if observation.status != "UNKNOWN":
+                                cursor.last_success_at = at
+                            cursor.cursor_data = {
+                                **result,
+                                "revision": account.room_binding_revision,
+                                "checked": at.isoformat(),
+                                "last_known": "OFFLINE"
+                                if observation.status == "OFFLINE"
+                                else cursor.cursor_data.get("last_known"),
+                            }
                             live = await db.get(LiveSession, session_id)
                             assert live
                             expected = {120: "ACTIVE", 241: "CLOSED"}.get(delay, "SUSPECT_END")
