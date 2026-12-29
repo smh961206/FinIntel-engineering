@@ -25,11 +25,11 @@ const sectionPages = {
   security: <SecurityPage />,
 };
 
-function SettingsNavigation({ current }: { current: (typeof sections)[number] | undefined }) {
+function SettingsNavigation({ current }: { current: (typeof sections)[number] }) {
   const [expanded, setExpanded] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const listId = useId();
-  const CurrentIcon = current?.icon ?? Settings;
+  const CurrentIcon = current.icon;
   return (
     <nav
       aria-label="设置分区"
