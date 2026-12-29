@@ -1088,3 +1088,12 @@ def test_unit_seals_validated_output_before_return(monkeypatch: pytest.MonkeyPat
     with pytest.raises(TaskSuperseded):
         asyncio.run(stage.call(key, node))
     run.assert_awaited_once()
+
+
+def test_historical_frozen_audio_does_not_rebill_after_gap_projection() -> None:
+    from finintel.db.models import DocumentVersion
+    from finintel.timeline.late_tail import may_summarize
+
+    db = AsyncMock()
+    db.scalar.return_value = {"state": "FROZEN"}
+    assert not asyncio.run(may_summarize(db, _fixture(), DocumentVersion(origin="ai")))

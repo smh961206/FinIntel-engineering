@@ -391,3 +391,49 @@ def test_overlapping_runs_keep_earlier_long_pcm_and_skip_distant_pieces(
     db.scalars.side_effect = [[missing, covered], [], [*short, long]]
     assert asyncio.run(module.audio_gaps(db, session)) == [missing]
     assert examined == [long]
+
+
+def test_adjacent_pcm_join_at_split_batch_start() -> None:
+    from finintel.timeline.audio_gaps import adjacent_pcm_join
+
+    run = uuid4()
+    gap = RecordingGap(start_ms=7561158, end_ms=7561160, reason="MEDIA_GAP", precision="PTS")
+    left = MediaSegment(
+        track="audio",
+        run_id=run,
+        sequence_no=1433,
+        start_ms=7555123,
+        end_ms=7561159,
+        source_pts={
+            "sample_rate": 16000,
+            "sample_count": 96567,
+            "audio_packet_end": "42538913/5625",
+        },
+    )
+    pts = {"sample_rate": 16000, "sample_count": 95072, "audio_packet_start": "42538913/5625"}
+    right = MediaSegment(
+        track="audio",
+        run_id=run,
+        sequence_no=1434,
+        start_ms=7561159,
+        end_ms=7567101,
+        source_pts=pts,
+    )
+    assert adjacent_pcm_join(gap, left, right)
+    for invalid in (
+        {"sample_rate": 8000},
+        {"sample_count": 95000},
+        {"audio_packet_start": "1/0"},
+        {"audio_packet_start": "7563"},
+        {"audio_packet_start": "42538914/5625"},
+        {"audio_packet_end": "1"},
+        {"audio_packet_end": "bad"},
+    ):
+        right.source_pts = {**pts, **invalid}
+        assert not adjacent_pcm_join(gap, left, right)
+    right.source_pts = pts
+    gap.end_ms = 7561164
+    assert not adjacent_pcm_join(gap, left, right)
+    gap.end_ms = 7561160
+    gap.reason = "MEDIA_DISCONTINUITY"
+    assert not adjacent_pcm_join(gap, left, right)

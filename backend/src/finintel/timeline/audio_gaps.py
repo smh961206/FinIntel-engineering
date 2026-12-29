@@ -79,21 +79,21 @@ def pcm_covered_gap(gap: RecordingGap, sound: MediaSegment) -> bool:
     )
 
 
-def _packet_clock(piece: MediaSegment) -> Fraction | None:
+def _packet_clock(piece: MediaSegment, *, start: bool = False) -> Fraction | None:
     pts = piece.source_pts
     count = pts.get("sample_count")
-    end = pts.get("audio_packet_end")
+    clock = pts.get("audio_packet_start" if start else "audio_packet_end")
     if (
         piece.track != "audio"
         or pts.get("sample_rate") != 16000
         or type(count) is not int
         or count <= 0
         or abs(count - (piece.end_ms - piece.start_ms) * 16) >= 16
-        or not isinstance(end, str)
+        or not isinstance(clock, str)
     ):
         return None
     try:
-        return Fraction(end)
+        return Fraction(clock)
     except (ValueError, ZeroDivisionError):
         return None
 
@@ -183,8 +183,18 @@ def adjacent_pcm_join(gap: RecordingGap, left: MediaSegment, right: MediaSegment
     ):
         return False
     left_end = _packet_clock(left)
+    if left_end is None:
+        return False
+    # 停顿切分时仅批首登记首包、批尾登记终点。两侧包时钟直接相等才能替代右片末包。
+    # 若同时存在终点，仍须满足原有样本数核验，不能让矛盾证据通过。
+    if "audio_packet_start" in right.source_pts:
+        start = _packet_clock(right, start=True)
+        if start is None or abs(start - left_end) > Fraction(5, 1000):
+            return False
+        if "audio_packet_end" not in right.source_pts:
+            return start == left_end
     right_end = _packet_clock(right)
-    if left_end is None or right_end is None:
+    if right_end is None:
         return False
     measured = (right_end - left_end) * 1000 - Fraction(right.source_pts["sample_count"], 16)
     return abs(measured) <= 5
