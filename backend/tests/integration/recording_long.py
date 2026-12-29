@@ -12,7 +12,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from test_envelope_store import _database, _finish_asr, _sample_run
 
 from finintel.db.models import LiveSession, RecordingRun, Setting
@@ -21,7 +21,7 @@ from finintel.recording import envelope_store as envelopes
 from finintel.recording import equivalence
 from finintel.recording.independent import NAME
 from finintel.recording.input_journal import InputEvidence
-from finintel.recording.reclaim import drain_isolated
+from finintel.recording.reclaim import _evidence_key, drain_isolated
 from finintel.recording.reclaim_status import PLAN_PREFIX
 
 pytestmark = pytest.mark.integration
@@ -127,7 +127,22 @@ async def _exercise(database: Database, root: Path, seconds: int, kbps: int) -> 
                 yield line
 
     with patch.object(equivalence, "_packets", measure):
-        latest = await drain_isolated(database, root, steps=5 * (len(inputs) + len(spools)))
+        assert await drain_isolated(database, root, steps=1) == {sid: "TS_PLANNED"}
+    async with database.session() as db:
+        sizes: dict[str, int] = dict(
+            (
+                await db.execute(
+                    select(Setting.key, func.pg_column_size(Setting.value)).where(
+                        Setting.key.in_([PLAN_PREFIX + str(sid), _evidence_key(sid, "ts")])
+                    )
+                )
+            ).all()
+        )
+    checkpoint = sizes[PLAN_PREFIX + str(sid)]
+    frozen = sizes[_evidence_key(sid, "ts")]
+    assert checkpoint < frozen
+    print("阶段凭据及检查点", frozen, checkpoint, "字节", flush=True)
+    latest = await drain_isolated(database, root, steps=5 * (len(inputs) + len(spools)))
     assert latest == {sid: "DONE"}
     print("原始 FLV 逐包清单", measured, "字节", flush=True)
     if seconds == 10800:

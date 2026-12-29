@@ -377,6 +377,52 @@ async def _credentials(db: AsyncSession, runs: list[RecordingRun]) -> dict[str, 
     return {str(r.id): await _credential(db, r.id) for r in runs}
 
 
+def _evidence_key(sid: UUID, phase: Kind) -> str:
+    return f"recording.reclaim.evidence.v1.{sid}.{phase}"
+
+
+def _evidence_digest(sid: UUID, phase: Kind, evidence: dict[str, Any]) -> str:
+    data = json.dumps([str(sid), phase, evidence], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+async def _expanded(
+    db: AsyncSession, sid: UUID, checkpoint: dict[str, Any], *, lock: bool = False
+) -> dict[str, Any]:
+    """兼容旧内联计划。长场逐件只写进度，阶段证据独立冻结，执行前重新核对。"""
+    if "evidence_sha256" not in checkpoint:
+        return checkpoint
+    phase = checkpoint["phase"]
+    if (
+        phase not in ("ts", "input")
+        or {"files", "envelopes", "packet_proofs_v1"} & checkpoint.keys()
+    ):
+        raise ValueError("回收检查点不合法")
+    query = select(Setting.value).where(Setting.key == _evidence_key(sid, phase))
+    if lock:
+        query = query.with_for_update(nowait=True)
+    evidence = await db.scalar(query)
+    if (
+        not evidence
+        or _evidence_digest(sid, phase, evidence) != checkpoint["evidence_sha256"]
+        or set(evidence) != {"files", "signature", "envelopes", "packet_proofs_v1"}
+        or ("signature" in checkpoint) != (checkpoint["status"] in ("TS_DONE", "DONE"))
+    ):
+        raise ValueError("冻结清单缺失或摘要不符")
+    # 进度与分类型计量同一事务提交，不接受负下标或跨文件跳步。
+    cursor = checkpoint["next"]
+    completed = checkpoint["status"] in ("TS_DONE", "DONE")
+    if (
+        type(cursor) is not int
+        or not 0 <= cursor <= len(evidence["files"])
+        or completed != (cursor == len(evidence["files"]))
+        or checkpoint["released_by_kind"].get(phase, {}).get("files", 0) != cursor
+    ):
+        raise ValueError("回收位置与核销计量不一致")
+    # 只有阶段完成时，运行登记才新增核销标记并生成新的签名。
+    return {**evidence, **checkpoint}
+
+
 async def prepare_native(database: Database, root: Path, sid: UUID, *, phase: Kind) -> int:
     """按场次冻结全部连续运行。没有整场第一阶段凭据时禁止回收原始输入。"""
     key = PLAN_PREFIX + str(sid)
@@ -386,7 +432,8 @@ async def prepare_native(database: Database, root: Path, sid: UUID, *, phase: Ki
             raise ValueError("仅支持已完整封存的连续 FLV 合成运行")
         signature = _signature(live, runs, blobs)
         records = await _credentials(db, runs)
-        prior = await db.scalar(select(Setting.value).where(Setting.key == key))
+        checkpoint = await db.scalar(select(Setting.value).where(Setting.key == key))
+        prior = await _expanded(db, sid, checkpoint) if checkpoint is not None else None
         if phase == "ts":
             if prior is not None or any("reclaimed_envelope" in r.process_info for r in runs):
                 raise ValueError("不可重复创建 TS 计划")
@@ -421,23 +468,31 @@ async def prepare_native(database: Database, root: Path, sid: UUID, *, phase: Ki
                 select(Setting).where(Setting.key == key).with_for_update(nowait=True)
             )
             if (
-                (saved.value if saved else None) != prior
+                (saved.value if saved else None) != checkpoint
+                or (saved is not None and await _expanded(db, sid, saved.value, lock=True) != prior)
                 or _signature(*await _snapshot(db, sid)) != signature
                 or await _credentials(db, runs) != records
             ):
                 raise ValueError("复核期间证据变化")
             for run in runs:
                 await _registered(db, run.id, registered[run.id])
-            plan = {
+            evidence = {
                 "signature": signature,
                 "envelopes": records,
+                "packet_proofs_v1": proofs,
+                "files": files,
+            }
+            evidence_key = _evidence_key(sid, phase)
+            if await db.scalar(select(Setting.id).where(Setting.key == evidence_key)):
+                raise ValueError("已存在冻结清单，不覆盖")
+            db.add(Setting(key=evidence_key, value=evidence))
+            plan = {
                 "phase": phase,
                 "status": "PLANNED",
                 "next": 0,
-                "packet_proofs_v1": proofs,
+                "evidence_sha256": _evidence_digest(sid, phase, evidence),
                 "released_bytes": prior["released_bytes"] if prior else 0,
                 "released_by_kind": prior["released_by_kind"] if prior else {},
-                "files": files,
             }
             if saved:
                 saved.value = plan
@@ -547,11 +602,12 @@ async def advance(
         saved = await db.scalar(select(Setting).where(Setting.key == key))
         if not saved:
             raise ValueError("没有已核验的清理计划")
-        plan = saved.value
-        if plan["status"] in ("DONE", "TS_DONE"):
+        checkpoint = saved.value
+        if checkpoint["status"] in ("DONE", "TS_DONE"):
             return True
-        if plan["status"] not in ("PLANNED", "STAGED"):
+        if checkpoint["status"] not in ("PLANNED", "STAGED"):
             raise ValueError("未知回收阶段，保留原件")
+        plan = await _expanded(db, sid, checkpoint)
         live, runs, _ = await _snapshot(db, sid)
     entry = plan["files"][plan["next"]]
     run, file = _file(entry, runs)
@@ -599,7 +655,8 @@ async def advance(
             current_snapshot = await _snapshot(db, sid)
             if (
                 not locked
-                or locked.value != plan
+                or locked.value != checkpoint
+                or await _expanded(db, sid, locked.value, lock=True) != plan
                 or _signature(*current_snapshot) != plan["signature"]
             ):
                 raise ValueError("清理计划或录制证据已经变化")
@@ -647,9 +704,9 @@ async def advance(
                     "files": counts["files"] + 1,
                 }
             locked.value = {
-                **plan,
+                **checkpoint,
                 "released_by_kind": released,
-                "signature": _signature(*current_snapshot),
+                **({"signature": _signature(*current_snapshot)} if done else {}),
                 "status": status,
                 "next": current,
                 "released_bytes": plan["released_bytes"] + (file.size if remove else 0),

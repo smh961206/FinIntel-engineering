@@ -388,6 +388,18 @@ async def _two_phases(
     assert ts_size == sum(len(v) for k, v in expected.items() if k.startswith("spool-"))
     with pytest.raises(ValueError, match="先核销 TS"):
         await prepare_native(database, root, sid, phase="input")
+    # 模拟上版未完成的内联计划，按原计划续接，不能另建同阶段凭据。
+    async with database.session_factory.begin() as db:
+        saved = (
+            await db.execute(select(Setting).where(Setting.key == PLAN_PREFIX + str(sid)))
+        ).scalar_one()
+        inline = await reclaim._expanded(db, sid, saved.value)
+        assert inline.pop("evidence_sha256")
+        saved.value = inline
+        frozen = (
+            await db.execute(select(Setting).where(Setting.key == reclaim._evidence_key(sid, "ts")))
+        ).scalar_one()
+        frozen.key = "test.legacy." + frozen.key
     for _ in range(2 * len(expected)):
         if await advance(database, root, sid):
             break
@@ -419,6 +431,7 @@ async def _two_phases(
         ).scalar_one()
         assert plan["status"] == "DONE"
         assert plan["released_bytes"] == ts_size + proof.size
+        plan = await reclaim._expanded(db, sid, plan)
         video = Video(**json.loads((folder / "manifest.json").read_bytes())["videos"][0])
         blob = (
             await db.execute(select(MediaBlob).where(MediaBlob.sha256 == video.digest))
@@ -501,6 +514,32 @@ async def _automatic(database: Database, root: Path) -> None:
     for _ in folders:
         assert await sweep_isolated(database, root) == (sid, "READY")
     assert await sweep_isolated(database, root) == (sid, "TS_PLANNED")
+    async with database.session_factory.begin() as db:
+        checkpoint = (
+            await db.execute(select(Setting.value).where(Setting.key == PLAN_PREFIX + str(sid)))
+        ).scalar_one()
+        assert "files" not in checkpoint
+        assert "signature" not in checkpoint
+        frozen = (
+            await db.execute(select(Setting).where(Setting.key == reclaim._evidence_key(sid, "ts")))
+        ).scalar_one()
+        payload = frozen.value
+        assert len(payload["files"]) == len(ts)
+        frozen.value = {**payload, "files": payload["files"][:-1]}
+    with pytest.raises(ValueError, match="冻结清单"):
+        await step_isolated(database, root, sid)
+    async with database.session_factory.begin() as db:
+        restored = await db.get_one(Setting, frozen.id)
+        restored.value = payload
+        progress = (
+            await db.execute(select(Setting).where(Setting.key == PLAN_PREFIX + str(sid)))
+        ).scalar_one()
+        progress.value = {**checkpoint, "next": 1}
+    with pytest.raises(ValueError, match="回收位置"):
+        await step_isolated(database, root, sid)
+    async with database.session_factory.begin() as db:
+        current_progress = await db.get_one(Setting, progress.id)
+        current_progress.value = checkpoint
     assert all(p.read_bytes() == data for p, data in original.items())
     async with database.session_factory.begin() as db:
         gap = RecordingGap(
