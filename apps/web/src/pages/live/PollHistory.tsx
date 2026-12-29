@@ -15,7 +15,7 @@ const reasons = {
   VERIFY: "等待验证",
 };
 
-function Page({ sessionId, ongoing }: { sessionId: string; ongoing: boolean }) {
+export function PollRecords({ sessionId, ongoing }: { sessionId: string; ongoing: boolean }) {
   const [before, setBefore] = useState<string>();
   const query = useQuery({
     queryKey: ["live", sessionId, "polls", before ?? null],
@@ -104,7 +104,7 @@ export function PollHistory({ sessionId, ongoing }: { sessionId: string; ongoing
         <ChevronDown aria-hidden className={"ml-auto size-4 " + (expanded ? "rotate-180" : "")} />
       </button>
       <div id={id} hidden={!expanded} className="pb-3">
-        {expanded && <Page key={sessionId} sessionId={sessionId} ongoing={ongoing} />}
+        {expanded && <PollRecords key={sessionId} sessionId={sessionId} ongoing={ongoing} />}
       </div>
     </section>
   );

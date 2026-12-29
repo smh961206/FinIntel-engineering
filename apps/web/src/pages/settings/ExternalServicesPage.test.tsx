@@ -356,11 +356,20 @@ it("统一配置密钥，保存后展开服务，点击保存设置立即发布"
     }),
   ).toBeNull();
   expect(screen.queryByRole("combobox", { name: "调用范围" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "保存设置" })).toBeNull();
+  await user.click(screen.getByText(/服务与计费详情/));
   expect(screen.getByText("DeepSeek ASR")).toBeVisible();
-  const details = screen.getAllByText("接口与运行配置")[0];
-  if (!details) throw new Error("缺少接口与运行配置");
+  const details = screen.getAllByText("接口与计费详情")[0];
+  if (!details) throw new Error("缺少接口与计费详情");
   await user.click(details);
   expect(screen.getAllByText("https://api.deepseek.com/v1/tools/asr")[0]).toBeVisible();
+  expect(screen.queryByLabelText("每小时价格（元）")).toBeNull();
+  const runtimeLinks = screen.getAllByRole("link", { name: "编辑运行参数" });
+  if (!runtimeLinks[0]) throw new Error("缺少 ASR 参数入口");
+  await user.click(runtimeLinks[0]);
+  const trigger = await screen.findByRole("button", { name: "DeepSeek ASR 编辑参数" });
+  await waitFor(() => expect(trigger).toHaveFocus());
+  await user.click(trigger);
   const rate = await screen.findByRole("textbox", { name: "每小时价格（元）" });
   await user.clear(rate);
   await user.type(rate, "1.2");
@@ -381,9 +390,9 @@ it("统一配置密钥，保存后展开服务，点击保存设置立即发布"
   await screen.findByText("V2 已发布，等待后台切换到新配置。");
   expect(screen.queryByText("有未发布参数")).toBeNull();
   expect(screen.getByText("仍在使用 V1 · 新版本待生效")).toBeVisible();
-  const serviceDetails = screen.getAllByText("接口与运行配置");
-  if (!serviceDetails[1]) throw new Error("缺少 Flash 接口与运行配置");
-  await user.click(serviceDetails[1]);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(trigger).toHaveFocus());
+  await user.click(screen.getByRole("button", { name: "DeepSeek Flash 编辑参数" }));
   await user.click(await screen.findByRole("button", { name: "配置分时价目" }));
   fireEvent.change(screen.getByLabelText("生效时间（北京时间）"), {
     target: { value: "2026-12-01T00:00" },
@@ -401,9 +410,15 @@ it("统一配置密钥，保存后展开服务，点击保存设置立即发布"
   if (!flashConfirm) throw new Error("缺少 Flash 发布确认");
   await user.click(flashConfirm);
   await waitFor(() => expect(flashPublishedCount).toBe(1));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "确认发布运行配置" })).toBeNull(),
+  );
+  await user.keyboard("{Escape}");
+  await user.click(within(settings).getByRole("link", { name: "密钥与服务" }));
+  await screen.findByRole("radio", { name: "Tushare" });
   expect(screen.getAllByText("同花顺 Financial-API").length).toBeGreaterThan(0);
   expect(screen.getAllByText("免费，不计费").length).toBeGreaterThan(0);
-  expect(screen.getByText("配置密钥后可查看接口和运行配置。")).toBeVisible();
+  expect(screen.getByText("港美股只读 · 不计费")).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "Tushare 管理密钥" }));
   await user.type(screen.getByLabelText("Pro Token"), "fake-test-token");
   await user.click(screen.getByRole("button", { name: "保存凭据" }));
@@ -740,7 +755,7 @@ it.each(["discarded", "denied", "updated"])(
     if (mode !== "updated")
       await user.click(await screen.findByRole("button", { name: "返回当前设置" }));
     expect(await screen.findByRole("radio", { name: "同花顺 Financial-API" })).toBeChecked();
-    if (mode !== "updated") expect(screen.getByRole("button", { name: "保存设置" })).toBeDisabled();
+    if (mode !== "updated") expect(screen.queryByRole("button", { name: "保存设置" })).toBeNull();
   },
 );
 
@@ -780,7 +795,7 @@ it("配置状态直达密钥并还焦，轮换时会话变化则清空输入且�
   expect(writes).toBe(0);
   await user.keyboard("{Escape}");
   await waitFor(() => expect(target).toHaveFocus());
-  await user.click(screen.getByRole("link", { name: "返回配置状态" }));
+  await user.click(screen.getByRole("link", { name: "返回系统概况" }));
   expect(await screen.findByRole("link", { name: source })).toHaveFocus();
   expect(JSON.stringify(useLayoutStore.getState())).not.toContain(dummy);
 });

@@ -1,3 +1,4 @@
+import { useNoticeList, noticePageSize } from "./useNoticeList";
 import { billingCheckAdvice, executionCheckAdvice } from "./taskGuidance";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import {
@@ -5,7 +6,6 @@ import {
   skipToken,
   useIsMutating,
   useQueries,
-  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -26,7 +26,6 @@ import { Link, useSearchParams } from "react-router-dom";
 import { isProblemError } from "../api/client";
 import {
   getNotification,
-  listNotifications,
   markNotificationsRead,
   NoticeReadError,
   type NoticeBatchRequest,
@@ -81,8 +80,6 @@ const targetNames = {
   billing: "用量与费用",
   system: "系统巡检",
 };
-const pageSize = 10;
-
 function isEditorial(item: Notice) {
   return item.target === "live" && item.reason.startsWith("EDITORIAL_");
 }
@@ -95,6 +92,10 @@ function validId(id?: string | null) {
 function sourceLink(item: Notice) {
   const id = validId(item.object_id);
   switch (item.target) {
+    case "system":
+      return item.reason.startsWith("MEDIA_SPACE_")
+        ? { to: "/settings/storage", label: "查看存储空间" }
+        : { to: "/settings/health", label: "查看运行健康" };
     case "monitors":
       if (item.object_id === null) return { to: "/live?monitor=all", label: "查看全部监控" };
       if (!id) return "无法定位该监控账号";
@@ -135,7 +136,7 @@ function sourceLink(item: Notice) {
   }
 }
 
-function NoticeSource({ item, inDialog = false }: { item: Notice; inDialog?: boolean }) {
+export function NoticeSource({ item, inDialog = false }: { item: Notice; inDialog?: boolean }) {
   const { setPanel } = usePlatformAuthPanel();
   const link = sourceLink(item);
   if (typeof link === "string") return <span className="text-xs text-muted">{link}</span>;
@@ -341,7 +342,7 @@ function NoticeDetail({
           </div>
         )}
       </DialogBody>
-      {verified && item.target !== "system" && !detail.isFetching && (
+      {verified && !detail.isFetching && (
         <DialogFooter>
           <NoticeSource item={item} inDialog />
         </DialogFooter>
@@ -503,15 +504,8 @@ export default function NotificationsPage() {
 function NotificationList({ range: [filter, scopeLabel] }: { range: (typeof filters)[number] }) {
   const [, setParams] = useSearchParams();
   const { query: health, state, stats, lastCheck } = useNotificationHealth();
-  const list = useInfiniteQuery({
-    queryKey: [...queryKeys.notifications, "list", filter],
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => listNotifications(filter, pageParam, pageSize, signal),
-    getNextPageParam: (page) => page.next_cursor ?? undefined,
-    refetchInterval: 30000,
-    retry: false,
-  });
-  const pagination = useCursorPagination("notifications.page", filter, list, pageSize);
+  const list = useNoticeList(filter);
+  const pagination = useCursorPagination("notifications.page", filter, list, noticePageSize);
   const rows = cursorPageItems(list.data?.pages ?? [], pagination.page);
   const client = useQueryClient();
   function selectFilter(next: NoticeFilter) {

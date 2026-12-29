@@ -83,7 +83,9 @@ export function useBillReturn(origin: unknown, taskId: string) {
     params.size &&
     !(
       params.size === 1 &&
-      (params.get("task")?.toLowerCase() === taskId.toLowerCase() ||
+      (params.get("tab") === "calls" ||
+        params.get("tab") === "unknown" ||
+        params.get("task")?.toLowerCase() === taskId.toLowerCase() ||
         params.get("reservation")?.toLowerCase() === reservation.toLowerCase())
     )
   )

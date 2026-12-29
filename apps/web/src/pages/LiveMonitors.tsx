@@ -46,7 +46,7 @@ const badgeReasons: Record<NonNullable<Monitor["reason"]>, string> = {
 };
 const labels = { LIVE: "直播中", OFFLINE: "未开播", UNKNOWN: "状态未知" };
 
-function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
+export function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
   const detail = m.reason ? reasons[m.reason] : null;
   const badgeText =
     m.reason === "ERROR" && m.next_poll_at

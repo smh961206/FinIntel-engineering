@@ -36,6 +36,7 @@ export function BillingSummary({
         title="用量与费用"
         summary={
           <Button
+            title="切换金额精度和计价来源"
             size="compact"
             variant="ghost"
             aria-pressed={precision === "exact"}
@@ -52,6 +53,7 @@ export function BillingSummary({
       </p>
       <UsageTotals
         precision={precision}
+        foldSources
         budget={data.budget}
         settlements={data.settlements}
         asOf={data.as_of}
@@ -68,7 +70,7 @@ export function BillingSummary({
         </span>
         {!!unknown && showUnknown && (
           <Button size="compact" className="ml-auto" onClick={showUnknown}>
-            在当前范围查待对账
+            查看待核实费用
           </Button>
         )}
       </div>
@@ -80,6 +82,7 @@ export function BillingSummary({
 function groupLabel(row: Total, group: Grouping) {
   const name = row.group_name;
   if (!name) return "归属未确认";
+  if (group === "day") return name;
   if (group === "stage") return taskTitle(name);
   if (group === "attempt") return name === "first" ? "首次尝试" : "重试";
   if (group === "model") return [row.group_id, name].filter(Boolean).join(" · ");
@@ -172,6 +175,7 @@ export function UsageBreakdown({
           onChange={(event) => onChange(event.target.value as Grouping)}
         >
           <option value="">按用途汇总</option>
+          <option value="day">按日趋势</option>
           <option value="model">按模型</option>
           <option value="creator">按博主</option>
           <option value="content">按场次或作品</option>
@@ -194,26 +198,78 @@ export function UsageBreakdown({
           每小时费用按本次筛选的已结算业务金额，除以当前整场报告冻结的有效音频小时。重叠和缺口已扣除，重试不重复计算时长。
         </p>
       )}
-      {grouping && page && page.total_count > 0 && (
-        <div className="app-scrollbar max-h-80 divide-y divide-border overflow-y-auto border-t border-border">
-          {page.groups?.length ? (
-            page.groups.map((row) => (
-              <AmountRow
-                precision={precision}
-                key={JSON.stringify([row.purpose, row.currency, row.group_id, row.group_name])}
-                row={row}
-                grouping={grouping}
-              />
-            ))
-          ) : (
-            <p className="py-2 text-xs text-secondary">未取得分组结果。</p>
-          )}
+      {grouping === "day" && page?.groups?.length ? (
+        <div className="space-y-2 border-t border-border py-3">
+          <p className="text-xs text-secondary">
+            每日已结算金额 · 各币种和用途独立比较，仅列有记录的日期
+          </p>
+          {page.groups.map((row) => {
+            const max = Math.max(
+              0,
+              ...(page.groups ?? [])
+                .filter((other) => other.currency === row.currency && other.purpose === row.purpose)
+                .map((other) => Number(other.amount)),
+            );
+            return (
+              <div
+                className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 text-xs"
+                key={JSON.stringify([row.purpose, row.currency, row.group_id])}
+              >
+                <span>
+                  {groupLabel(row, "day")} · {usagePurposes[row.purpose]} · {row.currency}
+                </span>
+                <span className="tabular-nums">
+                  {row.amount === null
+                    ? "暂无已结算金额"
+                    : formatMoney(row.amount, row.currency, precision)}
+                </span>
+                {row.amount !== null && max > 0 && (
+                  <div
+                    aria-hidden
+                    className="col-span-2 h-1.5 overflow-hidden rounded-full bg-surface-muted"
+                  >
+                    <div
+                      className="h-full rounded-full bg-accent"
+                      style={{ width: String((Math.max(0, Number(row.amount)) / max) * 100) + "%" }}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
           {page.groups_truncated && (
-            <p className="py-2 text-xs text-secondary">
-              仅展示前 30 组，按币种、金额排序。合计包含全部匹配项，可缩小范围查看。
+            <p className="text-xs text-secondary">
+              仅展示最近 30 组。合计包含全部匹配项，可缩小范围查看。
             </p>
           )}
         </div>
+      ) : (
+        grouping &&
+        page &&
+        page.total_count > 0 && (
+          <div className="app-scrollbar max-h-80 divide-y divide-border overflow-y-auto border-t border-border">
+            {page.groups?.length ? (
+              page.groups.map((row) => (
+                <AmountRow
+                  precision={precision}
+                  key={JSON.stringify([row.purpose, row.currency, row.group_id, row.group_name])}
+                  row={row}
+                  grouping={grouping}
+                />
+              ))
+            ) : (
+              <p className="py-2 text-xs text-secondary">未取得分组结果。</p>
+            )}
+            {page.groups_truncated && (
+              <p className="py-2 text-xs text-secondary">
+                {grouping === "day"
+                  ? "仅展示最近 30 组，按调用日期倒序。"
+                  : "仅展示前 30 组，按币种、金额排序。"}
+                合计包含全部匹配项，可缩小范围查看。
+              </p>
+            )}
+          </div>
+        )
       )}
     </div>
   );

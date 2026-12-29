@@ -107,6 +107,15 @@ export function ServiceDetails({
               </Link>
             </DialogClose>
           </section>
+          <DialogClose asChild>
+            <Link
+              to="/settings/health"
+              className="inline-flex items-center text-sm font-medium text-accent hover:underline pointer-coarse:min-h-11"
+            >
+              查看运行健康
+              <ChevronRight aria-hidden className="size-4" />
+            </Link>
+          </DialogClose>
           <section aria-label="基础服务" className="border-t border-border pt-4">
             <div className="mb-1 flex items-center justify-between gap-2 text-sm font-medium">
               <h3>基础服务</h3>
@@ -121,45 +130,7 @@ export function ServiceDetails({
             )}
             {health && (
               <div>
-                {pagination.items.map(({ name, status }) => {
-                  const ok = status === "ok" || status.startsWith("ok:");
-                  const mode = name === "runtime" ? runtimeMode(health) : null;
-                  const label = ok
-                    ? "正常"
-                    : status.startsWith("ready:")
-                      ? "就绪"
-                      : mode === "auth"
-                        ? "平台授权"
-                        : mode === "fake"
-                          ? "模拟环境"
-                          : "查看详情";
-                  return (
-                    <details key={name} className="group border-b border-border last:border-0">
-                      <summary className="flex cursor-pointer list-none items-center gap-1 py-2.5 text-sm text-secondary hover:text-ink">
-                        <span className="mr-auto truncate">{componentNames[name] ?? name}</span>
-                        <span
-                          className={cn(
-                            "shrink-0 text-xs",
-                            ok || label === "就绪"
-                              ? "text-success"
-                              : label === "查看详情"
-                                ? "text-warning"
-                                : "text-secondary",
-                          )}
-                        >
-                          {label}
-                        </span>
-                        <ChevronRight
-                          className="size-3.5 shrink-0 text-muted group-open:rotate-90"
-                          aria-hidden
-                        />
-                      </summary>
-                      <p className="mb-2 break-all rounded-md bg-surface-muted p-2 font-mono text-xs text-secondary">
-                        {name} · {status}
-                      </p>
-                    </details>
-                  );
-                })}
+                <ServiceComponents items={pagination.items} health={health} />
                 {!health.components.length && <p className="text-sm text-muted">暂无组件信息</p>}
               </div>
             )}
@@ -171,4 +142,49 @@ export function ServiceDetails({
       </DialogContent>
     </Dialog>
   );
+}
+
+export function ServiceComponents({
+  items,
+  health,
+}: {
+  items: Health["components"];
+  health: Health;
+}) {
+  return items.map(({ name, status }) => {
+    const ok = status === "ok" || status.startsWith("ok:");
+    const mode = name === "runtime" ? runtimeMode(health) : null;
+    const label = ok
+      ? "正常"
+      : status.startsWith("ready:")
+        ? "就绪"
+        : mode === "auth"
+          ? "平台授权"
+          : mode === "fake"
+            ? "模拟环境"
+            : "查看详情";
+    return (
+      <details key={name} className="group border-b border-border last:border-0">
+        <summary className="flex cursor-pointer list-none items-center gap-1 py-2.5 text-sm text-secondary hover:text-ink">
+          <span className="mr-auto truncate">{componentNames[name] ?? name}</span>
+          <span
+            className={cn(
+              "shrink-0 text-xs",
+              ok || label === "就绪"
+                ? "text-success"
+                : label === "查看详情"
+                  ? "text-warning"
+                  : "text-secondary",
+            )}
+          >
+            {label}
+          </span>
+          <ChevronRight className="size-3.5 shrink-0 text-muted group-open:rotate-90" aria-hidden />
+        </summary>
+        <p className="mb-2 break-all rounded-md bg-surface-muted p-2 font-mono text-xs text-secondary">
+          {name} · {status}
+        </p>
+      </details>
+    );
+  });
 }

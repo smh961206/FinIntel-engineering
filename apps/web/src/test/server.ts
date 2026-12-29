@@ -22,6 +22,54 @@ const credentialErrors: Record<string, string | null> = {
 };
 
 export const handlers = [
+  http.get("*/api/v1/system/overview", ({ request }) =>
+    HttpResponse.json({
+      limits: {
+        recordings: 4,
+        asr_per_session: 2,
+        timeline_per_session: 1,
+        retry_max_attempts: 3,
+        heartbeat_seconds: 5,
+        lease_timeout_seconds: 30,
+        retention_days: 7,
+        asr_temp_hours: 24,
+        keep_images: true,
+        keep_text: true,
+        protect_pending: true,
+        daily_keep: 7,
+        weekly_keep: 4,
+        include_av: false,
+        rpo_hours_target: 24,
+        rto_hours_target: 2,
+      },
+      checked_at: new Date().toISOString(),
+      space: null,
+      backup: null,
+      restore: null,
+      last_backup_at: null,
+      changes: [],
+      media:
+        new URL(request.url).searchParams.get("include_media") === "true"
+          ? { total: 0, held: 0, video: 0, image: 0, audio: 0, other: 0 }
+          : null,
+    }),
+  ),
+  http.get("*/api/v1/system/access", () =>
+    HttpResponse.json({
+      created_at: "2026-12-29T01:00:00Z",
+      checked_at: "2026-12-29T01:30:00Z",
+      idle_expires_at: "2026-12-29T02:00:00Z",
+      absolute_expires_at: "2026-12-29T13:00:00Z",
+      password_authenticated: true,
+      password_required: true,
+      lan_enabled: false,
+      remote_enabled: false,
+      cookie_secure: true,
+      other_sessions: 1,
+      recent_activity: ["2026-12-29T01:20:00Z"],
+    }),
+  ),
+  http.get("*/api/v1/system/platform-history", () => HttpResponse.json({ items: [] })),
   http.get("*/api/v1/external-services", () => HttpResponse.json(externalServicesFixture)),
   http.get("*/api/v1/external-services/runtime-config", () => HttpResponse.json([])),
   http.get("*/api/v1/external-services/versions", () =>

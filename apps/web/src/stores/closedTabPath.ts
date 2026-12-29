@@ -1,6 +1,6 @@
 import { readUsageScope, usageKeys, usageReturn } from "../pages/promptUsage";
 import { readTaskFilters, taskFilterKeys } from "../pages/taskFilters";
-import { readServiceTarget } from "../components/settingsNavigation";
+import { readServiceTarget, settingsSections } from "../components/settingsNavigation";
 import { navigationItems } from "../components/navigation";
 import { taskStateLabels } from "../components/taskStatus";
 import { readOverviewRange } from "../pages/live/overviewRange";
@@ -21,7 +21,7 @@ const details = new Set([
   "reports",
   "predictions",
 ]);
-const settings = new Set(["/settings/status", "/settings/providers", "/settings/billing"]);
+const settings = new Set<string>(settingsSections.map(({ key }) => "/settings/" + key));
 const uuid = (value: string | null) => Boolean(readSessionFilter(value));
 
 // 总览和普通「进行中」共用任务列表，只有显式来源才能隔离普通筛选。
@@ -56,9 +56,17 @@ export function canReopenTab(path: string): boolean {
     return (
       params.size === 1 && ["all", "unread", "active", "resolved"].includes(get("filter") ?? "")
     );
-  if (page === "/settings/providers") return !!readServiceTarget(params);
+  if (page === "/settings/providers" || page === "/settings/runtime")
+    return !!readServiceTarget(params);
+  if (page === "/settings/storage") return query === "tab=backups";
+  if (page === "/settings/platforms")
+    return query === "platform=bilibili" || query === "platform=douyin";
   if (page === "/settings/billing")
-    return params.size === 1 && (uuid(get("task")) || uuid(get("reservation")));
+    return (
+      query === "tab=calls" ||
+      query === "tab=unknown" ||
+      (params.size === 1 && (uuid(get("task")) || uuid(get("reservation"))))
+    );
   if (page === "/live")
     return (
       !!readOverviewRange(params) ||

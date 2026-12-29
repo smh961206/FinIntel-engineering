@@ -6,6 +6,8 @@ import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { EmptyState } from "../../components/states";
 import { PanelTitle } from "../../components/PanelHeader";
 import { BillingSummary, UsageBreakdown, type Grouping } from "./BillingSummary";
+import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
+import { BillingAnalysis } from "./BillingAnalysis";
 import { BillEvidence } from "./BillEvidence";
 import { formatUsage } from "../../lib/usage";
 import { measureToolbar } from "../../lib/stickyOffset";
@@ -103,10 +105,22 @@ function TaskCell({ item }: { item: ServiceUsage }) {
   );
 }
 
-function UsageRecords({ data, fresh }: { data: ExternalServicesState; fresh: boolean }) {
+function UsageRecords({
+  data,
+  unknown,
+  precision,
+  toggle,
+}: {
+  data: ExternalServicesState;
+  unknown: boolean;
+  precision: DisplayPrecision;
+  toggle: () => void;
+}) {
   const client = useQueryClient();
-  const [precision, setPrecision] = useState<DisplayPrecision>("compact");
-  const [saved, saveFilters] = useTabState("services.usage.filters", initialUsageFilters);
+  const [saved, saveFilters] = useTabState(
+    unknown ? "services.usage.unresolved.filters" : "services.usage.filters",
+    initialUsageFilters,
+  );
   const [ordinaryPage] = useTabState(ordinaryPageKey, { page: 0 });
   const [scoped, saveScoped] = useTabState("services.usage.scope", {
     source: "",
@@ -118,7 +132,10 @@ function UsageRecords({ data, fresh }: { data: ExternalServicesState; fresh: boo
   const origin: unknown = location.state;
   const focus = billFocus(origin);
   const [notFound, setNotFound] = useState("");
-  const [grouping, setGrouping] = useTabState<Grouping>("services.usage.grouping", "");
+  const [grouping, setGrouping] = useTabState<Grouping>(
+    unknown ? "services.usage.unresolved.grouping" : "services.usage.grouping",
+    "",
+  );
   const reservation = url.get("reservation");
   const source = (reservation ?? url.get("task"))?.toLowerCase() ?? null;
   const scopeKey =
@@ -142,6 +159,7 @@ function UsageRecords({ data, fresh }: { data: ExternalServicesState; fresh: boo
     next.delete("reservation");
     next.delete("task");
     if (validSource && !restorePrevious) saveFilters(filters);
+    if (!next.size) next.set("tab", "calls");
     setUrl(next, { replace: true });
   }
   const { dates, search, provider, kind, state } = filters;
@@ -161,7 +179,7 @@ function UsageRecords({ data, fresh }: { data: ExternalServicesState; fresh: boo
     ...(kind && {
       task_kind: billableTaskKindGroups.find((group) => group.id === kind)?.kinds.join(",") ?? kind,
     }),
-    ...(state && { state }),
+    ...(unknown ? { state: "unknown" as const } : state ? { state } : {}),
   };
   const clearable = hasUsageFilters(filters);
   const size = 10;
@@ -175,7 +193,11 @@ function UsageRecords({ data, fresh }: { data: ExternalServicesState; fresh: boo
     refetchInterval: 10000,
   });
   const pagination = useCursorPagination(
-    scopeKey ? "services.usage.scope.page" : ordinaryPageKey,
+    scopeKey
+      ? "services.usage.scope.page"
+      : unknown
+        ? "services.usage.unresolved.page"
+        : ordinaryPageKey,
     JSON.stringify(scopeKey ? [scopeKey, params] : params),
     usage,
     size,
@@ -185,16 +207,18 @@ function UsageRecords({ data, fresh }: { data: ExternalServicesState; fresh: boo
   const field = reservation !== null ? "reservation_id" : "task_id";
   const originalTask = reservation ? reservationTask(origin, reservation) : null;
   const mismatch =
-    source !== null &&
-    visible?.pages.some((page) =>
-      page.items.some(
-        (item) =>
-          item[field]?.toLowerCase() !== source ||
-          (originalTask &&
-            item.task_id &&
-            item.task_id.toLowerCase() !== originalTask.toLowerCase()),
-      ),
-    );
+    (unknown &&
+      visible?.pages.some((page) => page.items.some((item) => item.state !== "unknown"))) ||
+    (source !== null &&
+      visible?.pages.some((page) =>
+        page.items.some(
+          (item) =>
+            item[field]?.toLowerCase() !== source ||
+            (originalTask &&
+              item.task_id &&
+              item.task_id.toLowerCase() !== originalTask.toLowerCase()),
+        ),
+      ));
   const records = mismatch ? undefined : visible;
   const rows = records?.pages[pagination.page]?.items ?? [];
   // 只在首次进入指定范围时显示明细。慢请求和定时刷新不能打断用户筛选。
@@ -264,30 +288,26 @@ function UsageRecords({ data, fresh }: { data: ExternalServicesState; fresh: boo
   ];
   return (
     <>
-      <BillingSummary
-        precision={precision}
-        onToggle={() => setPrecision(precision === "exact" ? "compact" : "exact")}
-        data={data}
-        fresh={fresh}
-        showUnknown={
-          state === "unknown"
-            ? undefined
-            : () => {
-                setFilters({ ...filters, state: "unknown" });
-                stateFilter.current?.focus();
-              }
-        }
-      />
       <section aria-label="调用记录" className="surface-panel relative overflow-clip">
         <PanelTitle
           icon={Activity}
-          title="调用记录"
+          title={unknown ? "待核实费用" : "调用记录"}
           summary={
-            records ? (
-              <span className="text-xs tabular-nums text-secondary">
-                共 {records.pages[0]?.total_count ?? 0} 笔
-              </span>
-            ) : null
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="compact"
+                variant="ghost"
+                aria-pressed={precision === "exact"}
+                onClick={toggle}
+              >
+                {precision === "exact" ? "简洁显示" : "查看精确值"}
+              </Button>
+              {records ? (
+                <span className="text-xs tabular-nums text-secondary">
+                  共 {records.pages[0]?.total_count ?? 0} 笔
+                </span>
+              ) : null}
+            </div>
           }
         />
         <div ref={measureToolbar} className="list-toolbar grid gap-2">
@@ -365,20 +385,34 @@ function UsageRecords({ data, fresh }: { data: ExternalServicesState; fresh: boo
                 </option>
               ))}
             </Select>
-            <Select
-              ref={stateFilter}
-              aria-label="结算状态"
-              value={state}
-              onChange={(e) => setFilters({ ...filters, state: e.target.value as typeof state })}
-            >
-              <option value="">全部状态</option>
-              {Object.entries(stateNames).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-            <div className="col-span-2 flex items-center justify-end gap-2 @md:col-span-3">
+            {!unknown && (
+              <Select
+                ref={stateFilter}
+                aria-label="结算状态"
+                value={state}
+                onChange={(e) => setFilters({ ...filters, state: e.target.value as typeof state })}
+              >
+                <option value="">全部状态</option>
+                {Object.entries(stateNames).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            )}
+            <div className="col-span-2 flex flex-wrap items-center justify-end gap-2 @md:col-span-3">
+              {!unknown && !!data.unknown_calls && state !== "unknown" && (
+                <Button
+                  size="compact"
+                  variant="ghost"
+                  onClick={() => {
+                    setFilters({ ...filters, state: "unknown" });
+                    stateFilter.current?.focus();
+                  }}
+                >
+                  在当前范围查待对账
+                </Button>
+              )}
               {clearable && (
                 <Button
                   size="compact"
@@ -401,7 +435,9 @@ function UsageRecords({ data, fresh }: { data: ExternalServicesState; fresh: boo
           </div>
         </div>
         <p className="px-4 pt-3 text-xs leading-5 text-secondary">
-          按北京时间的调用日期筛选，与入账日期可能不同。缓存已包含在输入 Token 中。
+          {unknown
+            ? billingCheckAdvice
+            : "按北京时间的调用日期筛选，与入账日期可能不同。缓存已包含在输入 Token 中。"}
         </p>
         {notFound === visit && records && (
           <p role="status" className="px-4 pt-3 text-sm text-warning">
@@ -409,18 +445,29 @@ function UsageRecords({ data, fresh }: { data: ExternalServicesState; fresh: boo
           </p>
         )}
         {grouping || data.settlements || records?.pages[0]?.totals?.length ? (
-          <UsageBreakdown
-            precision={precision}
-            page={searching ? undefined : records?.pages[0]}
-            grouping={grouping}
-            onChange={setGrouping}
-          />
+          <details className="text-sm">
+            <summary className="mx-4 mt-1 cursor-pointer py-2 text-xs font-medium text-accent pointer-coarse:min-h-11">
+              查看筛选范围合计与分组
+            </summary>
+            <UsageBreakdown
+              precision={precision}
+              page={searching ? undefined : records?.pages[0]}
+              grouping={grouping}
+              onChange={setGrouping}
+            />
+          </details>
         ) : null}
         {(mismatch || (usage.isError && (!records || !usage.isFetchNextPageError))) && (
           <div className="px-4 py-3">
             <ReadFailure
               name="调用记录"
-              message={mismatch ? "调用记录与来源编号不匹配，请重试或移除范围。" : undefined}
+              message={
+                mismatch
+                  ? unknown
+                    ? "记录包含其他结算状态，请重新核对。"
+                    : "调用记录与来源编号不匹配，请重试或移除范围。"
+                  : undefined
+              }
               stale={!!records}
               retrying={usage.isFetching}
               retry={() => void usage.refetch()}
@@ -534,7 +581,7 @@ function UsageRecords({ data, fresh }: { data: ExternalServicesState; fresh: boo
                               {formatMoney(item.estimated_amount, item.currency, precision)}
                             </p>
                           )}
-                          {item.state === "unknown" && (
+                          {!unknown && item.state === "unknown" && (
                             <p className="mt-1 whitespace-normal text-xs text-warning">
                               {billingCheckAdvice}
                             </p>
@@ -550,7 +597,13 @@ function UsageRecords({ data, fresh }: { data: ExternalServicesState; fresh: boo
               ) : (
                 <EmptyState
                   compact
-                  title={source || clearable ? "没有匹配的调用记录" : "暂无真实外部服务费用记录。"}
+                  title={
+                    source || clearable
+                      ? "没有匹配的调用记录"
+                      : unknown
+                        ? "暂无待核实费用。"
+                        : "暂无真实外部服务费用记录。"
+                  }
                   action={
                     source ? (
                       <TaskReturn taskId={reservation ? originalTask : source} />
@@ -579,7 +632,29 @@ function UsageRecords({ data, fresh }: { data: ExternalServicesState; fresh: boo
   );
 }
 
+const tabs = [
+  ["summary", "费用概览"],
+  ["calls", "调用明细"],
+  ["unknown", "待核实费用"],
+] as const;
+
 export function BillingPage() {
+  const [url, setUrl] = useSearchParams();
+  const focus = billFocus(useLocation().state);
+  const scoped = url.has("task") || url.has("reservation");
+  const tab = scoped
+    ? "calls"
+    : url.get("tab") === "unknown"
+      ? "unknown"
+      : url.get("tab") === "calls" || url.get("from") === "notice" || focus
+        ? "calls"
+        : "summary";
+  const [precision, setPrecision] = useState<DisplayPrecision>("compact");
+  const toggle = () => setPrecision(precision === "exact" ? "compact" : "exact");
+  function choose(next: (typeof tabs)[number][0]) {
+    if (next === tab) return;
+    setUrl(next === "summary" ? {} : { tab: next }, { replace: true });
+  }
   const query = useQuery({
     queryKey: root,
     queryFn: ({ signal }) => loadExternalServices(signal),
@@ -610,7 +685,38 @@ export function BillingPage() {
           retrying={query.isFetching}
         />
       )}
-      <UsageRecords data={data} fresh={query.isSuccess && !query.isPaused} />
+      <ContentTabs aria-label="用量与费用">
+        {tabs.map(([key, title]) => (
+          <ContentTab
+            key={key}
+            active={tab === key}
+            className="px-1.5 text-xs sm:px-2.5 sm:text-sm pointer-coarse:min-h-11"
+            onClick={() => choose(key)}
+          >
+            {title}
+          </ContentTab>
+        ))}
+      </ContentTabs>
+      {tab === "summary" ? (
+        <>
+          <BillingSummary
+            precision={precision}
+            onToggle={toggle}
+            data={data}
+            fresh={query.isSuccess && !query.isPaused}
+            showUnknown={() => choose("unknown")}
+          />
+          <BillingAnalysis precision={precision} />
+        </>
+      ) : (
+        <UsageRecords
+          key={tab}
+          data={data}
+          unknown={tab === "unknown"}
+          precision={precision}
+          toggle={toggle}
+        />
+      )}
     </div>
   );
 }

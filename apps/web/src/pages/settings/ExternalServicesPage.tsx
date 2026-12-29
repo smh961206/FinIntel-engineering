@@ -1,8 +1,7 @@
 import { DraftRecovery } from "../../components/DraftRecovery";
-import { measureEditor } from "../../lib/stickyOffset";
+import { RuntimePage } from "./RuntimePage";
 import { DraftDiscardAction, DraftDiscardConfirmation } from "../../components/DraftDiscard";
 import { useSaveShortcut } from "../../lib/useSaveShortcut";
-import { PanelHeading } from "../../components/PanelHeader";
 import { VersionedEditorHeader } from "../../components/VersionedEditorHeader";
 import { VersionHistoryTag } from "../../components/VersionHistoryTag";
 import { VersionRollbackButton } from "../../components/VersionRollbackButton";
@@ -12,12 +11,10 @@ import { usePagination } from "../../lib/usePagination";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   TriangleAlert,
-  Bot,
+  ChevronDown,
   ChartCandlestick,
   ArrowLeft,
-  Database,
   CircleAlert,
-  History,
   Save,
   Check,
 } from "lucide-react";
@@ -206,7 +203,9 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
       setMissed(location.key);
       return;
     }
-    if (target.parentElement instanceof HTMLDetailsElement) target.parentElement.open = true;
+    for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+      if (parent instanceof HTMLDetailsElement) parent.open = true;
+    }
     target.focus({ preventScroll: true });
     target.scrollIntoView({ block: "center" });
   }, [serviceTarget, location.key, targetLoading, restore, confirmed]);
@@ -259,6 +258,7 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
       setPreview(null);
       setDraft(null);
       setNotice("设置已保存并发布为 V" + String(version.revision) + "，已有调用记录保留。");
+      void client.invalidateQueries({ queryKey: ["system", "overview"] });
       await client.invalidateQueries({ queryKey: root });
     },
   });
@@ -377,212 +377,205 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   const longbridge = data.catalog.find((service) => service.key === "longbridge.financial");
   return (
     <div ref={workspace} className="@container space-y-4">
-      <section ref={measureEditor} className="editor-toolbar surface-panel p-4">
-        <VersionedEditorHeader
-          icon={History}
-          title="调用策略"
-          badges={
-            <>
-              <VersionHistoryTag
-                ref={historyTrigger}
-                tone={
-                  displayed.state === "published"
-                    ? "success"
-                    : displayed.state === "draft"
-                      ? "warning"
-                      : "neutral"
-                }
-                label={`${statusLabels[displayed.state]} V${displayed.revision}`}
-                expanded={historyOpen}
-                onClick={() => setHistoryOpen(true)}
-              />
-              {saved && (
-                <DraftDiscardAction
-                  revision={saved.revision}
-                  disabled={!!working?.dirty || pending}
-                  title={working?.dirty ? "请先保存或放弃未保存的修改" : undefined}
-                  onClick={() => confirmDiscard(saved.revision)}
-                />
-              )}
-              {working?.dirty && <Badge className="text-warning">未保存修改</Badge>}
-            </>
-          }
-          description={
-            working?.dirty ? undefined : "保存设置时同时发布 A 股来源，密钥和运行参数单独管理。"
-          }
-          status={
-            <div className="flex flex-wrap items-center gap-2">
-              {working?.dirty ? (
-                <p role="status" className="text-xs text-warning">
-                  已修改 A 股来源。保存并发布后用于新请求。
-                </p>
-              ) : preview?.state === "retired" ? (
-                <p className="text-xs text-secondary">当前为历史版本 V{preview.revision}。</p>
-              ) : saved ? (
-                <p role="status" className="text-xs text-secondary">
-                  草稿 V{saved.revision} 已保存，当前仍使用已发布 V{published.revision}
-                  。点击保存设置可重试发布。
-                </p>
-              ) : null}
-              {preview?.state === "retired" && (
-                <VersionRollbackButton
-                  targetRevision={preview.revision}
-                  effect="新请求使用该版本，已有调用记录保留。"
-                  disabled={pending}
-                  disabledReason={pending ? "请等待当前操作完成" : undefined}
-                  onRollback={rollbackVersion}
-                />
-              )}
-            </div>
-          }
-          actions={
-            <>
-              {fromStatus && serviceTarget && (
-                <Button asChild variant="ghost" size="compact">
-                  <Link to="/settings/status" state={{ configTarget: serviceTarget }}>
-                    <ArrowLeft aria-hidden />
-                    返回配置状态
-                  </Link>
-                </Button>
-              )}
-              {working?.dirty && (
-                <Button
-                  disabled={pending}
-                  onClick={() =>
-                    discardThen(() => {
-                      setDraft(null);
-                      setNotice("");
-                      saving.reset();
-                      publishing.reset();
-                    })
-                  }
-                >
-                  放弃修改
-                </Button>
-              )}
-              <Button
-                ref={saveButton}
-                variant="primary"
-                disabled={!(working?.dirty || saved) || pending || stale || !!preview}
-                loading={pending}
-                onClick={() => {
-                  if (working?.dirty) saving.mutate(working);
-                  else if (saved) publishing.mutate(saved);
-                }}
-              >
-                <Save aria-hidden />
-                保存设置
-              </Button>
-            </>
-          }
-        />
-        {stale && (
-          <p role="alert" className="mt-3 text-sm text-warning">
-            设置已在其他页面更新，请放弃修改后重新编辑。
-          </p>
-        )}
-        {notice && (
-          <p role="status" className="mt-3 feedback-success">
-            {notice}
-          </p>
-        )}
-        {(saving.error || publishing.error) && (
-          <p role="alert" className="mt-2 text-sm text-danger">
-            {publishing.error ? "发布未确认，请核对最新版本。" : "草稿未保存。"}
-            {(saving.error ?? publishing.error)?.message}
-          </p>
-        )}
-      </section>
+      {fromStatus && serviceTarget && (
+        <Button asChild variant="ghost" size="compact">
+          <Link to="/settings/status" state={{ configTarget: serviceTarget }}>
+            <ArrowLeft aria-hidden />
+            返回系统概况
+          </Link>
+        </Button>
+      )}
       {((searchParams.has("service") && !serviceTarget) || missed === location.key) && (
         <p role="alert" className="text-sm text-warning">
           无法定位该服务，请核对目录和凭据状态。
         </p>
       )}
       <section aria-label="密钥与服务" className="surface-panel overflow-clip">
-        <div className="border-b border-border px-4 py-3">
-          <PanelHeading icon={Bot}>DeepSeek</PanelHeading>
-        </div>
         <div className="px-4">
           <DeepSeekCredentialCard data={data} />
         </div>
-        {shared?.credential_configured ? (
-          <div className="divide-y divide-border border-t border-border">
-            {deepseekServices.map((service) => (
-              <ServiceDetails
-                key={service.key}
-                service={service}
-                data={data}
-                credential={
-                  shared.published_revision
-                    ? "共享密钥 V" + String(shared.published_revision)
-                    : "版本待确认"
-                }
-                readiness={readiness.find((item) => item.target === service.key)}
-              />
-            ))}
-          </div>
-        ) : (
-          <p className="border-t border-border px-4 py-3 text-xs text-secondary">
-            {shared
-              ? "配置 DeepSeek 密钥后，可展开查看各项服务。"
-              : "凭据状态尚未确认，暂不显示服务配置。"}
-          </p>
+        {deepseekServices.length > 0 && (
+          <details className="group border-t border-border">
+            <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-4 py-2 text-sm text-secondary hover:bg-surface-muted">
+              <span>服务与计费详情 · {deepseekServices.length} 项</span>
+              <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+            </summary>
+            <div className="divide-y divide-border border-t border-border">
+              {deepseekServices.map((service) => (
+                <ServiceDetails
+                  key={service.key}
+                  service={service}
+                  data={data}
+                  credential={
+                    !shared
+                      ? "状态未知"
+                      : shared.credential_configured
+                        ? shared.published_revision
+                          ? "共享密钥 V" + String(shared.published_revision)
+                          : "版本待确认"
+                        : "未配置"
+                  }
+                  readiness={readiness.find((item) => item.target === service.key)}
+                />
+              ))}
+            </div>
+          </details>
         )}
       </section>
-
-      <section className="surface-panel overflow-clip">
-        <div className="border-b border-border px-4 py-3">
-          <PanelHeading icon={ChartCandlestick}>财经数据</PanelHeading>
-          <p className="mt-1 text-xs text-secondary">
-            A 股在同花顺 Financial-API 与 Tushare 中二选一。Longbridge 独立用于港美股。
-          </p>
+      <section className="surface-panel">
+        <div className="px-4 py-3">
+          <VersionedEditorHeader
+            icon={ChartCandlestick}
+            title="财经数据"
+            badges={
+              <>
+                <VersionHistoryTag
+                  ref={historyTrigger}
+                  tone={
+                    displayed.state === "published"
+                      ? "success"
+                      : displayed.state === "draft"
+                        ? "warning"
+                        : "neutral"
+                  }
+                  label={`${statusLabels[displayed.state]} V${displayed.revision}`}
+                  expanded={historyOpen}
+                  onClick={() => setHistoryOpen(true)}
+                />
+                {saved && (
+                  <DraftDiscardAction
+                    revision={saved.revision}
+                    disabled={!!working?.dirty || pending}
+                    title={working?.dirty ? "请先保存或放弃未保存的修改" : undefined}
+                    onClick={() => confirmDiscard(saved.revision)}
+                  />
+                )}
+                {working?.dirty && <Badge className="text-warning">未保存修改</Badge>}
+              </>
+            }
+            status={
+              <div className="flex flex-wrap items-center gap-2">
+                {working?.dirty ? (
+                  <p role="status" className="text-xs text-warning">
+                    已修改 A 股来源。保存并发布后用于新请求。
+                  </p>
+                ) : preview?.state === "retired" ? (
+                  <p className="text-xs text-secondary">当前为历史版本 V{preview.revision}。</p>
+                ) : saved ? (
+                  <p role="status" className="text-xs text-secondary">
+                    草稿 V{saved.revision} 已保存，当前仍使用已发布 V{published.revision}
+                    。点击保存设置可重试发布。
+                  </p>
+                ) : null}
+                {preview?.state === "retired" && (
+                  <VersionRollbackButton
+                    targetRevision={preview.revision}
+                    effect="新请求使用该版本，已有调用记录保留。"
+                    disabled={pending}
+                    disabledReason={pending ? "请等待当前操作完成" : undefined}
+                    onRollback={rollbackVersion}
+                  />
+                )}
+              </div>
+            }
+            actions={
+              (working?.dirty || saved) &&
+              !preview && (
+                <>
+                  {working?.dirty && (
+                    <Button
+                      disabled={pending}
+                      onClick={() =>
+                        discardThen(() => {
+                          setDraft(null);
+                          setNotice("");
+                          saving.reset();
+                          publishing.reset();
+                        })
+                      }
+                    >
+                      放弃修改
+                    </Button>
+                  )}
+                  <Button
+                    ref={saveButton}
+                    variant="primary"
+                    disabled={pending || stale}
+                    loading={pending}
+                    onClick={() => {
+                      if (working?.dirty) saving.mutate(working);
+                      else if (saved) publishing.mutate(saved);
+                    }}
+                  >
+                    <Save aria-hidden />
+                    保存设置
+                  </Button>
+                </>
+              )
+            }
+          />
+          {stale && (
+            <p role="alert" className="mt-3 text-sm text-warning">
+              设置已在其他页面更新，请放弃修改后重新编辑。
+            </p>
+          )}
+          {notice && (
+            <p role="status" className="mt-3 feedback-success">
+              {notice}
+            </p>
+          )}
+          {(saving.error || publishing.error) && (
+            <p role="alert" className="mt-2 text-sm text-danger">
+              {publishing.error ? "发布未确认，请核对最新版本。" : "草稿未保存。"}
+              {(saving.error ?? publishing.error)?.message}
+            </p>
+          )}
         </div>
-        <fieldset className="min-w-0 px-4 py-4" disabled={preview !== null || pending}>
-          <legend>
-            <PanelHeading as="span" icon={Database} className="text-sm">
-              A 股数据源（必选其一）
-            </PanelHeading>
-          </legend>
-          <div className="mt-3 grid gap-3 @xl:grid-cols-2">
+        <fieldset
+          className="min-w-0 border-t border-border px-4 pb-1"
+          disabled={preview !== null || pending}
+        >
+          <legend className="sr-only">A 股数据源（必选其一）</legend>
+          <p className="pt-3 text-xs text-secondary">A 股数据源 · 选择一家，保存后生效</p>
+          <div className="divide-y divide-border">
             {(["hithink", "tushare"] as const).map((source) => {
               const service = data.catalog.find((entry) => entry.provider === source);
               if (!service) return null;
-              const configured = financial?.find((item) => item.provider === source)?.revision;
+              const revision = financial?.find((item) => item.provider === source)?.revision;
               return (
-                <div
-                  key={source}
-                  className={`rounded-lg border px-3 ${selected === source ? "border-accent bg-accent/5" : "border-border"}`}
-                >
-                  <label className="flex min-w-0 cursor-pointer items-center gap-3 py-3">
-                    <input
-                      type="radio"
-                      name="a-share-provider"
-                      value={source}
-                      aria-label={service.name}
-                      className="size-4 shrink-0 accent-accent"
-                      checked={selected === source}
-                      onChange={() => update({ ...policy, a_share_provider: source })}
-                    />
-                    <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium">
-                      {service.name}
-                      {source === data.a_share_provider && <Badge>当前 A 股来源</Badge>}
-                      {source === selected && source !== data.a_share_provider && (
-                        <StatusBadge tone="warning">待保存</StatusBadge>
-                      )}
-                      <Badge>{billingNote(source)}</Badge>
-                    </span>
-                  </label>
-                  <div className="border-t border-border py-2.5">
+                <div key={source} className="py-2">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <label className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2">
+                      <input
+                        type="radio"
+                        name="a-share-provider"
+                        value={source}
+                        aria-label={service.name}
+                        className="size-4 shrink-0 accent-accent"
+                        checked={selected === source}
+                        onChange={() => update({ ...policy, a_share_provider: source })}
+                      />
+                      <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium">
+                        {service.name}
+                        {source === data.a_share_provider && (
+                          <StatusBadge tone="accent">当前 A 股来源</StatusBadge>
+                        )}
+                        {source === selected && source !== data.a_share_provider && (
+                          <StatusBadge tone="warning">待保存</StatusBadge>
+                        )}
+                        <span className="text-xs font-normal text-secondary">
+                          {billingNote(source)}
+                        </span>
+                      </span>
+                    </label>
                     <FinancialCredential data={data} service={service} />
                   </div>
-                  {!!configured && (
-                    <div className="border-t border-border">
-                      <ServiceDetails
-                        service={service}
-                        data={data}
-                        credential={"已保存 V" + String(configured)}
-                      />
-                    </div>
+                  {!!revision && (
+                    <ServiceDetails
+                      service={service}
+                      data={data}
+                      credential={"已保存 V" + String(revision)}
+                    />
                   )}
                 </div>
               );
@@ -590,27 +583,20 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
           </div>
         </fieldset>
         {longbridge && (
-          <div className="border-t border-border px-4 py-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-medium">{longbridge.name}</h3>
-              <Badge>不计费</Badge>
-            </div>
-            <p className="mt-1 text-xs text-secondary">{longbridge.purpose}</p>
-            <div className="mt-3">
+          <div className="border-t border-border px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+              <div>
+                <h3 className="text-sm font-medium">{longbridge.name}</h3>
+                <p className="mt-1 text-xs text-secondary">港美股只读 · 不计费</p>
+              </div>
               <FinancialCredential data={data} service={longbridge} />
             </div>
-            {bridgeRevision ? (
-              <div className="mt-3 border-t border-border">
-                <ServiceDetails
-                  service={longbridge}
-                  data={data}
-                  credential={"已保存 V" + String(bridgeRevision)}
-                />
-              </div>
-            ) : (
-              bridgeRevision === 0 && (
-                <p className="mt-3 text-xs text-secondary">配置密钥后可查看接口和运行配置。</p>
-              )
+            {!!bridgeRevision && (
+              <ServiceDetails
+                service={longbridge}
+                data={data}
+                credential={"已保存 V" + String(bridgeRevision)}
+              />
             )}
           </div>
         )}
@@ -767,7 +753,9 @@ function PolicyWorkspace({ data }: { data: ExternalServicesState }) {
   );
 }
 
-export function ExternalServicesPage() {
+export function ExternalServicesPage({
+  section = "providers",
+}: { section?: "runtime" | "providers" } = {}) {
   const location = useLocation();
   const query = useQuery({
     queryKey: root,
@@ -782,7 +770,7 @@ export function ExternalServicesPage() {
       <section className="surface-panel p-4">
         <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
           <CircleAlert aria-hidden className="size-5 text-warning" />
-          密钥与服务
+          {section === "runtime" ? "运行配置" : "密钥与服务"}
         </h2>
         <ReadFailure
           name="外部服务"
@@ -804,7 +792,7 @@ export function ExternalServicesPage() {
           retrying={query.isFetching}
         />
       )}
-      <PolicyWorkspace data={data} />
+      {section === "runtime" ? <RuntimePage data={data} /> : <PolicyWorkspace data={data} />}
     </>
   );
 }

@@ -1,19 +1,12 @@
+import { supportsRuntime } from "./configReadiness";
 import { useTabState } from "../../stores/tabState";
 import { CodeXml } from "lucide-react";
-import type {
-  ExternalServicesState,
-  ServiceCatalogEntry,
-  RuntimeServiceKey,
-} from "../../api/externalServices";
+import type { ExternalServicesState, ServiceCatalogEntry } from "../../api/externalServices";
 import { PanelHeading } from "../../components/PanelHeader";
 import { StatusBadge } from "../../components/ui/badge";
 import { formatBeijingTime, formatMoney } from "../../lib/utils";
 import { readinessTone, type ReadinessItem } from "./configReadiness";
-import { ServiceRuntimeConfig } from "./ServiceRuntimeConfig";
-
-function supportsRuntime(key: string): key is RuntimeServiceKey {
-  return key === "deepseek.asr" || key === "deepseek.flash" || key === "deepseek.pro";
-}
+import { Link } from "react-router-dom";
 
 const priceFields = [
   ["rate_per_hour", "每小时"],
@@ -74,7 +67,7 @@ export function ServiceDetails({
           className="cursor-pointer rounded-control py-2 text-xs font-medium text-accent focus-visible:outline-accent pointer-coarse:min-h-11"
         >
           <PanelHeading as="span" icon={CodeXml} className="inline-flex align-middle text-xs">
-            接口与运行配置
+            接口与计费详情
           </PanelHeading>
         </summary>
         <dl className="mb-3 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-lg bg-surface-muted/60 p-3 text-xs leading-5 [&_dd]:wrap-anywhere [&_dt]:text-secondary">
@@ -127,7 +120,14 @@ export function ServiceDetails({
             <dd className="col-span-2 text-secondary">暂无计费单价</dd>
           )}
         </dl>
-        {runtime && <ServiceRuntimeConfig serviceKey={runtime} />}
+        {runtime && (
+          <Link
+            className="inline-flex min-h-9 items-center text-sm text-accent hover:underline pointer-coarse:min-h-11"
+            to={"/settings/runtime?service=" + runtime}
+          >
+            编辑运行参数
+          </Link>
+        )}
       </details>
     </div>
   );

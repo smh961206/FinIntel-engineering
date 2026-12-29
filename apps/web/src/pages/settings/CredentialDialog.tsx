@@ -36,7 +36,11 @@ export function CredentialDialog({
         </Button>
       </DialogTrigger>
       {open && (
-        <DialogContent variant="form" onInteractOutside={(event) => event.preventDefault()}>
+        <DialogContent
+          motion="right-sheet"
+          className="w-full sm:w-[30rem]"
+          onInteractOutside={(event) => event.preventDefault()}
+        >
           {children(() => setOpen(false))}
         </DialogContent>
       )}

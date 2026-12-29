@@ -6,11 +6,19 @@ import { ChevronDown, ChevronUp, QrCode, RefreshCw, ShieldAlert, ShieldCheck } f
 import { Spinner } from "./ui/skeleton";
 import { RowSkeletons } from "./Loading";
 import { Fragment } from "react";
+import { Link } from "react-router-dom";
+import {
+  accountLabel,
+  checkReasons,
+  credentialLabel,
+  credentialOptions,
+  platformNames,
+  platformOrder,
+  stateMeta,
+} from "../lib/platformAuthorization";
 
 import {
   isTemporaryAuthReadError,
-  listCredentials,
-  listFakeCredentials,
   updateFakeCredential,
   type Credential,
   type CredentialPage,
@@ -33,96 +41,6 @@ import {
   DialogDescription,
   DialogTitle,
 } from "./ui/dialog";
-
-const platformOrder: readonly CredentialPlatform[] = ["bilibili", "douyin"];
-const platformNames: Record<CredentialPlatform, string> = {
-  bilibili: "B站",
-  douyin: "抖音",
-};
-const checkReasons: Record<NonNullable<Credential["check_reason"]>, string> = {
-  UNKNOWN: "尚未取得有效的身份确认结果",
-  LIMITED: "平台限频，等待冷却",
-  VERIFY: "平台需要本人验证，等待再次检查",
-  PERMISSION_DENIED: "平台拒绝身份检查",
-  NAV_TIMEOUT: "连接超时",
-  SERVER_ERROR: "平台服务暂时异常",
-  NETWORK_INTERRUPTED: "网络连接中断",
-  NO_RESPONSE: "未取得预期响应",
-};
-function accountLabel({ state, display_name }: Credential, fakeMode: boolean) {
-  switch (state) {
-    case "valid":
-      return display_name && (fakeMode || /^[^\s*]?\*{3}[^\s*]?$/u.test(display_name))
-        ? display_name
-        : "已登录，账号信息未获取";
-    case "expired":
-      return "登录已失效";
-    case "missing":
-    case "revoked":
-      return "尚未登录";
-    case "unknown":
-    case "unreadable":
-      return "登录状态待确认";
-  }
-}
-
-const stateMeta: Record<
-  CredentialState,
-  { label: string; dot: string; badge: string; detail: string }
-> = {
-  valid: {
-    label: "已授权",
-    dot: "bg-success",
-    badge: "border-success/20 bg-success/10 text-secondary",
-    detail: "可直接用于平台请求",
-  },
-  expired: {
-    label: "已过期",
-    dot: "bg-warning",
-    badge: "border-warning/25 bg-warning/10 text-warning",
-    detail: "扫码后恢复本地授权",
-  },
-  missing: {
-    label: "未授权",
-    dot: "bg-warning",
-    badge: "border-warning/25 bg-warning/10 text-warning",
-    detail: "需要扫码授权",
-  },
-  unreadable: {
-    label: "凭据不可读",
-    dot: "bg-warning",
-    badge: "border-warning/25 bg-warning/10 text-warning",
-    detail: "需要重新扫码",
-  },
-  revoked: {
-    label: "已撤销",
-    dot: "bg-warning",
-    badge: "border-warning/25 bg-warning/10 text-warning",
-    detail: "重新授权后恢复使用",
-  },
-  unknown: {
-    label: "状态未知",
-    dot: "bg-warning",
-    badge: "border-warning/25 bg-surface-muted text-warning",
-    detail: "保留上次状态，先检查连接",
-  },
-};
-
-function credentialLabel(credential: Credential) {
-  if (credential.state !== "unknown") return stateMeta[credential.state].label;
-  if (credential.check_phase === "checking") return "复核中";
-  if (credential.check_phase !== "retry_wait") return stateMeta.unknown.label;
-  switch (credential.check_reason) {
-    case "LIMITED":
-      return "已限频";
-    case "PERMISSION_DENIED":
-      return "权限受限";
-    case "VERIFY":
-      return "待验证";
-    default:
-      return "待复核";
-  }
-}
 
 const previewStates: readonly CredentialState[] = [
   "valid",
@@ -239,11 +157,9 @@ export function PlatformAuthStatus({
   const open = panel !== null;
   const orderedPlatforms = panel === "douyin" ? [...platformOrder].reverse() : platformOrder;
   const credentialsQuery = useQuery({
-    queryKey: fakeMode ? queryKeys.credentials : [...queryKeys.credentials, "platform"],
-    queryFn: ({ signal }) => (fakeMode ? listFakeCredentials(signal) : listCredentials(signal)),
+    ...credentialOptions(fakeMode),
     // Local service health is the gate: never request platform authorization metadata before it is ready.
     enabled: serviceReady,
-    staleTime: 15_000,
     // 常驻页面也要感知后台检测到的失效。这里只读本地状态，不向平台发起复验。
     refetchInterval: fakeMode ? false : 15_000,
   });
@@ -365,6 +281,7 @@ export function PlatformAuthStatus({
         onOpenChange={(next) => {
           if (!next) {
             setPanel(null);
+            void queryClient.invalidateQueries({ queryKey: ["system", "platform-history"] });
             if (!fakeMode && serviceReady && panel && panel !== "all") {
               void credentialsQuery.refetch({ cancelRefetch: false });
               void queryClient.invalidateQueries({ queryKey: queryKeys.liveMonitors });
@@ -382,7 +299,17 @@ export function PlatformAuthStatus({
                 ) : null}
               </div>
               <DialogDescription>
-                仅在本地服务正常后读取 B站与抖音的授权状态；Cookie、密文和真实凭证不会在此展示。
+                <Link
+                  to={
+                    panel === "douyin" || panel === "bilibili"
+                      ? "/settings/platforms?platform=" + panel
+                      : "/settings/platforms"
+                  }
+                  onClick={() => setPanel(null)}
+                  className="inline-flex items-center text-accent hover:underline pointer-coarse:min-h-11"
+                >
+                  查看平台授权与监控范围
+                </Link>
               </DialogDescription>
             </DialogHeader>
 

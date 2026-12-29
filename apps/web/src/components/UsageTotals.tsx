@@ -8,11 +8,13 @@ export function UsageTotals({
   precision = "compact",
   settlements,
   asOf,
+  foldSources = false,
 }: {
   budget: ApiSchemas["Budget"];
   precision?: DisplayPrecision;
   settlements?: ApiSchemas["ExternalSettlementPeriod"][] | undefined;
   asOf?: string | undefined;
+  foldSources?: boolean;
 }) {
   const date = asOf ? formatBeijingTime(asOf).split(" ")[0] : null;
   return (
@@ -42,11 +44,12 @@ export function UsageTotals({
                       {formatMoney(row.amount, row.currency, precision)}
                     </p>
                     <p>用量 {formatUsage(row.tokens, row.audio_seconds, precision)}</p>
-                    {row.cost_sources.map(({ source, amount }) => (
-                      <p key={source}>
-                        {costSourceLabels[source]} {formatMoney(amount, row.currency, precision)}
-                      </p>
-                    ))}
+                    {(!foldSources || precision === "exact") &&
+                      row.cost_sources.map(({ source, amount }) => (
+                        <p key={source}>
+                          {costSourceLabels[source]} {formatMoney(amount, row.currency, precision)}
+                        </p>
+                      ))}
                   </dd>
                 ))
               ) : (

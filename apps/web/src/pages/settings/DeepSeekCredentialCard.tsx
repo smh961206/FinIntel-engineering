@@ -68,6 +68,7 @@ function CredentialEditor({
         (current?.published_revision ?? 0) > (updated.published_revision ?? 0) ? current : updated,
       );
       finish();
+      void client.invalidateQueries({ queryKey: ["system", "overview"] });
       void client.invalidateQueries({ queryKey: ["external-services"] });
     },
   });
@@ -155,15 +156,15 @@ export function DeepSeekCredentialCard({ data }: { data: ExternalServicesState }
     <section className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <PanelHeading icon={KeyRound}>DeepSeek 密钥</PanelHeading>
+          <PanelHeading icon={KeyRound}>DeepSeek</PanelHeading>
           {state && (
             <StatusBadge tone={readinessTone(status)}>
               {status === "已生效" ? "后台已加载" : status}
             </StatusBadge>
           )}
         </div>
-        <p className="text-xs leading-5 text-secondary">各服务共用一个 API Key，原值不回显。</p>
-        {state?.published_revision && (
+        <p className="text-xs leading-5 text-secondary">语音转写和文本分析共用一个 API Key。</p>
+        {state?.published_revision && status !== "已生效" && (
           <p className="text-xs text-secondary">
             密钥已发布 V{state.published_revision} ·{" "}
             {state.loaded_revision ? "后台使用 V" + String(state.loaded_revision) : "等待后台加载"}

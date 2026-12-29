@@ -51,7 +51,7 @@ it("账单展示人工上限估算，待对账预留不显示入账金额，隐�
       HttpResponse.json({ items, total_count: items.length, next_cursor: null }),
     ),
   );
-  window.history.replaceState({}, "", "/settings/billing");
+  window.history.replaceState({}, "", "/settings/billing?tab=calls");
   render(<App />);
   const records = within(await screen.findByRole("table", { name: "调用记录" }, { timeout: 5000 }));
   const amount = records.getByText("¥0.01");
@@ -79,7 +79,7 @@ it("账单分行显示合计与多项计价来源，保留小额精度", async (
       HttpResponse.json({ items: [item], total_count: 1, next_cursor: null }),
     ),
   );
-  window.history.replaceState({}, "", "/settings/billing");
+  window.history.replaceState({}, "", "/settings/billing?tab=calls");
   render(<App />);
   const records = within(await screen.findByRole("table", { name: "调用记录" }, { timeout: 5000 }));
   expect(records.getAllByText("¥0.0405")).toHaveLength(2);
@@ -182,7 +182,8 @@ it("用量与费用独立展示入账汇总和调用记录，支持筛选、分�
   expect(bills.getByText("¥0.00")).toBeVisible();
   expect(bills.getByText("¥9.71")).toHaveAttribute("title", "¥9.7084538");
   expect(screen.queryByRole("columnheader", { name: "博主" })).toBeNull();
-  const kindFilter = screen.getByLabelText("任务类型");
+  await user.click(screen.getByRole("button", { name: "调用明细" }));
+  const kindFilter = await screen.findByLabelText("任务类型");
   expect(within(kindFilter).queryByRole("option", { name: "提示词样本回放" })).toBeNull();
   expect(
     within(kindFilter).getByRole("option", { name: "逐字稿校对 A/B 评测" }),
@@ -562,7 +563,7 @@ it("账单普通查询与两种来源独立，恢复保留缓存页且不串用�
     window.history.pushState({}, "", "/settings/billing?from=notice&" + type + "=" + taskId);
     fireEvent.popState(window);
   };
-  window.history.replaceState({}, "", "/settings/billing");
+  window.history.replaceState({}, "", "/settings/billing?tab=calls");
   render(<App />);
   const search = () => screen.getByLabelText("搜索调用记录");
   await screen.findByRole("table", { name: "调用记录" }, { timeout: 5000 });
@@ -740,7 +741,7 @@ function installCallTest(calls: (cursor: string | null) => Response | Promise<Re
         : HttpResponse.json(empty);
     }),
   );
-  window.history.replaceState({}, "", "/settings/billing");
+  window.history.replaceState({}, "", "/settings/billing?tab=calls");
   render(<App />);
 }
 
@@ -834,7 +835,7 @@ it("账单失权后不得再用缓存定位调用，后续断网也不能恢复�
       HttpResponse.json({ items: [usageRow], total_count: 1, next_cursor: null }, { status }),
     ),
   );
-  window.history.replaceState({}, "", "/settings/billing");
+  window.history.replaceState({}, "", "/settings/billing?tab=calls");
   render(<App />);
   const user = userEvent.setup();
   expect(await screen.findByRole("link", { name: /定位调用/ })).toBeVisible();
@@ -1002,7 +1003,12 @@ it("汇总按入账日期和币种分列，明细按调用日分组，待对账�
   expect(await breakdown.findByText(/重试 · 业务调用/)).toBeVisible();
   expect(breakdown.getByText(/仅展示前 30 组/)).toBeVisible();
   expect(grouping).toHaveFocus();
-  await user.click(screen.getByRole("button", { name: /计价明细/ }));
+  await user.click(screen.getByRole("button", { name: "调用明细" }));
+  await user.click(await screen.findByText("查看筛选范围合计与分组"));
+  const calls = within(screen.getByRole("region", { name: "费用构成" }));
+  await user.selectOptions(calls.getByLabelText("费用分组"), "attempt");
+  expect(await calls.findByText(/重试 · 业务调用/)).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: /计价明细/ }));
   const evidence = within(await screen.findByRole("dialog", { name: "计价明细" }));
   expect(evidence.getByText("asr-202612")).toBeVisible();
   expect(evidence.getByText("V7")).toBeVisible();
@@ -1014,10 +1020,10 @@ it("汇总按入账日期和币种分列，明细按调用日分组，待对账�
   await user.click(evidence.getByRole("button", { name: "复制任务编号" }));
   expect(await navigator.clipboard.readText()).toBe(taskId);
   await user.keyboard("{Escape}");
-  await user.click(summary.getByRole("button", { name: "在当前范围查待对账" }));
+  await user.click(screen.getByRole("button", { name: "在当前范围查待对账" }));
   expect(await screen.findByText("金额未确认")).toBeVisible();
   expect(screen.getByLabelText("结算状态")).toHaveFocus();
-  expect(breakdown.getByText("暂无已结算金额")).toBeVisible();
+  expect(calls.getByText("暂无已结算金额")).toBeVisible();
   expect(screen.queryByText(/999.99/)).toBeNull();
   expect(requests.at(-1)?.get("group_by")).toBe("attempt");
   expect(requests.at(-1)?.get("state")).toBe("unknown");
@@ -1062,4 +1068,80 @@ it("按场次分组展示整场有效音频小时，只对有依据的业务费�
     await screen.findByText(/每有效音频小时 ¥0.26 · 整场报告 V2 · 音频 30 分/),
   ).toHaveTextContent("材料不完整");
   expect(screen.getByText(/重试不重复计算时长/)).toBeVisible();
+});
+
+it("待核实费用锁定未知状态，混入已结算记录时收起整组并允许重新核对", async () => {
+  const user = userEvent.setup();
+  const states: (string | null)[] = [];
+  server.use(
+    http.get("*/api/v1/external-services/usage", ({ request }) => {
+      states.push(new URL(request.url).searchParams.get("state"));
+      const items = states.length === 1 ? [usageRow] : [];
+      return HttpResponse.json({ items, total_count: items.length, next_cursor: null });
+    }),
+  );
+  window.history.replaceState({}, "", "/settings/billing?tab=unknown");
+  render(<App />);
+  expect(await screen.findByText("记录包含其他结算状态，请重新核对。")).toBeVisible();
+  expect(screen.queryByText("盘后复盘")).toBeNull();
+  expect(screen.queryByLabelText("结算状态")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "重试调用记录" }));
+  expect(await screen.findByText("暂无待核实费用。")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "调用明细" }));
+  expect(await screen.findByLabelText("结算状态")).toBeVisible();
+  await waitFor(() => expect(states).toEqual(["unknown", "unknown", null]));
+});
+
+it("概览按日趋势使用全范围汇总，缺金额与已结算零分开，币种和评测分开", async () => {
+  const user = userEvent.setup();
+  let group: string | null = null;
+  server.use(
+    http.get("*/api/v1/external-services/usage", ({ request }) => {
+      group = new URL(request.url).searchParams.get("group_by");
+      return HttpResponse.json({
+        items: [],
+        totals: [],
+        total_count: 0,
+        next_cursor: null,
+        groups:
+          group === "day"
+            ? [
+                {
+                  group_id: "2026-12-28",
+                  group_name: "2026-12-28",
+                  currency: "CNY",
+                  purpose: "business",
+                  amount: null,
+                },
+                {
+                  group_id: "2026-12-27",
+                  group_name: "2026-12-27",
+                  currency: "CNY",
+                  purpose: "business",
+                  amount: "0",
+                },
+                {
+                  group_id: "2026-12-28",
+                  group_name: "2026-12-28",
+                  currency: "USD",
+                  purpose: "evaluation",
+                  amount: "3.12",
+                },
+              ]
+            : [],
+        groups_truncated: true,
+      });
+    }),
+  );
+  window.history.replaceState({}, "", "/settings/billing");
+  render(<App />);
+  const analysis = within(await screen.findByRole("region", { name: "费用构成" }));
+  await user.selectOptions(analysis.getByLabelText("费用分组"), "day");
+  expect(await analysis.findByText("2026-12-28 · 评测调用 · USD")).toBeVisible();
+  expect(analysis.getByText("2026-12-28 · 业务调用 · CNY").parentElement).toHaveTextContent(
+    "暂无已结算金额",
+  );
+  expect(analysis.getByText("2026-12-27 · 业务调用 · CNY").parentElement).toHaveTextContent("¥0");
+  expect(analysis.getByText(/仅展示最近 30 组/)).toBeVisible();
+  expect(group).toBe("day");
 });

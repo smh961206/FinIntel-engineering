@@ -13,7 +13,7 @@ export function ConfigReadinessStatus({ serviceReady }: { serviceReady: boolean 
       <BillingAlertLink data={billing} />
       <Link
         to="/settings/status"
-        title="打开配置状态"
+        title="打开系统概况"
         aria-label={label}
         data-testid="config-readiness-trigger"
         className={cn(

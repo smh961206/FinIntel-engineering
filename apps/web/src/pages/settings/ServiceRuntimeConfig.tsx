@@ -11,6 +11,7 @@ import { useId, useState } from "react";
 import {
   loadRuntimeConfig,
   publishRuntimeConfig,
+  type ExternalServicesState,
   type RuntimeServiceKey,
   type RuntimeServiceState,
   type RuntimeServiceValues,
@@ -119,7 +120,14 @@ function PriceInput({
   );
 }
 
-function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
+type Activity = ExternalServicesState["activity"] | undefined;
+function RuntimeForm({
+  state,
+  activity,
+}: {
+  state: RuntimeServiceState | undefined;
+  activity: Activity;
+}) {
   const key = state?.key ?? "deepseek.pro";
   const revision = state?.published.revision ?? 0;
   const versions = state?.versions ?? [];
@@ -179,6 +187,7 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
       setConfirm(false);
       setPublished(version.revision);
       setPublishKey(newIdempotencyKey());
+      void client.invalidateQueries({ queryKey: ["system", "overview"] });
       await client.invalidateQueries({ queryKey: ["external-services"] });
     },
     onError: () => {
@@ -275,7 +284,7 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
     });
   };
   return (
-    <div className="rounded-lg border border-border p-4">
+    <div className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <PanelHeading as="h3" icon={Settings2} className="text-sm">
           运行配置
@@ -574,8 +583,8 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
             <Pagination {...historyPage.controls} />
           </div>
         )}
-        <div className="ml-auto flex flex-wrap justify-end gap-2">
-          {dirty && (
+        {dirty && !confirm && (
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
             <Button
               disabled={saving}
               onClick={() => {
@@ -585,17 +594,15 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
             >
               重置参数
             </Button>
-          )}
-          <Button
-            variant="primary"
-            disabled={
-              !valid || !dirty || !changes.length || stale || saving || confirm || !!replaceWith
-            }
-            onClick={() => setConfirm(true)}
-          >
-            发布运行配置
-          </Button>
-        </div>
+            <Button
+              variant="primary"
+              disabled={!valid || !changes.length || stale || saving || !!replaceWith}
+              onClick={() => setConfirm(true)}
+            >
+              发布运行配置
+            </Button>
+          </div>
+        )}
       </div>
       {stale && (
         <p role="alert" className="mt-3 text-sm text-warning">
@@ -632,6 +639,16 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
             确认将{values.model_id}{" "}
             的参数发布为新版本？加载前保留原运行版本，现有授权和共享密钥不变。
           </p>
+          <p className="mt-2 text-xs leading-5 text-secondary">
+            {activity
+              ? "本服务在途 " +
+                String(activity.reduce((n, row) => n + row.pending, 0)) +
+                " 笔，待核实 " +
+                String(activity.reduce((n, row) => n + row.unknown, 0)) +
+                " 笔。"
+              : "本服务在途情况未核实。"}
+            仅影响后续调用，现有任务和账单保留原版本。发布不会重启录制器。
+          </p>
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             <Button disabled={saving} onClick={() => setConfirm(false)}>
               继续编辑
@@ -665,7 +682,13 @@ function RuntimeForm({ state }: { state: RuntimeServiceState | undefined }) {
   );
 }
 
-export function ServiceRuntimeConfig({ serviceKey }: { serviceKey: RuntimeServiceKey }) {
+export function ServiceRuntimeConfig({
+  serviceKey,
+  activity,
+}: {
+  serviceKey: RuntimeServiceKey;
+  activity?: Activity;
+}) {
   const query = useQuery({
     queryKey: configQuery,
     queryFn: ({ signal }) => loadRuntimeConfig(signal),
@@ -695,5 +718,5 @@ export function ServiceRuntimeConfig({ serviceKey }: { serviceKey: RuntimeServic
         retry={() => void query.refetch()}
       />
     );
-  return <RuntimeForm state={state} />;
+  return <RuntimeForm state={state} activity={activity} />;
 }

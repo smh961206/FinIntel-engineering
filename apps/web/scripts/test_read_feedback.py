@@ -356,6 +356,8 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         expect(settings).to_have_text("系统设置")
         expect(settings).to_have_attribute("aria-selected", "true")
         expect(settings).to_have_attribute("data-tab-path", "/settings/status")
+        expect(page.get_by_role("heading", name="系统概况", exact=True)).to_be_visible()
+        expect(page.get_by_text("324.0 GiB 可用", exact=True)).to_be_visible()
         expect(tabs.get_by_role("tab")).to_have_count(len(paths))
         assert settings.locator("span").evaluate("n=>n.scrollWidth<=n.clientWidth"), (
             "系统设置标题不应出现省略号"

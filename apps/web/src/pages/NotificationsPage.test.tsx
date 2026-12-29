@@ -536,6 +536,7 @@ it("来源只使用允许的路由和 UUID，账单按任务定位，无效目�
     { ...item, target: "live", object_id: task, reason: "PIPELINE_TASK_MISSING" },
     { ...item, target: "monitors", object_id: task },
     { ...item, target: "system", object_id: null, body: "https://example.invalid/blocked" },
+    { ...item, target: "system", object_id: null, reason: "MEDIA_SPACE_CRITICAL" },
   ] satisfies Notice[];
   let q: string | null = null;
   server.use(
@@ -554,9 +555,11 @@ it("来源只使用允许的路由和 UUID，账单按任务定位，无效目�
     ["录制诊断", "/live/" + task],
     ["AI 处理进度", "/live/" + task],
     ["直播监控", "/live?monitor=" + task],
+    ["查看运行健康", "/settings/health"],
+    ["查看存储空间", "/settings/storage"],
   ] as const)
     expect(list.getByRole("link", { name: label })).toHaveAttribute("href", path);
-  expect(list.getAllByRole("link")).toHaveLength(5);
+  expect(list.getAllByRole("link")).toHaveLength(7);
   await user.click(list.getByRole("link", { name: "查看该任务费用" }));
   await waitFor(() => expect(q).toBe(task), { timeout: 5000 });
   expect(screen.getByText(/已按任务编号筛选/)).toBeVisible();
@@ -641,14 +644,14 @@ it("同一任务的多笔预留逐笔定位，任务不可见时仍能按预留�
   await waitFor(() => expect(requests.at(-1)?.has("q")).toBe(false));
   expect(requests.at(-1)?.get("state")).toBe("unknown");
   expect(window.location.pathname).toBe("/settings/billing");
-  expect(window.location.search).toBe("");
+  expect(window.location.search).toBe("?tab=calls");
 
   window.history.back();
   expect(await screen.findByRole("region", { name: "站内通知" })).toBeVisible();
   window.history.forward();
   expect(await screen.findByLabelText("结算状态")).toHaveValue("unknown");
   expect(screen.queryByRole("button", { name: "移除预留范围" })).toBeNull();
-  expect(window.location.search).toBe("");
+  expect(window.location.search).toBe("?tab=calls");
 });
 
 it("通知列表刷新被拒绝后清除旧内容、来源和操作，重试可恢复", async () => {

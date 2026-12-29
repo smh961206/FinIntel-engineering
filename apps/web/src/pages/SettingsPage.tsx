@@ -1,11 +1,14 @@
 import { ChevronDown, Settings } from "lucide-react";
-import { useId, useRef, useState } from "react";
-import { NavLink, useParams } from "react-router-dom";
+import { Fragment, useId, useRef, useState } from "react";
+import { Navigate, NavLink, useParams } from "react-router-dom";
 
 import { settingsSections as sections } from "../components/settingsNavigation";
 import { PageHeader } from "../components/PageHeader";
 import { cn } from "../lib/utils";
-import { PlaceholderPage } from "./PlaceholderPage";
+import { PlatformPage } from "./settings/PlatformPage";
+import { HealthPage } from "./settings/HealthPage";
+import { StoragePage } from "./settings/StoragePage";
+import { SecurityPage } from "./settings/SecurityPage";
 import { BillingPage } from "./settings/BillingPage";
 import { ConfigStatusPage } from "./settings/ConfigStatusPage";
 import { ExternalServicesPage } from "./settings/ExternalServicesPage";
@@ -13,16 +16,13 @@ import { ExternalServicesPage } from "./settings/ExternalServicesPage";
 const sectionPages = {
   status: <ConfigStatusPage />,
   providers: <ExternalServicesPage />,
+  runtime: <ExternalServicesPage section="runtime" />,
+  platforms: <PlatformPage />,
+  health: <HealthPage />,
   billing: <BillingPage />,
+  storage: <StoragePage />,
+  security: <SecurityPage />,
 };
-
-const pendingSections = new Map([
-  ["platforms", "平台授权"],
-  ["storage", "存储"],
-  ["backup", "备份恢复"],
-  ["notifications", "通知"],
-  ["security", "安全"],
-]);
 
 function SettingsNavigation({ current }: { current: (typeof sections)[number] | undefined }) {
   const [expanded, setExpanded] = useState(false);
@@ -32,7 +32,7 @@ function SettingsNavigation({ current }: { current: (typeof sections)[number] | 
   return (
     <nav
       aria-label="设置分区"
-      className="surface-panel min-w-0 self-start p-1.5 @4xl:sticky @4xl:top-4 @4xl:p-2"
+      className="surface-panel w-full min-w-0 max-w-52 justify-self-end self-start @4xl:sticky @4xl:top-4 @4xl:p-2"
       onKeyDown={(event) => {
         if (expanded && event.key === "Escape") {
           setExpanded(false);
@@ -45,11 +45,11 @@ function SettingsNavigation({ current }: { current: (typeof sections)[number] | 
         type="button"
         aria-expanded={expanded}
         aria-controls={listId}
-        className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 text-sm font-medium focus-visible:outline-accent @4xl:hidden"
+        className="flex min-h-11 w-full items-center gap-2 rounded-md px-2.5 text-sm font-medium focus-visible:outline-accent @4xl:hidden"
         onClick={() => setExpanded(!expanded)}
       >
         <CurrentIcon aria-hidden className="size-4 shrink-0 text-accent" />
-        {expanded ? "切换设置分区" : (current?.title ?? "选择设置分区")}
+        {expanded ? "切换分区" : (current?.title ?? "选择设置分区")}
         <ChevronDown
           aria-hidden
           className={cn("ml-auto size-4 text-secondary", expanded && "rotate-180")}
@@ -58,20 +58,29 @@ function SettingsNavigation({ current }: { current: (typeof sections)[number] | 
       <div
         id={listId}
         className={cn(
-          "app-scrollbar max-h-[45dvh] flex-col gap-1 overflow-y-auto overscroll-contain @4xl:flex @4xl:max-h-[calc(100dvh-12rem)]",
+          "app-scrollbar max-h-[58dvh] flex-col gap-1 overflow-y-auto overscroll-contain @4xl:flex @4xl:max-h-[calc(100dvh-12rem)]",
           expanded ? "flex" : "hidden",
         )}
       >
-        {sections.map(({ key, title, icon: Icon }) => (
-          <NavLink
-            key={key}
-            to={`/settings/${key}`}
-            onClick={() => setExpanded(false)}
-            className="flex min-h-10 shrink-0 items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-secondary transition-colors hover:bg-surface-muted hover:text-ink focus-visible:outline-accent aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent"
-          >
-            <Icon aria-hidden className="size-4 shrink-0" />
-            {title}
-          </NavLink>
+        {sections.map(({ key, title, icon: Icon, group }, index) => (
+          <Fragment key={key}>
+            {sections[index - 1]?.group !== group && (
+              <p className="px-2.5 pt-3 pb-0.5 text-xs font-medium text-muted first:pt-1.5">
+                {group}
+              </p>
+            )}
+            <NavLink
+              to={`/settings/${key}`}
+              onClick={() => {
+                if (expanded) toggle.current?.focus();
+                setExpanded(false);
+              }}
+              className="flex min-h-11 @4xl:min-h-10 pointer-coarse:min-h-11 shrink-0 items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-secondary transition-colors hover:bg-surface-muted hover:text-ink focus-visible:outline-accent aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent"
+            >
+              <Icon aria-hidden className="size-4 shrink-0" />
+              {title}
+            </NavLink>
+          </Fragment>
         ))}
       </div>
     </nav>
@@ -81,22 +90,15 @@ function SettingsNavigation({ current }: { current: (typeof sections)[number] | 
 export function SettingsPage() {
   const { section } = useParams();
   const current = sections.find(({ key }) => key === section);
+  if (!current) return <Navigate to="/settings/status" replace />;
   return (
-    <div className="@container mx-auto max-w-6xl space-y-5">
-      <PageHeader description={current?.description ?? "管理系统运行配置。"} />
-      <div className="grid min-w-0 gap-4 @4xl:grid-cols-[12rem_minmax(0,1fr)] @4xl:gap-5">
-        <SettingsNavigation key={section} current={current} />
-        <div className="min-w-0">
-          {current ? (
-            sectionPages[current.key]
-          ) : (
-            <PlaceholderPage
-              module={pendingSections.get(section ?? "") ?? "系统设置"}
-              description="此设置分区尚未接入。"
-              detail
-            />
-          )}
+    <div className="@container mx-auto max-w-6xl">
+      <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-3 @4xl:grid-cols-[12rem_minmax(0,1fr)] @4xl:gap-x-5 @4xl:gap-y-4">
+        <div className="flex min-h-11 items-center @4xl:col-span-2 @max-4xl:[&_.page-header>p]:sr-only @max-4xl:[&_h1]:text-xl">
+          <PageHeader description={current.description} />
         </div>
+        <SettingsNavigation current={current} />
+        <div className="col-span-2 min-w-0 @4xl:col-span-1">{sectionPages[current.key]}</div>
       </div>
     </div>
   );

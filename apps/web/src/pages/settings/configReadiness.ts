@@ -9,6 +9,7 @@ import {
   type FinancialCredentialState,
   type SharedCredentialState,
   type RuntimeServiceState,
+  type RuntimeServiceKey,
 } from "../../api/externalServices";
 
 type Result = "未配置" | "已保存，待生效" | "已生效" | "配置异常" | "状态待确认";
@@ -18,6 +19,7 @@ export type ReadinessItem = {
   status: Result;
   detail: string;
   unavailable?: boolean;
+  savedOnly?: boolean;
   publishedAt?: string | null | undefined;
 };
 
@@ -145,6 +147,7 @@ export function configurationItems(
             entry.provider === provider &&
             (provider !== "longbridge" || entry.key === "longbridge.financial"),
         ),
+      savedOnly: !!record?.revision,
       publishedAt: record?.published_at,
       title: provider === "longbridge" ? name : "A 股数据源",
       status: record?.revision === 0 ? "未配置" : "状态待确认",
@@ -158,8 +161,9 @@ export function configurationItems(
   return items;
 }
 
-export function useReadiness(enabled = true) {
-  const options = { enabled, refetchInterval: 30000 };
+export function useReadiness(enabled = true, subscribeOnly = false) {
+  // 底栏负责轮询，概况只订阅同一缓存，手动核对仍可刷新。
+  const options = { enabled: enabled && !subscribeOnly, refetchInterval: 30000 };
   const services = useQuery({
     ...options,
     queryKey: ["external-services"],
@@ -178,7 +182,7 @@ export function useReadiness(enabled = true) {
   const needsRuntime = enabled && !!deepseek.data?.credential_configured;
   const runtime = useQuery({
     ...options,
-    enabled: needsRuntime,
+    enabled: needsRuntime && !subscribeOnly,
     queryKey: ["external-services", "runtime-config"],
     queryFn: ({ signal }) => loadRuntimeConfig(signal),
   });
@@ -224,4 +228,8 @@ export function useReadiness(enabled = true) {
       for (const q of queries) void q.refetch();
     },
   };
+}
+
+export function supportsRuntime(key: string): key is RuntimeServiceKey {
+  return key === "deepseek.asr" || key === "deepseek.flash" || key === "deepseek.pro";
 }

@@ -49,7 +49,7 @@ function UsageCard() {
       <PanelTitle
         icon={Wallet}
         title="用量与费用"
-        link={{ to: "/settings/billing", label: "查看明细" }}
+        link={{ to: "/settings/billing?tab=calls", label: "查看明细" }}
       />
       {query.isPending ? (
         <>

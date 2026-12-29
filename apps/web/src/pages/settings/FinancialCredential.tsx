@@ -69,6 +69,7 @@ function Editor({
         ),
       );
       finish();
+      void client.invalidateQueries({ queryKey: ["system", "overview"] });
       void client.invalidateQueries({ queryKey });
     },
     onError: () => {
@@ -174,7 +175,7 @@ export function FinancialCredential({
       </Button>
     );
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 sm:gap-3">
       <span role="status" className="text-xs text-secondary">
         {state.revision ? `已加密保存 V${state.revision} · 生效待确认` : "未配置凭据"}
       </span>

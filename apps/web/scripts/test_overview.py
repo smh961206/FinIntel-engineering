@@ -281,7 +281,7 @@ def verify(
     expect(usage.get_by_text("¥21.18", exact=True)).to_be_visible()
     expect(usage.get_by_text("按北京时间的结算日期统计", exact=False)).to_be_visible()
     expect(usage.get_by_role("link", name="查看明细")).to_have_attribute(
-        "href", "/settings/billing"
+        "href", "/settings/billing?tab=calls"
     )
     task_feed = page.get_by_role("region", name="任务动态")
     expect(task_feed).to_be_visible()

@@ -114,7 +114,7 @@ function Summary({ preview }: { preview: ApiSchemas["LiveCleanupPreview"] }) {
   );
 }
 
-function Result({ sessionId }: { sessionId: string }) {
+export function CleanupResult({ sessionId }: { sessionId: string }) {
   const query = useQuery({
     queryKey: ["live", sessionId, "cleanup-preview"],
     queryFn: async ({ signal }) => {
@@ -170,7 +170,7 @@ export function CleanupPreview({ sessionId }: { sessionId: string }) {
         <ChevronDown aria-hidden className={open ? "rotate-180" : ""} />
       </Button>
       <div id={id} hidden={!open}>
-        {open && <Result sessionId={sessionId} />}
+        {open && <CleanupResult sessionId={sessionId} />}
       </div>
     </>
   );
