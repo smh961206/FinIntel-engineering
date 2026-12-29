@@ -1,5 +1,5 @@
 import type { ApiSchemas } from "../../api/client";
-import { selectFinance } from "./summaryFocus";
+import { assemblyFocus, selectFinance } from "./summaryFocus";
 import { organizeSummary } from "./summaryLayout";
 import { railTopicLabel } from "./playbackTopicLabel";
 import {
@@ -374,7 +374,7 @@ export function summaryHighlights(source: ApiSchemas["LiveTranscriptSummary"]) {
     );
   }
   const usable = source.sections.filter((row) => !excerpt(row));
-  const sections = usable.filter((row) => !standaloneNotice.test(row.text.trim()));
+  let sections = usable.filter((row) => !standaloneNotice.test(row.text.trim()));
   const titleIsExcerpt = excerpt({ heading: source.title, text: source.title });
   // 旧版 collect_entries 也会把所有主题串起来充当 brief。
   const body = source.brief.text.trim();
@@ -391,6 +391,13 @@ export function summaryHighlights(source: ApiSchemas["LiveTranscriptSummary"]) {
     assembled || briefIsExcerpt || body === notice || body.startsWith("本场依次谈到")
       ? { ...source.brief, text: "", heading: "" }
       : source.brief;
+  const assembly = source.title === "下播分章汇编" && !brief.text.trim();
+  if (assembly) {
+    const refs = new Set(source.citations.map((item) => item.anchor_id));
+    sections = sections.filter(
+      (row) => row.anchor_ids.length && row.anchor_ids.every((id) => refs.has(id)),
+    );
+  }
   // 保留显式专题的身份，不把被推断为详述的旧分章排到它们前面。
   const explicit = sections.some((row) => summarySection(row.heading)?.kind === "详述");
   const reading = projectSummary(
@@ -401,6 +408,17 @@ export function summaryHighlights(source: ApiSchemas["LiveTranscriptSummary"]) {
     },
     explicit ? sections : normalizeChapterHeadings(sections),
   );
+  if (assembly && !reading.sections.some((row) => summarySection(row.heading))) {
+    const [lead, ...other] = assemblyFocus(reading.sections);
+    if (lead) {
+      const title = chapterHeading(lead.heading).split(/[｜|]/u, 1)[0]?.trim();
+      const items = other.map((row) => ({
+        ...row,
+        heading: "要点｜" + chapterHeading(row.heading).replace(/[｜|]/gu, " · "),
+      }));
+      return organizeSummary(title || "整场总结", lead, items, notice ?? "");
+    }
+  }
   const duplicated = reading.brief.text.split(/[。！？\n]/u, 1)[0]?.trim() === reading.title;
   const title =
     !duplicated && reading.title.length <= 60 && !rawHeading.test(reading.title)
