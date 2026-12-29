@@ -106,3 +106,26 @@ def test_unverified_term_never_counted_as_certain() -> None:
     check(approved, out)
     item["uncertain"] = True
     check(env, out)
+
+
+def test_prompt_example_omits_incomplete_words_and_keeps_required_end() -> None:
+    version = snapshot("PT-026")
+    (example,) = [s for s in version.task.body.split("`") if s.startswith('["s5:')]
+    actual = parse_strict_json(example)
+    segments = ["市场的这种。", "变化还是。", "有意义的。再看黄金。"]
+    refs = [
+        f"s{i}:{j}"
+        for i, text in enumerate(segments, 3)
+        for j, char in enumerate(text, 1)
+        if char == "。"
+    ]
+    assert all(ref in version.task.body for ref in refs)
+    assert actual == refs[2:]
+
+
+def test_timeline_does_not_invent_currency_or_a_percentage() -> None:
+    sample = envelope("PT-003", ["该ETF流入300亿以上。占比97.58。"])
+    check(sample, delta("该ETF流入300亿以上。"))
+    for claim in ["该ETF流入300亿元以上。", "占比97.58%。"]:
+        with pytest.raises(SemanticValidationError, match="live_number"):
+            check(sample, delta(claim))
