@@ -1172,8 +1172,9 @@ tasks:
       - apps/web/src/components/PlatformAuthStatus.tsx
       - apps/web/src/App.test.tsx
   M1-02:
+    playback_release_20261229: 20:39 至 20:47 完成 API、Scheduler、主 Worker 单独发布。正式 MKV 每片 128 MiB，合成高码率视频和归档音轨通过。六个监控账号均刷新，录制器未切换。近七日可见自然场 604 片均未超过旧上限。新实播与独立应录清单待验。见 docs/development/M1-05-release-20261229.md。
     identity_pause_20261229: 本机 19:37:32 监控出现 SESSION_VERIFY，已保护性停止隔离媒体测试。三个抖音账号的成功时间曾停在 19:37，B 站仍刷新。19:53:17 已确认两平台各三个账号均恢复正常刷新。52 项离线测试通过。真人交互和空档覆盖仍待独立证据，见 docs/development/M1-02/closeout-audit-20261229.md。
-    isolated_closeout_20261229: 开发版将下播、异步封存、真实结构的转写派发、回放和复验接入隔离校验。正式 MKV 改为按片流式校验，读取上限 128 MiB。仅使用生成媒体与 Fake ASR，本轮未发布，不增加自然样本计数。见 docs/development/M1-05-isolated-20261229.md。
+    isolated_closeout_20261229: 开发版将下播、异步封存、真实结构的转写派发、回放和复验接入隔离校验。正式 MKV 改为按片流式校验，读取上限 128 MiB。仅使用生成媒体与 Fake ASR，隔离阶段未发布，不增加自然样本计数。见 docs/development/M1-05-isolated-20261229.md。
     long_input_20261229: 48ef5576 已合入。容量分卷的 3 小时合成 FLV 通过封存和重建，封装中他场开播会让行。仅发布 Scheduler，录制器未动。双平台真实连续场次待验。见 docs/development/M1-02/closeout-audit-20261229.md。
     closeout_protection_20261229: baac4c18 已发布 API 封存、缺口核验让行和 Scheduler 副本保护巡检。今日抖音 1362 轮、128 片录像，尾段及完整清单仍待核，不占新版连续场次。见 docs/development/M1-02/closeout-audit-20261229.md。
     late_tail_20261229: 本机已上线。新核验的可恢复 FLV 关场最多等待 30 分钟。跨两片原件验得唯一接头和 440 个新增包，历史不写回。待自然首封和迟到登记。 见 docs/development/M1-unattended-20261229.md。
@@ -1191,7 +1192,7 @@ tasks:
     poll_history_20261228: 本机 e0a5a509 已部署。实播关场样本 803 轮，789 次 LIVE、14 次 OFFLINE，耗时均有记录。双平台连续场次待验。见 docs/development/M1-02/ldx-replay-20261228.md。
     status: in_progress
     history: docs/history/progress/M1-02.yaml
-    remaining: 已交六场基线，独立应录清单缺失，漏录率与真实开播延迟待验。12 月 27 日抖音 11:08 与 12 月 26 日 B 站 21:19 场的录制运行已全部退役，停止这两场的恢复补登、媒体核验与回放复验，保留历史证据。12 月 26 日 B 站 18:58 场也已退役，停止媒体复验。12 月 27 日抖音 10:54 场已核对 FINAL 登记与 1444 ms 双轨断点，断点两侧双轨解码及独立 Chrome 单片跨断点播放已验，完整封存证明、产品页拖动及跨片仍待验。见 docs/development/M1-02/closeout-audit-20261229.md。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。双平台临时库已验 UNKNOWN 重计与新进程冷却，限频和验证交错修复已在本机发布，待自然样本。隔离 PG 已验同清单并发确认与关场后 7+1 片更正。作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
+    remaining: 已交六场基线，独立应录清单缺失，漏录率与真实开播延迟待验。12 月 27 日抖音 11:08 与 12 月 26 日 B 站 21:19 场的录制运行已全部退役，停止这两场的恢复补登、媒体核验与回放复验，保留历史证据。12 月 26 日 B 站 18:58 场也已退役，停止媒体复验。12 月 27 日抖音 10:54 场已核对 FINAL 登记与 1444 ms 双轨断点，断点两侧双轨解码及独立 Chrome 单片跨断点播放已验，完整封存证明、产品页拖动及跨片仍待验。见 docs/development/M1-02/closeout-audit-20261229.md。双平台 FLV 收件计时修复已通过离线回归，待修复版自然断流复验。待补双平台各连续两场、真实高码率回放与尾音、真实守卫、本人验证、中断接管、五路、72 小时与业务卷硬配额。双平台临时库已验 UNKNOWN 重计与新进程冷却，限频和验证交错修复已在本机发布，待自然样本。隔离 PG 已验同清单并发确认与关场后 7+1 片更正。作品联合调度待验。冗余回收归 M1-05，完整生命周期归 M2-04。
     requirement_documents:
       - docs/adr/ADR-057.md
       - docs/adr/ADR-016.md
@@ -1214,6 +1215,7 @@ tasks:
     evidence:
       - docs/development/M1-unattended-20261229.md
       - docs/development/M1-02/closeout-audit-20261229.md
+      - docs/development/M1-05-release-20261229.md
       - docs/development/M1-05-isolated-20261229.md
       - backend/tests/test_recording_acceptance.py
       - docs/development/M1-02/offline-monitor-20261228.md
@@ -1399,7 +1401,8 @@ tasks:
       - scripts/test_m1_pipeline.sh
       - backend/tests/integration/test_live_pipeline.py
   M1-05:
-    isolated_closeout_20261229: f1b6e5ca 接入按关场轮换、只读深度核验、分阶段重建和核销、逐件审计和中断续接。隔离 3 小时样本 1805 件逐件还原，关场专项 5 项通过。专用内存盘写满保护及净释放已测。许可默认为空，未上线，真实回收保持关闭。见 docs/development/M1-05-isolated-20261229.md。
+    readonly_release_20261229: 晚间本机 Scheduler 已上线只读深度核验，关场下限为北京时间 20:42:07.807358。启动日志、只读许可、禁止写入及独立工作目录已核实。20:48 尚无新关场，真实重建待验。真实回收关闭，未生成计划。见 docs/development/M1-05-release-20261229.md。
+    isolated_closeout_20261229: f1b6e5ca 接入按关场轮换、只读深度核验、分阶段重建和核销、逐件审计和中断续接。隔离 3 小时样本 1805 件逐件还原，关场专项 5 项通过。专用内存盘写满保护及净释放已测。隔离阶段许可默认为空，真实回收保持关闭。见 docs/development/M1-05-isolated-20261229.md。
     long_input_20261229: 48ef5576 已合入。17:37:08 本机 Scheduler 已启用新关场长场封装，不回填历史。连续 FLV 解除单运行 1 GiB 限制，离线逐包证据改为流式核验。合成 3 小时 5 卷输入及 1800 片 TS 分阶段自动核销并逐件还原，保留 180 片 MKV。首轮临时库 OOM，拆分冻结清单后在相同 512 MiB 限额通过。真实回收关闭。见 docs/development/M1-05.md。
     staged_reclaim_20261229: baac4c18 已合入。两次合成运行的 5 片 TS 与 11 个 FLV 分卷自动分阶段核销、逐件恢复，跨容器读锁及 FFmpeg 9.1 到 6.1.1 单向合成验证通过。仅发布只读核验和保护修复，真实回收关闭。见 docs/development/M1-05.md。
     unified_20261229: 0fa8acbf 封装启用时间为 00:29:00，保留全部原件。见 docs/development/release-20261229.md。
@@ -1410,12 +1413,12 @@ tasks:
     interruption_20261228: 合成 FLV 样本两次进程中断后按原计划恢复，播放与导出保护均阻止副本操作。见 docs/development/M1-05.md。
     replay_recovery_20261228: 真实恢复样本 PARTIAL，预览可释放 0 字节，保留所有原件。生产清理关闭。见 docs/development/M1-02/ldx-replay-20261228.md。
     status: in_progress
-    evidence: [docs/development/M1-05.md, docs/development/M1-05-isolated-20261229.md, backend/tests/integration/test_replica_scheduler.py, backend/tests/integration/recording_deep.py, scripts/check_replica_volume.py, backend/tests/integration/recording_long.py, scripts/check_recording_long.py, backend/tests/integration/test_recording_reclaim.py, backend/tests/integration/test_envelope_store.py, backend/tests/test_media_access.py, scripts/check_recording_mounts.py]
+    evidence: [docs/development/M1-05.md, docs/development/M1-05-release-20261229.md, docs/development/M1-05-isolated-20261229.md, backend/tests/integration/test_replica_scheduler.py, backend/tests/integration/recording_deep.py, scripts/check_replica_volume.py, backend/tests/integration/recording_long.py, scripts/check_recording_long.py, backend/tests/integration/test_recording_reclaim.py, backend/tests/integration/test_envelope_store.py, backend/tests/test_media_access.py, scripts/check_recording_mounts.py]
     requirement_documents: [docs/adr/ADR-134.md, docs/adr/ADR-322.md, docs/architecture/capture-media.md, docs/product/PRD.md]
     entry_gate: P0 离线验证提前，真实回收仍等 M1-02 passed、授权及逐文件证明。
-    scope: 本机 API 和 Web 已发布只读清理预览。临时库 FLV、MP4、MPEG-TS 通过逐轨等价和逐字节复现双重校验，两类单项通过反例均保留。真实自动回收关闭。
+    scope: 本机 API 和 Web 已发布只读清理预览，Scheduler 已发布新关场只读深度核验。临时库 FLV、MP4、MPEG-TS 通过逐轨等价和逐字节复现双重校验，两类单项通过反例均保留。真实自动回收关闭。
     preview_20261228: bdc8c58c 合入，首场自然实播只读跟踪待样本，详见 docs/development/M1-05.md。
-    remaining: 待 M1-02 正式通过、符合条件的双平台真实长场封装与独立重建、业务卷故障和长场资源验证、逐文件依赖与真实回放、CAP-10、DB-08、AT-014。启用前须核对兼容的读取端、媒体工具和独立临时空间。封装超限、空间不足或证据存疑时保留。真实回收仍须单独授权。
+    remaining: 待 M1-02 正式通过、符合条件的双平台真实长场封装与独立重建、业务卷故障和长场资源验证、逐文件依赖与真实回放、CAP-10、DB-08、AT-014。本机只读发布已核对读取端、媒体工具和独立临时空间，后续启用回收前须重新复核。封装超限、空间不足或证据存疑时保留。真实回收仍须单独授权。
   M1-06:
     system_settings_d15_20261229: D15-01～12、18～20，add74d7c、13275d32 通过临时库及 14 组 Chrome 离线回归。远端 088fb3ee 的设置 API 与 Web 于 19:42 依次在本机上线，登录后八区两档视口共 16 项通过。4 项配置生效，2 项财经凭据仅有保存记录。七个非目标实例未变。见 docs/development/M1-06/system-settings-20261229.md。
     settings_20261229: ADR-326 P1-26～28 完成三个分区的离线实现。70b819f0、7cb3dd61 已通过两组临时 PG17、全站 1583 项前端及 14 组浏览器回归。18:32～18:33 已按 7df1721e 的设置改动依次更新本机 API 和 Web，健康及静态资源核验通过。配置按发布与加载证据核对，密钥轮换前复核当前会话及影响。日月入账与筛选内调用分开统计，保留待对账、来源、历史计价和未知项。见 docs/development/M1-06/settings-20261229.md。
