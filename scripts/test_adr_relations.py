@@ -13,6 +13,10 @@ def test_real_register_and_two_way_query() -> None:
     assert any("ADR-281 → ADR-282" in item for item in result)
     assert "ADR-282" not in result[-1]
     assert "ADR-280" in result[-1]
+    for original in ("ADR-312", "ADR-314"):
+        edge = f"{original} → ADR-336　局部修订　"
+        for key in (original, "ADR-336"):
+            assert any(row.startswith(edge) for row in lookup(key, changes, refs))
 
 
 def test_references_do_not_infer_replacement_or_parse_years() -> None:

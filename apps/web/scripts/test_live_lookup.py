@@ -652,11 +652,38 @@ def verify(
             expect(options).to_be_visible()
             subtitle = media.get_by_role("note", name="视频字幕")
             expect(subtitle).to_contain_text("双行字幕")
-            panel_box = options.bounding_box()
-            assert (
-                panel_box
-                and panel_box["y"] + panel_box["height"] <= subtitle.bounding_box()["y"]
-            ), "更多播放选项遮挡字幕"
+
+            def check_options(side: str) -> None:
+                expect(options).to_have_attribute("data-side", side)
+                frame_box = media.locator(".player-frame").bounding_box()
+                panel_box = options.bounding_box()
+                caption_box = subtitle.bounding_box()
+                assert frame_box and panel_box and caption_box
+                assert panel_box["y"] + panel_box["height"] + 4 <= caption_box["y"], (
+                    "更多播放选项遮挡字幕"
+                )
+                assert (
+                    frame_box["x"] <= panel_box["x"]
+                    and panel_box["x"] + panel_box["width"]
+                    <= frame_box["x"] + frame_box["width"]
+                    and frame_box["y"] <= panel_box["y"]
+                    and caption_box["y"] + caption_box["height"]
+                    <= frame_box["y"] + frame_box["height"]
+                ), "播放选项或字幕超出画面"
+                assert options.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+                assert subtitle.evaluate(
+                    "el => el.clientHeight >= 2 * parseFloat(getComputedStyle(el).lineHeight)"
+                ), "必须保留双行字幕"
+
+            if mobile:
+                # 同宽不同高，菜单打开期间随可用空间改变方向。
+                check_options("left")
+                page.set_viewport_size({"width": width, "height": 844})
+                check_options("bottom")
+                page.set_viewport_size({"width": width, "height": height})
+                check_options("left")
+            else:
+                check_options("bottom")
             activate(options.get_by_role("button", name="剧场模式", exact=True))
             expect(options).to_have_count(0)
             expect(tabs).to_be_hidden()
@@ -817,11 +844,13 @@ def verify(
             preview = media.get_by_role("tooltip")
             expect(preview).to_contain_text("预览 00:00:07")
             expect(preview).to_contain_text("跨页主题")
+            assert preview.bounding_box()["y"] >= video.bounding_box()["y"]
             assert (
                 preview.bounding_box()["y"] + preview.bounding_box()["height"]
                 <= caption.bounding_box()["y"]
             )
             expect(preview).to_have_count(0, timeout=4500)
+            expect(more).to_be_visible()
             expect(caption).to_contain_text("竖屏回放")
             assert original.evaluate("v => v.paused && v.currentTime === 0")
             if "--hover-only" in sys.argv:
@@ -829,9 +858,34 @@ def verify(
                 context.close()
                 print(width, "预览标识、字幕避让、自动收起和播放位置通过")
                 return
+            preview_height = height
+            if width == 320 and height == 640:
+                # 矮屏为阅读区保留 17rem，仍按竖屏比例显示，增高后再验证常规下限。
+                short = video.bounding_box()
+                assert short and short["width"] * 9 / 16 < short["height"] < 240
+                assert video.evaluate("""v => {
+                    const frame = v.closest('.player-frame');
+                    const style = getComputedStyle(frame);
+                    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+                    const space = parseFloat(style.getPropertyValue('--reading-space'));
+                    const header = parseFloat(style.getPropertyValue('--detail-height'));
+                    return v.videoHeight > v.videoWidth && style.aspectRatio === '3 / 4'
+                        && Math.abs(frame.clientHeight - Math.max(12 * rem, space - header - 17 * rem)) <= 1;
+                }""")
+                preview_height = 844
+                page.set_viewport_size({"width": width, "height": preview_height})
+                page.wait_for_function(
+                    "document.querySelector('.player-frame').clientHeight > 240"
+                )
             frame = video.bounding_box()
             assert frame and frame["height"] > max(240, frame["width"] * 9 / 16)
-            assert frame["height"] <= height * (0.44 if mobile else 0.68) + 1
+            assert frame["height"] <= preview_height * (0.44 if mobile else 0.68) + 1
+            if preview_height != height:
+                page.set_viewport_size({"width": width, "height": height})
+                page.wait_for_function(
+                    "h => Math.abs(document.querySelector('.player-frame').clientHeight - h) <= 1",
+                    arg=short["height"],
+                )
             settings = more
             activate(settings)
             panel = options

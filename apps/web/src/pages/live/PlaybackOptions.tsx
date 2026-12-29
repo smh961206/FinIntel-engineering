@@ -1,5 +1,5 @@
 import { AudioLines, Ellipsis, PictureInPicture2, RectangleHorizontal } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
 import { GapMode } from "./GapMode";
 
@@ -12,8 +12,11 @@ type Option = {
   run: () => void;
 };
 
+const menuOffset = 4;
+
 export function PlaybackOptions({
   compact,
+  captionVisible,
   theater,
   toggleTheater,
   picture,
@@ -22,6 +25,7 @@ export function PlaybackOptions({
   gapMode,
 }: {
   compact: boolean;
+  captionVisible: boolean;
   theater: boolean;
   toggleTheater: (() => void) | null;
   picture: (() => void) | null;
@@ -31,6 +35,25 @@ export function PlaybackOptions({
 }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
+  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  const [beside, setBeside] = useState(false);
+  // 只在菜单展开时测量。用按钮下沿预测下拉位置，避免移到左侧后反复切换。
+  useLayoutEffect(() => {
+    if (!open || compact || !captionVisible || !container || !panel) return;
+    const frame = container.closest(".player-frame");
+    const subtitle = frame?.querySelector(".player-subtitle");
+    if (!frame || !subtitle) return;
+    const measure = () => {
+      const below = container.getBoundingClientRect().bottom + menuOffset + panel.offsetHeight;
+      setBeside(below + 4 > subtitle.getBoundingClientRect().top);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    for (const el of [frame, container, panel, subtitle]) observer.observe(el);
+    return () => observer.disconnect();
+  }, [open, compact, captionVisible, container, panel]);
+  const placeLeft = !compact && captionVisible && beside;
   const actions: Option[] = [];
   if (toggleTheater)
     actions.push({
@@ -63,11 +86,15 @@ export function PlaybackOptions({
           <Ellipsis aria-hidden className="size-5" />
         </PopoverTrigger>
         <PopoverContent
+          ref={setPanel}
           container={compact ? null : container}
-          align="end"
+          side={placeLeft ? "left" : "bottom"}
+          align={placeLeft ? "start" : "end"}
           aria-label="播放选项"
-          sideOffset={4}
-          className="w-60 space-y-1 p-1"
+          sideOffset={menuOffset}
+          className={
+            placeLeft ? "w-[min(15rem,100cqw_-_4rem)] space-y-1 p-1" : "w-60 space-y-1 p-1"
+          }
         >
           {actions.length > 0 && (
             <div className="flex gap-1">
