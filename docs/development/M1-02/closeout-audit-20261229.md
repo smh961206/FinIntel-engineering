@@ -213,3 +213,9 @@ docker exec -i finintel-demo-api-1 python -B - --since 2026-12-29T00:00:00+08:00
 截至 22:59:28，`check_live_samples.snapshot` 按启动时间查询为 0 场，结果未截断。6 个账号均在近 30 秒成功刷新。未见新取流超时、上游重连或封存异常日志。AT-053、AT-054 仅补入后台离线观测，不能从中计算开播发现时延或证明直播连续性。本机另一套录制器的媒体和日志最新修改日期仍为 12 月 26 日，不能据此认定无漏录。AT-001、AT-003 保留独立应录对照、双平台连续实播、自然断流恢复与封存核验。申明辉 21:41 场次早于本版，仅计入[异常场次保护验证](../M1-05-release-20261229.md#诊断发布后的留存验证)。
 
 交付核对使用 `320efc2b` 加本次四份文档生成无凭据快照。`scripts/validate_final_design.py`、`scripts/check_task_consistency.py --current`、`scripts/task_context.py M1-02` 和 `scripts/task_context.py M1-05` 均退出 0。两项任务仍为 `in_progress`，M1-05 正式前置 M1-02 未通过。
+
+### M1-02 和 M1-05 主线合并后复核
+
+2026-12-29 北京时间，主线 `cf99d8ee` 已包含诊断代码 `717b2aea` 和发布记录 `fe536183`。从该提交导出无凭据快照，上述设计、台账和两项任务检查均退出 0。运行 `python -B -m pytest -q --tb=short -p no:cacheprovider backend/tests/test_flv_reconnect_boundary.py backend/tests/test_flv_continuity.py backend/tests/test_input_reservation.py backend/tests/test_recording_rolling.py::test_continuous_capture_survives_pending_spool_and_seals_video scripts/test_live_recovery_check.py scripts/test_live_samples.py`，168 项通过，退出 0。与前述回归有重合。
+
+23:07 持本机发布锁，用主线 `scripts/check_live_recovery.py` 分别检查 Collector 和 Scheduler，均无保护对象。录制器三个诊断模块与合并提交逐字节一致，容器内 344 个文件与发布清单一致，回退包摘要吻合。沿用已上线实例，未再次切换、迁移或回退。9 个实例健康，复核期间实例和挂载均未改变。6 个账号均为离线且近 30 秒成功刷新。新版尚无自然开播，Scheduler 拒绝回收写入，回收记录为零。两项正式验收状态不变。
