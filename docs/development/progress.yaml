@@ -3,6 +3,12 @@ version: '2.65'
 # 当前状态看 tasks.<ID>。history 保存移出的逐项记录，cross_module_history 收录跨模块和历次发布记录。
 # 从仓库根目录运行 backend/.venv/bin/python scripts/task_context.py M1-02 可只看一个任务。
 cross_module_history: docs/history/progress/cross-module.yaml
+coord_p1:
+  id: COORD-P1
+  status: passed
+  scope: 同机同一 Git 公共目录的开发协作。隔离仓库八项回归通过，未改变产品任务验收。未接管启动前的工作树或运行服务。
+  pending: 新对话实际协作效果待自然使用观察。独立克隆、跨设备和未经过入口的命令不受本阶段调度。
+  evidence: [docs/development/coord.md, docs/adr/ADR-337.md, scripts/test_coord.py]
 simplification_326:
   status: in_progress
   scope: P0-01～06 已开发，1df8a81c、756bf471 本机 API、Web 独立上线。登录后只读核对 5 页，合成异常与真实读取分列。首批保留旧录制器。21:35 单独发布配套录制器，四个账号均成功轮询。P1-01～12 已于 22:32 完成本机 API、Web 和录制器独立发布，第三批 P1-13～18 已于 2026-12-29 00:16 单独上线 Web 并复验三场，余下 16 项 P1 待推进，10 项 P2 随相关改动优化。
