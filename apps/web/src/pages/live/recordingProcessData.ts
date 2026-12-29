@@ -96,7 +96,19 @@ function events(s: Session) {
     const protocol = run.protocol ? " · " + run.protocol : "";
     const error = run.stop_error && stopErrorLabel(run.stop_error);
     const candidate = run.candidate_failure && candidateFailureLabel(run.candidate_failure);
-    const extra = [candidate && "取流候选失败 · " + candidate, error].filter(Boolean).join(" · ");
+    const extra = [
+      candidate && "取流候选失败 · " + candidate,
+      error,
+      run.config_change &&
+        (run.config_change === "video" ? "视频" : "音频") + "解码配置改变，分段续录",
+      run.reused_connection && "已沿用重连线路",
+      run.local_wait_ms != null &&
+        run.local_wait_ms >= 500 &&
+        "本地检查及交付最长等待 " + String(run.local_wait_ms) + " 毫秒",
+      run.reconnect_open_ms != null && "重连至打开线路 " + String(run.reconnect_open_ms) + " 毫秒",
+    ]
+      .filter(Boolean)
+      .join(" · ");
     items.push({
       at: run.started_at,
       title: "启动录制",

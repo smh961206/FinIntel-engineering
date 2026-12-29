@@ -388,3 +388,22 @@ def test_raw_replay_accepts_rebased_timeline_before_the_end_of_the_reservation(
     actual = info["start_ms"] + 49_997
     with pytest.raises(ValueError, match="尾段"):
         deferred_archive._prepare(folder, run, ticket, 0)
+
+
+def test_flv_backlog_is_not_counted_twice_and_old_evidence_remains_valid() -> None:
+    info = {
+        **_info(),
+        "start_ms": 0,
+        "input_elapsed_ms": 360304,
+        "last_end_ms": 360001,
+        "hls_tail": [],
+        "input_timing": {"media_count": 25898, "receipt_ms": 376035, "idle_ms": 21803},
+    }
+    old = input_boundary(info)
+    assert old["end_ms"] == 397838
+    assert valid_reservation(info, old)
+    updated = {**info, "flv_boundary_clock": "media_v2"}
+    new = input_boundary(updated)
+    assert new["end_ms"] == 382107
+    assert valid_reservation(updated, new)
+    assert not valid_reservation(updated, old)

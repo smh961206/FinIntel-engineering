@@ -960,6 +960,22 @@ def test_long_breaks_restart_live_without_truncating_verified_history(tmp_path: 
     assert b"#EXT-X-DISCONTINUITY-SEQUENCE:2\n" in listing
     assert b"#EXTINF:6.000,\n5.ts" in listing
     assert render(tmp_path, snap, 2) == b"2"
+    from fastapi import HTTPException
+
+    from finintel.recording.live_hls import playback_windows
+
+    active, history = playback_windows(tmp_path, snap, stopped=False)
+    assert active == snap.window
+    assert [(s.start_ms, s.end_ms) for s in history] == [(0, 12000), (416766, 434766)]
+    prior = render(tmp_path, snap, None, True, 0)
+    assert prior.endswith(b"#EXT-X-ENDLIST\n")
+    assert b"1.ts?audio_only=true&history_start_ms=0" in prior
+    assert b"2.ts" not in prior
+    with pytest.raises(HTTPException):
+        render(tmp_path, snap, 2, False, 0)
+    with pytest.raises(HTTPException):
+        render(tmp_path, snap, None, False, 840929)
+    assert render(tmp_path, snap, 5, False, 840929, True) == b"5"
     snap.window.start_ms = 416766
     with pytest.raises(ValueError, match="断点"):
         render(tmp_path, snap, None)

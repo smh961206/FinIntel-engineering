@@ -84,6 +84,15 @@ def input_boundary(info: dict[str, Any]) -> dict[str, Any]:
 
     # 最后一份媒体之后等待重连的时间只计算一次。续录另外只加租约释放后的间隔。
     end = max(published, start + max(span, receipt) + timing["idle_ms"])
+    # 新 FLV 停滞时分别保留交付跨度和源时钟。已消费的本地积压不能再
+    # 叠加到后继起点。仅在有足够尾帧余量且两种证据相容时使用媒体跨度。
+    if (
+        proof.media_format == "flv"
+        and info.get("flv_boundary_clock") == "media_v2"
+        and timing["idle_ms"] >= 1000
+        and published - start <= span + 1000
+    ):
+        end = max(published, start + span) + timing["idle_ms"]
     if end >= 2**63:
         raise ValueError("原件预约时间轴越界")
     return {

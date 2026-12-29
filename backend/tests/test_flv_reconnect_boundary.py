@@ -22,6 +22,7 @@ from finintel.recording.flv_continuity import FlvContinuity, timestamp, with_tim
 from finintel.recording.flv_timeline import FlvTimeline
 from finintel.recording.lease import Ticket
 from finintel.recording.media_discontinuity import MEDIA_DISCONTINUITY
+from finintel.recording.media_progress import MediaStalled
 from finintel.recording.preflight import ManualStop
 from finintel.recording.rolling import RollingIndex
 from finintel.recording.session import Gap, Session
@@ -123,12 +124,12 @@ def test_flv_reconnect_receipt_clock(
                 now_ms = first_after
             return data
 
-    async def connect(*args: Any) -> tuple[Reader, Mock]:
+    async def connect(*args: Any, limit: int) -> tuple[Reader, Mock]:
         nonlocal now_ms
         if writers:
             writers[-1].close.assert_called_once()
             now_ms = 3500
-        reader = Reader()
+        reader = Reader(limit=limit)
         body = resumed if writers else BEFORE_VIDEO + BEFORE_AUDIO + partial
         reader.feed_data(MEDIA_OK + media.HEADER + CONFIG + body)
         reader.feed_eof()
@@ -315,3 +316,56 @@ def test_reconnect_gap_uses_sealed_packet_intersection(
     assert result.gaps == (expected,)
     assert manifest["media_gaps"] == ([] if outer else [asdict(expected)])
     assert manifest["spool_gaps"] == ([[expected.start_ms, expected.end_ms]] if outer else [])
+
+
+def test_local_pause_drains_buffer_but_does_not_mask_silence() -> None:
+    async def run() -> None:
+        reader = asyncio.StreamReader()
+        reader.feed_data(BEFORE_VIDEO + BEFORE_AUDIO)
+        receipt = media._FlvReceipt()
+        stream = media.flv_tags(reader, AsyncMock(), continuous=True, receipt=receipt)
+        assert await anext(stream) == BEFORE_VIDEO
+        await asyncio.sleep(0.07)
+        assert await anext(stream) == BEFORE_AUDIO
+        assert receipt.local_wait_ms >= 60
+        with pytest.raises(MediaStalled):
+            await asyncio.wait_for(anext(stream), 1)
+
+    with patch.object(media, "MEDIA_IDLE_SECONDS", 0.04):
+        asyncio.run(run())
+
+
+def test_transfer_is_once_and_bound_to_identity_and_prior_run() -> None:
+    from finintel.recording.flv_transfer import FlvTransfer
+
+    async def run() -> None:
+        session, prior = uuid4(), uuid4()
+
+        def transfer() -> FlvTransfer:
+            return FlvTransfer(
+                session,
+                prior,
+                "identity",
+                asyncio.StreamReader(),
+                Mock(is_closing=Mock(return_value=False)),
+                (CONFIG,),
+                "host",
+                "PLAY_INFO",
+            )
+
+        good = transfer()
+        assert good.claim(session, prior, "identity")
+        assert not good.claim(session, prior, "identity")
+        for a, b, c in [
+            (uuid4(), prior, "identity"),
+            (session, uuid4(), "identity"),
+            (session, prior, "other"),
+        ]:
+            bad = transfer()
+            assert not bad.claim(a, b, c)
+            assert bad.timer.cancelled()
+        expired = transfer()
+        expired.expires = 0
+        assert not expired.claim(session, prior, "identity")
+
+    asyncio.run(run())
