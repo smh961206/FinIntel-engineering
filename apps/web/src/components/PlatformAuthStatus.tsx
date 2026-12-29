@@ -32,6 +32,7 @@ import { PlatformLogo } from "./PlatformLogo";
 import { AuthorizationActions } from "./AuthorizationActions";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { useSheetReturnFocus } from "../lib/useSheetReturnFocus";
 import {
   Dialog,
   DialogContent,
@@ -153,6 +154,7 @@ export function PlatformAuthStatus({
 }) {
   const queryClient = useQueryClient();
   const { csrfToken } = useSession();
+  const returnFocus = useSheetReturnFocus();
   const { panel, setPanel } = usePlatformAuthPanel();
   const open = panel !== null;
   const orderedPlatforms = panel === "douyin" ? [...platformOrder].reverse() : platformOrder;
@@ -289,7 +291,7 @@ export function PlatformAuthStatus({
           }
         }}
       >
-        <DialogContent motion="right-sheet" className="p-0">
+        <DialogContent motion="right-sheet" className="p-0" {...returnFocus}>
           <div className="flex h-full min-h-0 flex-col">
             <DialogHeader className="py-5">
               <div className="flex flex-wrap items-center gap-2">

@@ -12,6 +12,7 @@ import {
 } from "../api/tasks";
 import { Button } from "../components/ui/button";
 import { PanelHeading } from "../components/PanelHeader";
+import { useSheetReturnFocus } from "../lib/useSheetReturnFocus";
 import {
   Dialog,
   DialogClose,
@@ -108,6 +109,7 @@ export function TaskCreateSheet({
   csrfToken: string;
   onCreated: (taskId: string) => void;
 }) {
+  const returnFocus = useSheetReturnFocus();
   const [kind, setKind] = useState<TaskKind>("runtime");
   const [workMs, setWorkMs] = useState("2500");
   const [steps, setSteps] = useState("12");
@@ -173,7 +175,7 @@ export function TaskCreateSheet({
         onOpenChange(next);
       }}
     >
-      <DialogContent motion="right-sheet" className="max-w-md p-0">
+      <DialogContent motion="right-sheet" className="p-0" {...returnFocus}>
         <div className="flex min-h-0 flex-1 flex-col">
           <DialogHeader className="py-5 pr-14">
             <DialogTitle icon={FlaskConical}>新建模拟任务</DialogTitle>

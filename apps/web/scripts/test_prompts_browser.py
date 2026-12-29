@@ -10,12 +10,36 @@ from urllib.parse import parse_qs, urlsplit
 
 from browser_preflight import require_local_browser
 from config_status import CONFIG_STATUS_API
-from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
+from playwright.sync_api import Browser, Locator, Page, Route, expect, sync_playwright
 
 WEB = Path(__file__).resolve().parents[1]
 TEMPLATE = "00000000-0000-4000-8000-000000000025"
 VERSION = "00000000-0000-4000-8000-000000000125"
 DRAFT = "00000000-0000-4000-8000-000000000225"
+
+
+def close_by_overlay(page: Page, sheet: Locator, trigger: Locator, width: int) -> None:
+    sheet.evaluate("""async el => {
+        await Promise.all(el.getAnimations().map(a => a.finished));
+        window.sheetExit = [];
+        for (const node of [el, document.querySelector('.fi-dialog-overlay')]) {
+            node.addEventListener('animationend', event => {
+                if (event.target === node) window.sheetExit.push(event.animationName);
+            });
+        }
+    }""")
+    box = sheet.bounding_box()
+    assert box and box["x"] >= 15, box
+    if width < 700:
+        page.touchscreen.tap(6, 200)
+    else:
+        page.mouse.click(6, 200)
+    expect(sheet).to_have_count(0)
+    expect(page.locator(".fi-dialog-overlay")).to_have_count(0)
+    expect(trigger).to_be_focused()
+    if not page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches"):
+        events = page.evaluate("window.sheetExit")
+        assert {"fi-sheet-right-out", "fi-fade-out"}.issubset(events), events
 
 
 def check_editor_return(page: Page, body: str, width: int, height: int) -> None:
@@ -432,6 +456,8 @@ def verify(browser: Browser, width: int, height: int) -> None:
     sheet_body = sheet.locator('[data-dialog-section="body"]')
     assert sheet_body.evaluate("el => el.scrollWidth <= el.clientWidth")
     preview("settings")
+    close_by_overlay(page, sheet, settings, width)
+    settings.click()
     save = sheet.get_by_role("button", name="保存设置")
     expect(save).to_be_disabled()
     thinking = sheet.get_by_label("深度思考")
@@ -656,6 +682,8 @@ def verify(browser: Browser, width: int, height: int) -> None:
     switch = page.get_by_role("button", name=re.compile("^打开版本历史"))
     discard = page.get_by_role("button", name="丢弃草稿", exact=True)
     expect(discard).to_be_enabled()
+    switch.click()
+    close_by_overlay(page, page.get_by_role("dialog", name="版本历史"), switch, width)
     switch.click()
     page.get_by_role("button", name="已发布 V1").click()
     expect(editor).to_have_value(original["body"])

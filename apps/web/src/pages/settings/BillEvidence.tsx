@@ -41,10 +41,7 @@ export function BillEvidence({ item }: { item: ServiceUsage }) {
           计价明细
         </Button>
       </DialogTrigger>
-      <DialogContent
-        motion="right-sheet"
-        className="w-full max-w-[calc(100vw-16px)] sm:w-[min(38rem,100vw)]"
-      >
+      <DialogContent motion="right-sheet" className="w-full sm:w-[min(38rem,100vw)]">
         <DialogHeader>
           <DialogTitle icon={ReceiptText}>计价明细</DialogTitle>
           <DialogDescription>

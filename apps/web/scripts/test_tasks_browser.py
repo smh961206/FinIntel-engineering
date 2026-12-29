@@ -234,6 +234,16 @@ def verify(browser, width: int, height: int) -> None:
     page.set_default_timeout(5000)
     page.on("pageerror", lambda exc: errors.append(type(exc).__name__))
     page.goto("https://tasks.invalid/tasks")
+    for opener in (
+        page.get_by_role("button", name="新建模拟任务"),
+        page.get_by_test_id("platform-auth-trigger"),
+    ):
+        opener.click()
+        sheet = page.locator(".fi-sheet-right")
+        expect(sheet).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(sheet).to_have_count(0)
+        expect(opener).to_be_focused()
     panel = page.get_by_test_id("tasks-page")
     rows = panel.get_by_role("link")
     content_group = panel.get_by_role("button").filter(has_text="2 类任务")
