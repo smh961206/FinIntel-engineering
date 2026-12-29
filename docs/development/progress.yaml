@@ -1228,6 +1228,7 @@ tasks:
     douyin_monitor_acceptance: 2026-12-18 为未开播观测，后续实播见 M1-02/completion-audit.md 与 M1-live-audit-20261226.md。自然触发本人验证后的原任务恢复仍待 AT-018 验收。
     evidence:
       - docs/development/M1-02/guard-20261230.md
+      - docs/development/M1-M2-night-20261230.md
       - docs/development/M1-02/archive-idle-20261230.md
       - docs/development/M1-02/cooldown-20261230.md
       - docs/development/M1-06/settings-repair-20261229.md
@@ -1317,6 +1318,7 @@ tasks:
     remaining: 11:08 场三批 HE-AAC 逐帧核验通过，待验证 Worker 上线后的新派发与历史缺口版本保护。原批次 16 与后片相差 1 ms，未补投。已有实播转写、校对与空识别恢复记录。空识别结算证据核验和检查点回放修复已通过离线回归，待核对落库及账本一致性。隔离 PG 已核明确限流自动续接、未知费用阻断、人工批准及媒体保护。待真实核查缺少可信检查点时的费用对账、实播跨场自动校对、正式实体任务编排、长时多进程压力和 AT-004 故障恢复验收。
     evidence:
       - docs/development/M1-03/audio-replay-20261230.md
+      - docs/development/M1-M2-night-20261230.md
       - docs/development/M1-03/audio-batches-20261230.md
       - docs/development/M1-06/settings-repair-20261229.md
       - docs/development/M1-live-reading-quality.md
@@ -1566,6 +1568,7 @@ tasks:
     status: in_progress
     evidence:
       - docs/development/M2-01/view-20261230.md
+      - docs/development/M1-M2-night-20261230.md
       - backend/src/finintel/collection/bili_view.py
       - backend/tests/test_bili_view.py
       - docs/development/M2-01/replay-20261230.md
@@ -1903,6 +1906,7 @@ tasks:
     - docs/development/M1-unattended-20261229.md
     - docs/development/M1-14.md
     - docs/development/M1-14/backoff-20261230.md
+    - docs/development/M1-M2-night-20261230.md
     - docs/development/M1-03/retry-evidence-20261228.md
     - docs/development/M1-14-bootstrap.md
     - docs/development/M1-14-source-guard.md
