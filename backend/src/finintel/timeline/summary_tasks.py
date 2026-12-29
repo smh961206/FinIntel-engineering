@@ -194,7 +194,15 @@ def next_stage(
     tasks = {task.idempotency_key: task for task in records}
     chapters = leaves = verified_chapters
     if verified_chapters and not (
-        draft.semantic_inputs.get("quality_timeline") and draft.semantic_inputs.get("quality_batch")
+        draft.semantic_inputs.get("quality_timeline")
+        and (
+            draft.semantic_inputs.get("quality_batch")
+            or (
+                draft.semantic_inputs.get("noon_source")
+                and draft.semantic_inputs.get("quality_outline_hash")
+                and draft.semantic_inputs.get("synthesis_policy") == SYNTHESIS_POLICY
+            )
+        )
     ):
         raise ValueError("时间轴分章仅用于批准的历史重算")
     overview = None
@@ -653,6 +661,16 @@ class SummaryStage:
         self.width = config.queues.queues["batch_analysis"].concurrency if config else 1
 
     async def _check_chapter_base(self, db: AsyncSession, *, lock: bool = False) -> None:
+        if "noon_source" in self.plan.draft.semantic_inputs:
+            from .noon_summary import check_source
+
+            base, _, publisher = await check_source(db, self.frozen, lock=lock)
+            if (
+                base != self.plan.base
+                or str(publisher.id) != self.plan.draft.semantic_inputs["noon_source"]
+            ):
+                raise ValueError("午场补全基线已变化")
+            return
         if "quality_batch" in self.plan.draft.semantic_inputs:
             from .quality_summary import check_summary_base
 

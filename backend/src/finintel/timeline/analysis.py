@@ -1023,7 +1023,13 @@ class AnalysisHandler:
             context.lease.check()
             if not isinstance(spec, dict):
                 raise ValueError("任务类型错误")
-            if spec.get("code") == "PT-010" and (
+            if spec.get("code") == "PT-010" and "noon_source" in spec:
+                from .noon_summary import plan_noon
+
+                if "quality_batch" in context.manifest:
+                    raise ValueError("午场补全不能沿用重算批次")
+                plan = await plan_noon(self, UUID(str(spec["session_id"])))
+            elif spec.get("code") == "PT-010" and (
                 "quality_batch" in spec or "quality_batch" in context.manifest
             ):
                 from .quality_summary import plan_quality_summary
