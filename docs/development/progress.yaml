@@ -937,7 +937,7 @@ tasks:
       - docs/development/M0-04/evidence/code-checks.txt
       - docs/development/M0-04/evidence/MANIFEST.sha256
   M0-05:
-    system_settings_d15_20261229: 八分区共用一个设置标签，接入搜索、历史地址和窄屏选择，复用原导航验收，未部署。见 docs/development/M1-06/system-settings-20261229.md。
+    system_settings_d15_20261229: 八分区已随 088fb3ee 发布本机。登录后桌面和窄屏都只保留一个系统设置标签，八个入口顺序、选中态和窄屏 Esc 还焦通过。搜索及历史地址沿用隔离回归。见 docs/development/M1-06/system-settings-20261229.md。
     status: passed
     search_20261228: 原验收范围保留。210520c4、72029ca0 修订三组首批 5 条、重开和键盘续页焦点。首轮本机 Web 已发布，API 补丁上线后未再现查询超时，整体验收仍退出 1，快速搜索各入口仍待复验。见 docs/development/consistency-20261228/README.md。
     history: docs/history/progress/M0-05.yaml
@@ -1413,7 +1413,7 @@ tasks:
     preview_20261228: bdc8c58c 合入，首场自然实播只读跟踪待样本，详见 docs/development/M1-05.md。
     remaining: 待 M1-02 正式通过、符合条件的双平台真实长场封装与独立重建、业务卷故障和长场资源验证、逐文件依赖与回放、CAP-10、DB-08、AT-014。封装超限、空间不足或证据存疑时保留。真实回收仍须单独授权。
   M1-06:
-    system_settings_d15_20261229: D15-01～12、18～20 按八分区提前开发。add74d7c、13275d32 经临时库与全站 14 组 Chrome 离线回归。系统概况接待办，凭据与运行参数分区，费用分概览、调用明细和待核实，新增按日趋势及本机只读查询。隔离验证与三分区上线记录分开。仍待部署、登录、逐进程加载与真实费用核验。见 docs/development/M1-06/system-settings-20261229.md。
+    system_settings_d15_20261229: D15-01～12、18～20，add74d7c、13275d32 通过临时库及 14 组 Chrome 离线回归。远端 088fb3ee 的设置 API 与 Web 于 19:42 依次在本机上线，登录后八区两档视口共 16 项通过。4 项配置生效，2 项财经凭据仅有保存记录。七个非目标实例未变。见 docs/development/M1-06/system-settings-20261229.md。
     settings_20261229: ADR-326 P1-26～28 完成三个分区的离线实现。70b819f0、7cb3dd61 已通过两组临时 PG17、全站 1583 项前端及 14 组浏览器回归。18:32～18:33 已按 7df1721e 的设置改动依次更新本机 API 和 Web，健康及静态资源核验通过。配置按发布与加载证据核对，密钥轮换前复核当前会话及影响。日月入账与筛选内调用分开统计，保留待对账、来源、历史计价和未知项。见 docs/development/M1-06/settings-20261229.md。
     web_ui_332: 调用记录为状态和用量预留列宽，费用与来源分行。已随 1554c6ce 发布本机 Web，发布记录见 docs/development/web-precision-20261229.md。见 docs/development/web-ui-332.md。
     credential_migration_20261229: 本机新增三家财经凭据 V1，DeepSeek 沿用 V1。四家六项回读一致，清理四个源文件。财经适配器实际加载与调用待验。见 docs/development/M1-06/provider-migration-20261229.md。
@@ -1423,7 +1423,7 @@ tasks:
     status: in_progress
     history: docs/history/progress/M1-06.yaml
     requirement_documents: [docs/adr/ADR-159.md, docs/adr/ADR-160.md, docs/adr/ADR-163.md, docs/adr/ADR-179.md, docs/adr/ADR-182.md, docs/adr/ADR-302.md, docs/adr/ADR-326.md, docs/product/simplification.md]
-    remaining: ADR-326 P0-04 登录实测 4 项生效、2 项未配置，真实轮换和调用待验。三分区版已在本机上线。D15 八分区版单独待部署和登录核对，需实测账单含义、来源及管理入口。已有服务目录、已发布路由、统一凭据及分时价目；补验真实账单边界、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
+    remaining: D15 八分区版已替换本机三分区版。核对两项财经凭据的后台加载、逐进程版本与真实调用，补验实账边界、来源追溯、历史配置快照、轮换后加载一致性与 AT-015、DB-09、AI-12、UI-014。新服务按各模块登记。
     evidence: [docs/development/M1-06/system-settings-20261229.md, docs/development/M1-06/settings-20261229.md, docs/development/M1-03/retry-evidence-20261228.md, docs/development/ADR-326.md, docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
   M1-07:
     late_tail_20261229: 本机已上线。新增正文按原预算生成新整场版本，等待校对交接，空结果、仅覆盖变化或历史冻结不自动重算。隔离库复测两版及引用，待实播首次与迟到修订。 见 docs/development/M1-unattended-20261229.md。
@@ -1498,7 +1498,7 @@ tasks:
       - backend/tests/integration/test_task_delivery_pg.py
       - backend/src/finintel/runtime/task_timeline.py
   M1-09:
-    system_settings_d15_20261229: D15-02、04、16、17，概况与运行健康共用巡检和通知，分未解除与已解除，磁盘异常进入存储。本机自检仅刷新已有查询。完整业务探测及真实恢复待验。见 docs/development/M1-06/system-settings-20261229.md。
+    system_settings_d15_20261229: D15-02、04、16、17，本机登录后概况与运行健康三条告警一致，均早于切换。自检刷新四类本机查询和已解除筛选通过。两个既有录音范围提醒待核对，抖音本人验证和监控恢复待验。见 docs/development/M1-06/system-settings-20261229.md。
     coverage_archive_20261229: c13d7d68 已发布。封存异常与转写尾差分别提醒，隔离库通知回归 19 项通过。真实尾差两场各一条，待实际收件与自然解除。见 docs/development/M1-unattended-20261229.md。
     unattended_20261229: e4e79d5c 补授权失效、在播无场次和媒体盘分级预警，109 项离线及 19 项隔离库通过。调度器已上线，真实异常送达及恢复待验。见 docs/development/M1-unattended-20261229.md。
     tail_p0_20261228: 5c92bb12 已发布同场探测时序及收尾过滤，停滞与应录未录均有双平台回归。真实新场次误告警待验。见 docs/development/M1-02/ldx-replay-20261228.md。
@@ -1699,7 +1699,7 @@ tasks:
       evidence: [AGENTS.md, START-HERE.md, docs/development/coding-standards.md, docs/development/open-source.md, docs/development/delivery-plan.md]
     evidence: [docs/development/alignment-334.md]
   M0-08:
-    system_settings_d15_20261229: 八分区共用表单、折叠、抽屉及内容页签，验证四档 Web 宽度、键盘与失败恢复，原生 App 单列。见 docs/development/M1-06/system-settings-20261229.md。
+    system_settings_d15_20261229: 八分区共用表单、折叠、抽屉和页签。隔离回归覆盖四档 Web 宽度、键盘与失败恢复。本机上线后登录验收 1440 和 390 像素宽度，八区无横向溢出。原生 App 单列。见 docs/development/M1-06/system-settings-20261229.md。
     web_precision_20261229: UI-040 常规时间简化到分钟，费用按量级显示，账单可查精确值。1554c6ce 已在本机独立发布 Web，14 组浏览器回归通过，其他八实例不变。见 docs/development/web-precision-20261229.md。
     tab_layout_20261229: UI-040 取代上版徽标及阴影，桌面标签整格对齐、悬停显示关闭、切换菜单标明标签。test_read_feedback.py 合成 Chrome 390、990、1440 宽，test_tab_navigation.py 四档宽度，导航搜索与文档 23 项、Ruff、ESLint、tsc、Vite 通过。16:05 本机 Web 7a0a29f3 → 1272689b，四次保护检查无保护对象，其他八实例未变。1547 个文件、49 个 HTTP 资源及 10 条路由通过。见 data/releases/tabs-web-1272689b/web.verified.json 和 web.rollback.json。真实触控板手感待验。
     tab_boundary_20261229: UI-040 标签区固定分隔线与阴影、搜索与切换菜单短分隔线、数量徽标。合成 Chrome test_read_feedback 390、1440 宽及 15 项导航搜索单测、Ruff、ESLint、tsc 和构建通过。15:57 本机 Web 563cf967 → 7a0a29f3，四次保护检查均无保护对象，其余八实例不变，1504 个文件、49 个 HTTP 资源及 10 条路由核验通过。见 data/releases/tabs-web-7a0a29f3/web.verified.json 和 web.rollback.json。真实设备手感待验。
@@ -1709,7 +1709,7 @@ tasks:
     completed_scope: UI-040 现有 Web 八类模板的离线验收通过。六组导航与常用、隐藏规划、对象去重、任务对照、标签切换和恢复、主题、缩放、键盘、触控及窄屏已核对。覆盖跨尺寸焦点和选区、词库及配置草稿复核、会话变化撤权、后台播放与隔离 Chrome 画中画。范围及证据见 R1.md。
     remaining: 旧会话迟到的鉴权错误已有离线回归，合并版构建和隔离浏览器复测见 R2.md，待发布。真实账号验收单列。真机输入法、移动系统小窗及原生端随移动任务验收。真实发布和账单按原业务前置执行。其他对象进入对照按 ADR-312 分别核验权限和写入。
   M1-10:
-    system_settings_d15_20261229: D15-04、18～20，任务和预留来源直达调用明细，独立待核实范围、异常来源及返回聚焦。保留正式前置及实账核验。见 docs/development/M1-06/system-settings-20261229.md。
+    system_settings_d15_20261229: D15-04、18～20，任务和预留来源定位及返回聚焦已隔离回归。本机登录核对日月汇总、按日趋势 14 组、金额精度、调用明细和单笔计价，待核实为空。保留正式前置及供应商实账核验。见 docs/development/M1-06/system-settings-20261229.md。
     settings_20261229: UI-041 仅补任务与账单的往返。原标签、任务和预留匹配时返回已加载的原行，无法核对时保留范围并提示。跨来源实测待验。见 docs/development/M1-06/settings-20261229.md。
     branch_audit_20261229: UI-041 跨页费用、待核汇总和预留定位通过临时 PG17。见 docs/development/branch-audit-20261229.md。
     simplification_p1_20261228: P1-03～06、09 规划偏好、搜索、状态栏、标签与作品监控意愿。b509d62a 已部署，实测与待验见 docs/development/ADR-326-P1.md。
@@ -1785,7 +1785,7 @@ tasks:
     completed_scope: UI-042 离线开发。总览任务范围隔离、监控直达及在播账号核对。近期直播带入平台与北京发现日，原查询隔离，复核最近三场本机续读。分来源恢复筛选及页码。桌面分栏、窄屏收起画面、手动阅读、按原分片跨页续读、回看倍速、快捷键、按证据连续观看和核对原始时间，以及独立字幕、原稿校时读取见 R2.md。旧版换稿和主题跳稿记录仅适用于原版本。已修正失效引用、旧选区、续播首帧与同起点字幕。合入 cf79b71c，发布子集通过离线跨包回归，尚未切换。
     remaining: ADR-326 增量待验，复核总览、监控、录制诊断、阅读范围及总结版本，单场 AI 进度继续暂停扩展。ADR-320 弹窗已上线并核对桌面及窄屏，真机待验五阶段样式、异常展开、窄屏和返回。按 R2.md 复查发布条件。待核对长场字幕、双稿查询的 PG17 实测、移动真机短总结、校对正文与选区、按主题归集、实体双机收藏同步和跨端恢复、导出发布及其余确认项。正式依赖 M1-02、M1-04、M1-07、M1-10 未通过。真机、实播和外部发布未验收。
   M1-12:
-    system_settings_d15_20261229: D15-13～15 提前接入平台授权整页，复用原授权面板。按平台查受影响监控账号、限频、按场轮询与最近扫码，完整请求尝试与真实授权恢复待验。见 docs/development/M1-06/system-settings-20261229.md。
+    system_settings_d15_20261229: D15-13～15，本机平台授权分区上线。登录后逐平台查监控范围、扫码历史及场次筛选，B 站记录有效，抖音本人验证告警早于切换。未执行外部请求或重新授权，完整请求流水与恢复待验。见 docs/development/M1-06/system-settings-20261229.md。
     settings_20261229: UI-043 仅涉及已有配置状态和密钥管理入口。未增加平台授权、通知投递或设备认证。费用提醒仅为当前浏览器的网页偏好。见 docs/development/M1-06/settings-20261229.md。
     simplification_p1_20261228: P1-07～08、11 主页预览、建档绑定、已有归属和授权返回。b509d62a 已部署，实测与待验见 docs/development/ADR-326-P1.md。
     requirement_documents: [docs/adr/ADR-326.md, docs/product/simplification.md]
@@ -1794,7 +1794,7 @@ tasks:
     completed_scope: 在途子项已合并并通过离线回归。博主账号绑定、授权入口、停用确认及监控状态文案。
     remaining: ADR-326 P0-01、02 隔离验证通过，配套录制器已在四类保护对象清零后独立发布。真实换绑和双平台停用未试。后续核对主页添加、列表及授权返回。UI-043 已有子项的离线前置满足，后续实施仍排 R3。平台请求与尝试追溯、通知、授权冲突与容量保护仍待核验，保留全部正式依赖。
   M1-13:
-    system_settings_d15_20261229: D15-06～12 运行参数移至独立分区，显示草稿、差异、发布与共享加载版本。真实调用、逐实例核验及跨工程评测仍待验。见 docs/development/M1-06/system-settings-20261229.md。
+    system_settings_d15_20261229: D15-06～12，运行配置独立上线。登录后查看参数、价格版本与规则，三项发布版本和共享加载记录一致。真实调用、逐实例核验及跨工程评测仍待验。见 docs/development/M1-06/system-settings-20261229.md。
     settings_20261229: ADR-326 P1-29～30 的服务分区采用按需展开、版本差异与独立加载反馈。已随本机 API 和 Web 上线，登录后待验。提示词和词库的工程联验仍待开展。见 docs/development/M1-06/settings-20261229.md。
     d09_release_20261229: 5beb2999 离线比较续批等待与输入组数，未折算真实时延或费用。见 docs/development/M1-transition-20261229.md。
     closeout_20261229: UI-044 已启动跨模块延迟、输入量和重复计费评测。页面联验、真实质量与费用对照待验。见 docs/development/M1-transition-20261229.md。
@@ -1866,7 +1866,7 @@ tasks:
     evidence: []
     remaining: UI-047 跨内容搜索、研究与个人引用。逐项核验 decisions 范围，并保留原任务验收。
   M5-05:
-    system_settings_d15_20261229: D15-21～24 由设置页先展示现有本机证据，含存储去重、逐场只读预览、备份与恢复记录、访问范围及会话时间。未启动 R9 的维护、恢复和设备撤销，不抵扣依赖或正式验收。见 docs/development/M1-06/system-settings-20261229.md。
+    system_settings_d15_20261229: D15-21～24，八分区本机上线后登录查存储统计、保留规则、备份记录、访问范围及匿名会话活动。预览停在选场，未见成功备份或恢复任务记录。未启动 R9 维护、恢复和设备撤销，不抵扣依赖或正式验收。见 docs/development/M1-06/system-settings-20261229.md。
     status: not_started
     evidence: []
     remaining: UI-048 存储、设备与安全维护。逐项核验 decisions 范围，并保留原任务验收。
