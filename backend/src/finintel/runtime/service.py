@@ -94,6 +94,7 @@ from finintel.runtime.task_filters import (
 from finintel.runtime.task_paging import latest_attempt_times, task_page
 from finintel.runtime.task_reconciliation import TERMS, pending_kind
 from finintel.runtime.task_replacements import replacements
+from finintel.runtime_settings import runtime_value
 from finintel.search import contains, label_selected, search_terms
 from finintel.task_stages import (
     task_stage,
@@ -561,6 +562,12 @@ class TaskRuntime:
             await guard_dispatch(uow.session, draft)
             manifest = draft.manifest()
             await freeze_task_route(uow.session, manifest)
+            # 从可信配置冻结新建直播分析任务的尝试上限，不能由传入的清单或重跑继承。
+            manifest.pop("analysis_max_attempts", None)
+            if draft.handler == "live.analysis" and "quality_batch" not in manifest:
+                defaults = self.limits.retry_max_attempts
+                retries = await runtime_value(uow.session, "ai_retries", defaults - 1)
+                manifest["analysis_max_attempts"] = min(defaults, retries + 1)
             task = Task(
                 id=draft.task_id or uuid.uuid4(),
                 kind=draft.kind,
@@ -1455,10 +1462,12 @@ class TaskRuntime:
                 and await self._released_before_send(uow.session, claim)
             ):
                 task.result_manifest = {**task.result_manifest, "side_effect_state": "not_sent"}
+            attempts = task.input_manifest.get("analysis_max_attempts")
             safe_retry = (
                 retryable
                 and side_effect_state in SAFE_SIDE_EFFECT_STATES
                 and claim.attempt_no < self.limits.retry_max_attempts
+                and (type(attempts) is not int or claim.attempt_no < attempts)
                 and not await self.reconciliation_required(uow.session, task)
             )
             if safe_retry:

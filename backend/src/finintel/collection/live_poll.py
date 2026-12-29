@@ -56,8 +56,9 @@ from finintel.recording.douyin import (
 )
 from finintel.recording.preflight import PreflightBlocked
 from finintel.recording.retry import automatic_retry
+from finintel.runtime_settings import POLL_SECONDS, runtime_value
 
-PERIOD = 5
+PERIOD = POLL_SECONDS
 HOT_RETRY_MAX = 30.0
 POLL_CONCURRENCY = 2
 LIVE_PROBE_TIMEOUT = float(DIRECT_PROBE_TIMEOUT)
@@ -1148,6 +1149,15 @@ class LivePoll:
             elif reason == "ERROR" and not delay:
                 # 普通读取失败不永久停检。平台限频与授权复核的明确等待时间优先。
                 wait = min(wait, 10 if session_data.get("session_id") else 300)
+            elif (
+                reason is None
+                and result.status == "OFFLINE"
+                and not session_data.get("session_id")
+                and not prior.get("session_id")
+                and prior.get("last_known") != "LIVE"
+            ):
+                # 只延长明确空闲房间的下一轮。开播、疑似下播、热重试、冷却均沿用原时钟。
+                wait = max(wait, await runtime_value(db, "poll_seconds", PERIOD))
             cursor.next_poll_at = (
                 None if reason in ("PAUSED", "VERIFY", "BINDING") else poll_deadline(now, wait)
             )

@@ -112,7 +112,7 @@ export function ServiceDetails({
               to="/settings/health"
               className="inline-flex items-center text-sm font-medium text-accent hover:underline pointer-coarse:min-h-11"
             >
-              查看运行健康
+              查看异常与诊断
               <ChevronRight aria-hidden className="size-4" />
             </Link>
           </DialogClose>

@@ -8,6 +8,7 @@ import { Input } from "../../components/ui/input";
 import { Switch } from "../../components/ui/switch-track";
 import { useLayoutStore } from "../../stores/layoutStore";
 import { moneyUnits } from "./moneyUnits";
+import { SectionTitle } from "./SettingsUi";
 
 const settingKey = "services.billing.alerts";
 const periods = { day: "今日", month: "本月" } as const;
@@ -70,6 +71,7 @@ export function BillingAlerts({ data, fresh }: { data: ExternalServicesState; fr
   const current = useLines();
   const [draft, setDraft] = useState<Lines | null>(null);
   const [saved, setSaved] = useState(false);
+  const [open, setOpen] = useState(false);
   const save = useLayoutStore((state) => state.setTabValue);
   const lines = draft ?? current;
   const alerts = warnings(fresh ? data : undefined, current);
@@ -88,18 +90,33 @@ export function BillingAlerts({ data, fresh }: { data: ExternalServicesState; fr
     ([key, value]) => !!value && key !== "unknown" && !valid(value),
   );
   return (
-    <div className="border-t border-border px-4 text-xs leading-5 text-secondary">
+    <>
+      <SectionTitle title="用量与费用">
+        <Button
+          variant="secondary"
+          size="compact"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <BellRing aria-hidden />
+          {open ? "收起提醒" : "费用提醒"}
+          {draft ? " · 未应用" : ""}
+        </Button>
+      </SectionTitle>
       {alerts.length > 0 && (
         <p role="status" className="pt-2 font-medium text-warning">
           {alerts.join("，")}
         </p>
       )}
-      <details>
-        <summary className="cursor-pointer py-2.5 font-medium text-accent pointer-coarse:min-h-11">
-          费用提醒线{draft && " · 未应用"}
-        </summary>
+      {saved && (
+        <p role="status" className="text-sm text-success">
+          已应用到本浏览器
+        </p>
+      )}
+      {open && (
         <form
-          className="space-y-3 pb-3"
+          aria-label="费用提醒"
+          className="surface-panel space-y-3 p-4 text-[13px] leading-5 text-secondary"
           onSubmit={(event) => {
             event.preventDefault();
             if (invalid || !draft) return;
@@ -107,6 +124,7 @@ export function BillingAlerts({ data, fresh }: { data: ExternalServicesState; fr
             save("/settings", settingKey, JSON.stringify(values));
             setDraft(null);
             setSaved(true);
+            setOpen(false);
           }}
         >
           <p>
@@ -148,19 +166,24 @@ export function BillingAlerts({ data, fresh }: { data: ExternalServicesState; fr
               有待对账时提醒
             </Switch>
             <div className="flex items-center gap-2">
-              {saved && <span role="status">已应用到本浏览器</span>}
-              {draft && (
-                <Button type="button" variant="ghost" size="compact" onClick={() => setDraft(null)}>
-                  取消
-                </Button>
-              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="compact"
+                onClick={() => {
+                  setDraft(null);
+                  setOpen(false);
+                }}
+              >
+                取消
+              </Button>
               <Button type="submit" disabled={!draft || invalid} size="compact">
-                应用提醒
+                保存提醒
               </Button>
             </div>
           </div>
         </form>
-      </details>
-    </div>
+      )}
+    </>
   );
 }

@@ -1,12 +1,17 @@
 import { supportsRuntime } from "./configReadiness";
 import { useTabState } from "../../stores/tabState";
 import { CodeXml } from "lucide-react";
-import type { ExternalServicesState, ServiceCatalogEntry } from "../../api/externalServices";
+import type {
+  ExternalServicesState,
+  ServiceCatalogEntry,
+  RuntimeServiceState,
+} from "../../api/externalServices";
 import { PanelHeading } from "../../components/PanelHeader";
 import { StatusBadge } from "../../components/ui/badge";
 import { formatBeijingTime, formatMoney } from "../../lib/utils";
 import { readinessTone, type ReadinessItem } from "./configReadiness";
-import { Link } from "react-router-dom";
+import { RuntimeAction } from "./RuntimeAction";
+import { runtimeChanges } from "./runtimeChanges";
 
 const priceFields = [
   ["rate_per_hour", "每小时"],
@@ -19,11 +24,13 @@ export function ServiceDetails({
   data,
   readiness,
   credential,
+  state,
 }: {
   service: ServiceCatalogEntry;
   data: ExternalServicesState;
   readiness?: ReadinessItem | undefined;
   credential: string;
+  state?: RuntimeServiceState | undefined;
 }) {
   const runtime = supportsRuntime(service.key) ? service.key : null;
   const [pending] = useTabState<unknown>("service-runtime-draft:" + service.key, null);
@@ -39,6 +46,13 @@ export function ServiceDetails({
     .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
   const models = [...new Set([...service.model_ids, ...registrations.map((row) => row.model_id)])];
   const ai = service.category === "ai";
+  const previous = state?.versions.find(
+    (v) => v.key === service.key && v.revision === state.loaded_revision,
+  );
+  const changes =
+    state && previous && state.loaded_revision !== state.published.revision
+      ? runtimeChanges(previous.values, state.published.values)
+      : [];
   return (
     <div className={ai ? "min-w-0 px-4 py-3" : "min-w-0 py-2"}>
       {ai && (
@@ -56,7 +70,29 @@ export function ServiceDetails({
             {models.length > 0 && (
               <span className="text-xs text-muted wrap-anywhere">{models.join("、")}</span>
             )}
+            {runtime && (
+              <div className="ml-auto">
+                <RuntimeAction
+                  service={service}
+                  serviceKey={runtime}
+                  state={state}
+                  activity={data.activity}
+                />
+              </div>
+            )}
           </div>
+          {changes.length > 0 && (
+            <details className="mt-2 text-xs leading-5">
+              <summary className="cursor-pointer text-accent">
+                查看待加载的 {changes.length} 项变更
+              </summary>
+              {changes.map((row) => (
+                <p key={row.field} className="mt-1 wrap-anywhere text-secondary">
+                  {row.field} · {row.from} → {row.to}
+                </p>
+              ))}
+            </details>
+          )}
           <p className="mt-1 text-xs leading-5 text-secondary">{service.purpose}</p>
           {readiness && <p className="mt-1 text-xs text-secondary">{readiness.detail}</p>}
         </>
@@ -67,10 +103,16 @@ export function ServiceDetails({
           className="cursor-pointer rounded-control py-2 text-xs font-medium text-accent focus-visible:outline-accent pointer-coarse:min-h-11"
         >
           <PanelHeading as="span" icon={CodeXml} className="inline-flex align-middle text-xs">
-            接口与计费详情
+            {ai ? "接口与计费详情" : service.name + " · 凭据与计费"}
           </PanelHeading>
         </summary>
         <dl className="mb-3 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-lg bg-surface-muted/60 p-3 text-xs leading-5 [&_dd]:wrap-anywhere [&_dt]:text-secondary">
+          {!ai && (
+            <>
+              <dt>服务</dt>
+              <dd>{service.name}</dd>
+            </>
+          )}
           <dt>服务登记</dt>
           <dd>
             {registrations.length
@@ -124,14 +166,6 @@ export function ServiceDetails({
             <dd className="col-span-2 text-secondary">暂无计费单价</dd>
           )}
         </dl>
-        {runtime && (
-          <Link
-            className="inline-flex min-h-9 items-center text-sm text-accent hover:underline pointer-coarse:min-h-11"
-            to={"/settings/runtime?service=" + runtime}
-          >
-            编辑运行参数
-          </Link>
-        )}
       </details>
     </div>
   );

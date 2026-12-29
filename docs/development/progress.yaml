@@ -1431,6 +1431,7 @@ tasks:
     preview_20261228: bdc8c58c 合入，首场自然实播只读跟踪待样本，详见 docs/development/M1-05.md。
     remaining: 待 M1-02 正式通过、符合条件的双平台真实长场封装与独立重建、业务卷故障和长场资源验证、逐文件依赖与真实回放、CAP-10、DB-08、AT-014。本机只读发布已核对读取端、媒体工具和独立临时空间，后续启用回收前须重新复核。封装超限、空间不足或证据存疑时保留。真实回收仍须单独授权。
   M1-06:
+    settings_design_20261229: 按 ADR-336 落实八区交互稿，概况只读，凭据和计费集中在服务与密钥，三项运行规则逐行修改。临时 PG17 和设置四档离线回归已通过，部署和登录实测另记。见 docs/development/M1-06/settings-design-1229.md。
     scene_read_320: 费用场景聚合改为先投影标量再排序。原查询与候选 7 组结果一致，临时 PG17 通过。已部署，费用和排队计时已出数。见 docs/development/M1-04/progress-latency.md。
     settings_repair_20261229: 08a47af3 已推送，本机系统概况可就地查看和修改密钥、参数、A 股来源。三家财经凭据已在 API 与 Worker 独立只读进程核对，未联网验证。Chrome 登录后八区两档 16 项通过。真实编辑保留原门槛。见 docs/development/M1-06/settings-repair-20261229.md。
     system_settings_d15_20261229: D15-01～12、18～20，add74d7c、13275d32 通过临时库及 14 组 Chrome 离线回归。远端 088fb3ee 的设置 API 与 Web 于 19:42 依次在本机上线，登录后八区两档视口共 16 项通过。4 项配置生效，2 项财经凭据仅有保存记录。七个非目标实例未变。见 docs/development/M1-06/system-settings-20261229.md。

@@ -1,6 +1,6 @@
 import { CredentialDialog } from "./CredentialDialog";
 import { readinessTone, versionStatus } from "./configReadiness";
-import { PanelHeading } from "../../components/PanelHeader";
+import { SettingRow, StateText } from "./SettingsUi";
 import { CredentialImpact } from "./ServiceDetails";
 import { credentialFailure, verifyCredentialSession } from "./credentialSession";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,7 +13,7 @@ import {
   type SharedCredentialState,
 } from "../../api/externalServices";
 import { ReadFailure } from "../../components/ReadFailure";
-import { StatusBadge } from "../../components/ui/badge";
+
 import { Button } from "../../components/ui/button";
 import {
   DialogClose,
@@ -169,34 +169,28 @@ export function DeepSeekCredentialCard({ data }: { data: ExternalServicesState }
     ? versionStatus(state.published_revision, state.loaded_revision)
     : "未配置";
   return (
-    <section className="flex flex-wrap items-center justify-between gap-3 py-3">
-      <div className="min-w-0 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <PanelHeading icon={KeyRound}>DeepSeek</PanelHeading>
-          {state && (
-            <StatusBadge tone={readinessTone(status)}>
-              {status === "已生效" ? "后台已加载" : status}
-            </StatusBadge>
+    <SettingRow
+      icon={KeyRound}
+      title="DeepSeek"
+      description={
+        <>
+          语音转写、校对和 AI 分析共用一个 API Key。
+          {state?.published_revision && status !== "已生效" && (
+            <p>
+              密钥已发布 V{state.published_revision} ·{" "}
+              {state.loaded_revision
+                ? "后台使用 V" + String(state.loaded_revision)
+                : "等待后台加载"}
+            </p>
           )}
-        </div>
-        <p className="text-xs leading-5 text-secondary">语音转写和文本分析共用一个 API Key。</p>
-        {state?.published_revision && status !== "已生效" && (
-          <p className="text-xs text-secondary">
-            密钥已发布 V{state.published_revision} ·{" "}
-            {state.loaded_revision ? "后台使用 V" + String(state.loaded_revision) : "等待后台加载"}
-          </p>
-        )}
-        {query.isPending && <InlineLoading label="读取凭据状态" />}
-        {(query.isError || query.isPaused) && (
-          <ReadFailure
-            name="DeepSeek 凭据"
-            retry={() => {
-              void query.refetch();
-            }}
-          />
-        )}
-      </div>
-      {state && <DeepSeekKey data={data} state={state} />}
-    </section>
+          {query.isPending && <InlineLoading label="读取凭据状态" />}
+          {(query.isError || query.isPaused) && (
+            <ReadFailure name="DeepSeek 凭据" retry={() => void query.refetch()} />
+          )}
+        </>
+      }
+      value={state && <StateText tone={readinessTone(status)}>{status}</StateText>}
+      action={state && <DeepSeekKey name="DeepSeek" data={data} state={state} />}
+    />
   );
 }

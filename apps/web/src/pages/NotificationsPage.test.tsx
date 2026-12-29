@@ -555,7 +555,7 @@ it("来源只使用允许的路由和 UUID，账单按任务定位，无效目�
     ["录制诊断", "/live/" + task],
     ["AI 处理进度", "/live/" + task],
     ["直播监控", "/live?monitor=" + task],
-    ["查看运行健康", "/settings/health"],
+    ["查看异常与诊断", "/settings/health"],
     ["查看存储空间", "/settings/storage"],
   ] as const)
     expect(list.getByRole("link", { name: label })).toHaveAttribute("href", path);

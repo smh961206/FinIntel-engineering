@@ -77,10 +77,12 @@ export function UsageTotals({
           );
         })}
       </dl>
-      <p className="border-t border-border px-4 py-3 text-xs leading-5 text-secondary">
-        {settlements
-          ? "按北京时间入账日统计，含估算和真实评测。排除模拟调用、预留和待对账金额。已结算金额不代表实际扣款。"
-          : "按北京时间的结算日期统计，含估算费用；待对账不计入。结算日期可能与调用日期不同。"}
+      <p className="px-4 pb-3 text-xs leading-5 text-secondary">
+        {foldSources && precision === "compact" && settlements
+          ? "按入账日统计，含估算和真实评测，非供应商实扣。"
+          : settlements
+            ? "按北京时间入账日统计，含估算和真实评测。排除模拟调用、预留和待对账金额。已结算金额不代表实际扣款。"
+            : "按北京时间的结算日期统计，含估算费用，待对账不计入。结算日期可能与调用日期不同。"}
       </p>
     </>
   );

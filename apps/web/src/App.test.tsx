@@ -86,15 +86,18 @@ describe("application shell", () => {
     expect(within(card).getByText("¥3.22")).toBeVisible();
     expect(within(card).getByText("本月费用")).toBeVisible();
     expect(within(card).getByText("¥21.18")).toBeVisible();
-    expect(within(card).getByText(/含估算费用；待对账不计入/)).toBeVisible();
+    expect(
+      within(card).getByText(/按北京时间的结算日期统计，含估算费用，待对账不计入/),
+    ).toBeVisible();
     const details = within(card).getByRole("link", { name: "查看明细" });
     expect(details).toHaveAttribute("href", "/settings/billing?tab=calls");
 
     await user.click(details);
-    expect(await screen.findByRole("button", { name: "调用明细", pressed: true })).toBeVisible();
     expect(
       await screen.findByRole("heading", { name: "调用记录" }, { timeout: 5000 }),
     ).toBeVisible();
+    expect(window.location.pathname + window.location.search).toBe("/settings/billing?tab=calls");
+    expect(screen.getByRole("button", { name: "返回费用概览" })).toBeVisible();
     expect(
       within(screen.getByRole("navigation", { name: "设置分区" })).getByRole("link", {
         name: "用量与费用",
@@ -320,7 +323,7 @@ describe("application shell", () => {
     await user.click(await screen.findByRole("button", { name: "系统正常" }));
     const components = screen.getByRole("dialog", { name: "系统状态" });
     expect(components).toBeVisible();
-    expect(within(components).getByRole("link", { name: "查看运行健康" })).toHaveAttribute(
+    expect(within(components).getByRole("link", { name: "查看异常与诊断" })).toHaveAttribute(
       "href",
       "/settings/health",
     );

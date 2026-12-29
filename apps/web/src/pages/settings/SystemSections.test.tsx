@@ -19,7 +19,7 @@ it("旧备份入口直达备份记录，配置目标和任务成功分开，磁�
   await user.click(screen.getByText("备份规则与目标"));
   expect(screen.getByText(/保留 7 份日备份、4 份周备份/)).toBeVisible();
   expect(screen.getByText(/恢复验证尚无独立核验记录/)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "存储空间" }));
+  expect(screen.queryByRole("button", { name: "存储空间" })).toBeNull();
   expect(await screen.findByText(/无法核实录制盘空间/)).toBeVisible();
   expect(screen.queryByRole("meter")).toBeNull();
   await user.click(screen.getByText("保留规则"));
@@ -61,10 +61,10 @@ it("访问范围异常时保留退出本机会话，重试后只展示匿名会�
   const retry = await screen.findByRole("button", { name: "重试登录与访问范围" });
   expect(screen.queryByText(/private-session-id/)).toBeNull();
   expect(screen.queryByText("网络与访问")).toBeNull();
-  expect(screen.getByRole("button", { name: "退出当前会话" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "退出登录" })).toBeEnabled();
   await user.click(retry);
-  expect(await screen.findByText("密码登录")).toBeVisible();
-  await user.click(screen.getByText(/其他有效会话/));
+  expect(await screen.findByText(/密码登录/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "查看" }));
   expect(screen.getAllByText("上次活动")).toHaveLength(1);
   expect(screen.queryByRole("button", { name: /撤销|退出其他/ })).toBeNull();
 });
@@ -105,7 +105,7 @@ it("从平台定位进入只展示该平台受影响账号和冷却时间，按�
     "/live?monitor=" + account,
   );
   expect(platforms).toHaveLength(0);
-  await user.click(region.getByRole("button", { name: "扫码历史" }));
+  await user.click(region.getByText("扫码历史"));
   expect(await region.findByText("已确认")).toBeVisible();
   expect(platforms).toEqual(["bilibili"]);
   await user.click(region.getByRole("button", { name: "管理授权" }));
@@ -133,21 +133,25 @@ it("巡检过期不提示正常，已解除筛选带回通知中心", async () =
     ),
   );
   const user = openSettings("health");
-  expect(await screen.findByText("结果缺失或已过期")).toBeVisible();
+  expect(await screen.findByText(/结果缺失或已过期/)).toBeVisible();
   expect(screen.queryByText("当前巡检未发现待处理异常。")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "已解除" }));
+  await user.click(screen.getByText("已恢复记录"));
   expect(await screen.findByText("暂无已解除记录。")).toBeVisible();
-  expect(screen.getByRole("link", { name: "通知中心" })).toHaveAttribute(
-    "href",
-    "/notifications?filter=resolved",
-  );
+  expect(
+    within(screen.getByText("已恢复记录").parentElement as HTMLElement).getByRole("link", {
+      name: "通知中心",
+    }),
+  ).toHaveAttribute("href", "/notifications?filter=resolved");
 });
 
 it("运行规则来自当前 API，展开不会发布或获取密钥", async () => {
   const user = openSettings("runtime");
-  await user.click(await screen.findByText("本机运行规则"));
-  expect(await screen.findByText(/最多同时录制 4 场/)).toBeVisible();
-  expect(screen.getByText(/各后台进程的实际加载情况待核验/)).toBeVisible();
+  await user.click(await screen.findByText("更多运行规则"));
+  expect(await screen.findByText("4 场")).toBeVisible();
+  expect(screen.getByText(/每场最多并行 1 个时间轴任务/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "查看原因" }));
+  expect(screen.getByText(/此处不会重启服务或停止录制/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "修改同时录制上限" })).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -155,49 +159,62 @@ it.each([
   [true, "本机可读取"],
   [false, "配置异常"],
   [null, "状态待确认"],
-] as const)("财经凭据读取结果 %s 与服务已启用分开，概况可直接改密钥", async (readable, result) => {
-  const service = {
-    credential_fields: ["Token"],
-    registration_ids: [],
-    model_ids: [],
-    category: "financial",
-  };
-  server.use(
-    http.get("*/api/v1/external-services", () =>
-      HttpResponse.json({
-        ...externalServicesFixture,
-        catalog: [
-          { ...service, provider: "hithink", key: "hithink.financial", name: "同花顺" },
-          { ...service, provider: "longbridge", key: "longbridge.financial", name: "长桥" },
-        ],
-      }),
-    ),
-    http.get("*/api/v1/external-services/financial-credentials", () =>
-      HttpResponse.json(
-        financialCredentialsFixture.map((item) => ({
-          ...item,
-          revision: 3,
-          local_readable: readable,
-        })),
+] as const)(
+  "财经凭据读取结果 %s 与服务已启用分开，只在服务分区改密钥",
+  async (readable, result) => {
+    const service = {
+      credential_fields: ["Token"],
+      registration_ids: [],
+      model_ids: [],
+      category: "financial",
+    };
+    server.use(
+      http.get("*/api/v1/external-services", () =>
+        HttpResponse.json({
+          ...externalServicesFixture,
+          catalog: [
+            { ...service, provider: "hithink", key: "hithink.financial", name: "同花顺" },
+            { ...service, provider: "longbridge", key: "longbridge.financial", name: "长桥" },
+          ],
+        }),
       ),
-    ),
-  );
-  const user = openSettings("status");
-  const controls = within(await screen.findByRole("region", { name: "常用配置" }));
-  const edit = await controls.findByRole("button", { name: "同花顺 管理密钥" });
-  expect(controls.getAllByText(result)).toHaveLength(2);
-  expect(controls.queryByText("已生效")).toBeNull();
-  if (readable) {
-    await user.click(controls.getByText("版本与核对详情"));
-    expect(controls.getAllByText(/已加密保存 V3，未联网验证/)).toHaveLength(2);
-  } else if (readable === false) expect(controls.getAllByText(/本机无法读取/)).toHaveLength(2);
-  else expect(controls.getAllByText(/尚未核实能否读取/)).toHaveLength(2);
-  await user.click(edit);
-  const dialog = within(await screen.findByRole("dialog", { name: "同花顺 凭据" }));
-  expect(dialog.getByLabelText("Token")).toHaveValue("");
-  await user.click(dialog.getByRole("button", { name: "取消" }));
-  expect(window.location.pathname).toBe("/settings/status");
-});
+      http.get("*/api/v1/external-services/financial-credentials", () =>
+        HttpResponse.json(
+          financialCredentialsFixture.map((item) => ({
+            ...item,
+            revision: 3,
+            local_readable: readable,
+          })),
+        ),
+      ),
+    );
+    const user = openSettings("status");
+    expect(screen.queryByRole("region", { name: "常用配置" })).toBeNull();
+    await user.click(await screen.findByRole("link", { name: "服务与密钥" }));
+    const controls = within(await screen.findByRole("region", { name: "服务与密钥" }));
+    const edit = await controls.findByRole("button", { name: "同花顺 管理密钥" });
+    expect(controls.getAllByText(result)).toHaveLength(2);
+    expect(controls.queryByText("已生效")).toBeNull();
+    if (readable) {
+      await user.click(controls.getByText("凭据核对与计费说明"));
+      await user.click(controls.getByText("同花顺 · 凭据与计费"));
+      await user.click(controls.getByText("长桥 · 凭据与计费"));
+      expect(controls.getAllByText(/已加密保存 V3，未联网验证/)).toHaveLength(2);
+    } else if (readable === false)
+      expect(
+        controls.getAllByText(/本机无法读取/).filter((el) => !el.closest("details")),
+      ).toHaveLength(2);
+    else
+      expect(
+        controls.getAllByText(/尚未核实能否读取/).filter((el) => !el.closest("details")),
+      ).toHaveLength(2);
+    await user.click(edit);
+    const dialog = within(await screen.findByRole("dialog", { name: "同花顺 凭据" }));
+    expect(dialog.getByLabelText("Token")).toHaveValue("");
+    await user.click(dialog.getByRole("button", { name: "取消" }));
+    expect(window.location.pathname).toBe("/settings/providers");
+  },
+);
 
 it("概况直接展示巡检内容，同一条本人验证与授权合并，不打开通知详情", async () => {
   const verify = {
@@ -241,7 +258,11 @@ it("概况直接展示巡检内容，同一条本人验证与授权合并，不�
   expect(await screen.findByText(audio.body)).toBeVisible();
   expect(screen.getAllByText(verify.title)).toHaveLength(1);
   expect(screen.getByText(verify.body)).toBeVisible();
-  expect(screen.getByRole("button", { name: /抖音.*授权/ })).toBeEnabled();
+  expect(screen.getByRole("link", { name: "去验证" })).toHaveAttribute(
+    "href",
+    "/settings/platforms?platform=douyin",
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(reads).toBe(0);
 });
 
@@ -259,12 +280,10 @@ it.each(["succeeded", "failed"])("本机恢复证据只对应本次成功备份�
     ),
   );
   openSettings("status");
-  expect(
-    await screen.findByText(state === "succeeded" ? "本机备份 · 已验证" : "最近成功备份"),
-  ).toBeVisible();
+  expect(await screen.findByText(state === "succeeded" ? /恢复已验证/ : /备份成功/)).toBeVisible();
   if (state === "failed") {
     expect(await screen.findByText(/上次备份失败/)).toBeVisible();
-    expect(screen.queryByText("本机备份 · 已验证")).toBeNull();
+    expect(screen.queryByText(/恢复已验证/)).toBeNull();
   }
 });
 
@@ -328,7 +347,7 @@ it("按平台查看请求时拒绝另一平台的场次", async () => {
     ),
   );
   const user = openSettings("platforms?platform=bilibili");
-  await user.click(await screen.findByRole("button", { name: "请求与限制" }));
+  await user.click(await screen.findByText("请求与限制"));
   expect(await screen.findByText("直播场次读取失败")).toBeVisible();
   expect(screen.queryByText(/其他平台博主/)).toBeNull();
 });

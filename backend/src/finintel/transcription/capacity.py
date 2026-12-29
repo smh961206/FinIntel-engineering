@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import LiveSession, Task, TaskAttempt
 from finintel.runtime.config import RuntimeConfig
+from finintel.runtime_settings import runtime_value
 
 
 async def asr_capacity(db: AsyncSession, task: Task, config: RuntimeConfig | None) -> bool:
@@ -31,6 +32,6 @@ async def asr_capacity(db: AsyncSession, task: Task, config: RuntimeConfig | Non
     session_limit = (
         config.queues.queues["realtime_asr"].concurrency
         if ended is not None
-        else config.queues.limits.asr_per_session
+        else await runtime_value(db, "asr_per_session", config.queues.limits.asr_per_session)
     )
     return total < config.queues.queues["realtime_asr"].concurrency and local < session_limit

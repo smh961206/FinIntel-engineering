@@ -1,5 +1,4 @@
 import { useIsMutating } from "@tanstack/react-query";
-import { KeyRound } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "../../components/ui/dialog";
@@ -28,12 +27,11 @@ export function CredentialDialog({
         <Button
           size="compact"
           className="pointer-coarse:min-h-11"
-          variant={primary ? "primary" : "secondary"}
+          variant="secondary"
           data-service-target={target}
           aria-label={name ? name + " 管理密钥" : "管理密钥"}
         >
-          <KeyRound aria-hidden />
-          管理密钥
+          {primary ? "配置" : "管理"}
         </Button>
       </DialogTrigger>
       {open && (

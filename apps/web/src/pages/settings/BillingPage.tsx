@@ -6,7 +6,8 @@ import { useDebouncedValue } from "../../lib/useDebouncedValue";
 import { EmptyState } from "../../components/states";
 import { PanelTitle } from "../../components/PanelHeader";
 import { BillingSummary, UsageBreakdown, type Grouping } from "./BillingSummary";
-import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
+import { Disclosure, SectionTitle } from "./SettingsUi";
+import { CostComposition } from "./CostComposition";
 import { BillingAnalysis } from "./BillingAnalysis";
 import { BillEvidence } from "./BillEvidence";
 import { formatUsage } from "../../lib/usage";
@@ -632,15 +633,12 @@ function UsageRecords({
   );
 }
 
-const tabs = [
-  ["summary", "费用概览"],
-  ["calls", "调用明细"],
-  ["unknown", "待核实费用"],
-] as const;
-
 export function BillingPage() {
   const [url, setUrl] = useSearchParams();
-  const focus = billFocus(useLocation().state);
+  const location = useLocation();
+  const navigationState: unknown = location.state;
+  const focus = billFocus(navigationState);
+  const [advanced, setAdvanced] = useState(false);
   const scoped = url.has("task") || url.has("reservation");
   const tab = scoped
     ? "calls"
@@ -651,9 +649,12 @@ export function BillingPage() {
         : "summary";
   const [precision, setPrecision] = useState<DisplayPrecision>("compact");
   const toggle = () => setPrecision(precision === "exact" ? "compact" : "exact");
-  function choose(next: (typeof tabs)[number][0]) {
+  function choose(next: "calls" | "summary" | "unknown") {
     if (next === tab) return;
-    setUrl(next === "summary" ? {} : { tab: next }, { replace: true });
+    setUrl(next === "summary" ? {} : { tab: next }, {
+      replace: true,
+      state: next === "summary" ? null : navigationState,
+    });
   }
   const query = useQuery({
     queryKey: root,
@@ -685,18 +686,26 @@ export function BillingPage() {
           retrying={query.isFetching}
         />
       )}
-      <ContentTabs aria-label="用量与费用">
-        {tabs.map(([key, title]) => (
-          <ContentTab
-            key={key}
-            active={tab === key}
-            className="px-1.5 text-xs sm:px-2.5 sm:text-sm pointer-coarse:min-h-11"
-            onClick={() => choose(key)}
-          >
-            {title}
-          </ContentTab>
-        ))}
-      </ContentTabs>
+      {tab !== "summary" && (
+        <SectionTitle title="用量与费用">
+          <div className="flex flex-wrap gap-2">
+            {tab === "unknown" ? (
+              <Button variant="ghost" size="compact" onClick={() => choose("calls")}>
+                调用明细
+              </Button>
+            ) : (
+              !!data.unknown_calls && (
+                <Button variant="ghost" size="compact" onClick={() => choose("unknown")}>
+                  待核实费用
+                </Button>
+              )
+            )}
+            <Button variant="secondary" size="compact" onClick={() => choose("summary")}>
+              返回费用概览
+            </Button>
+          </div>
+        </SectionTitle>
+      )}
       {tab === "summary" ? (
         <>
           <BillingSummary
@@ -705,8 +714,17 @@ export function BillingPage() {
             data={data}
             fresh={query.isSuccess && !query.isPaused}
             showUnknown={() => choose("unknown")}
+            showCalls={() => choose("calls")}
           />
-          <BillingAnalysis precision={precision} />
+          <CostComposition precision={precision} asOf={data.as_of} />
+          <Disclosure
+            title="更多统计"
+            aside="按日期、模型或场次查看"
+            open={advanced}
+            onToggle={setAdvanced}
+          >
+            {advanced && <BillingAnalysis precision={precision} />}
+          </Disclosure>
         </>
       ) : (
         <UsageRecords

@@ -46,9 +46,10 @@ export function useSystemSnapshot() {
   return { query, snapshot: query.isSuccess && !query.isPaused ? query.data : undefined };
 }
 
-export function useOverview(includeMedia = false) {
+export function useOverview(includeMedia = false, enabled = true) {
   return useQuery({
     queryKey: ["system", "overview", includeMedia],
+    enabled,
     queryFn: ({ signal }) => getSystemOverview(signal, includeMedia),
     staleTime: 30_000,
     retry: false,

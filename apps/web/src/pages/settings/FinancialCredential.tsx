@@ -1,5 +1,6 @@
 import { financialReadiness, readinessTone } from "./configReadiness";
-import { StatusBadge } from "../../components/ui/badge";
+import { SettingRow, StateText } from "./SettingsUi";
+import { ChartNoAxesCombined } from "lucide-react";
 import { CredentialDialog } from "./CredentialDialog";
 import { CredentialImpact } from "./ServiceDetails";
 import { credentialFailure, verifyCredentialSession } from "./credentialSession";
@@ -162,7 +163,7 @@ export function FinancialKey({
   service: ServiceCatalogEntry;
 }) {
   return (
-    <CredentialDialog target={service.provider} name={service.name}>
+    <CredentialDialog target={service.provider} name={service.name} primary={!state.revision}>
       {(finish) => <Editor data={data} state={state} service={service} finish={finish} />}
     </CredentialDialog>
   );
@@ -184,20 +185,39 @@ export function FinancialCredential({
     query.isError || query.isPaused
       ? undefined
       : query.data?.find((item) => item.provider === service.provider);
-  if (!state)
-    return query.isPending ? (
-      <span className="text-xs text-secondary">正在读取凭据状态</span>
-    ) : (
-      <Button size="compact" onClick={() => void query.refetch()}>
-        凭据状态不可用，重试
-      </Button>
-    );
-  const { status, detail } = financialReadiness(state);
+  const info = state ? financialReadiness(state) : undefined;
+  const description =
+    service.provider === "longbridge" ? "港美股只读 · 不计费" : "A 股行情与财务数据";
   return (
-    <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-      <StatusBadge tone={readinessTone(status)}>{status}</StatusBadge>
-      {state.revision > 0 && <span className="text-xs text-secondary">{detail}</span>}
-      <FinancialKey data={data} state={state} service={service} />
-    </div>
+    <SettingRow
+      icon={ChartNoAxesCombined}
+      title={service.name}
+      description={
+        <>
+          {description}
+          {(info?.status === "配置异常" || info?.status === "状态待确认") && (
+            <p className="text-warning">{info.detail}</p>
+          )}
+        </>
+      }
+      value={
+        info && (
+          <StateText tone={info.status === "未配置" ? "neutral" : readinessTone(info.status)}>
+            {info.status}
+          </StateText>
+        )
+      }
+      action={
+        state ? (
+          <FinancialKey data={data} state={state} service={service} />
+        ) : query.isPending ? (
+          <span className="text-xs text-secondary">读取中</span>
+        ) : (
+          <Button size="compact" onClick={() => void query.refetch()}>
+            凭据状态不可用，重试
+          </Button>
+        )
+      }
+    />
   );
 }
