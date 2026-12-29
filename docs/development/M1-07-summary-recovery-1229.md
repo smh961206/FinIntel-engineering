@@ -19,7 +19,7 @@
 |范围|验证入口|变化与证据|运行状态|
 |---|---|---|---|
 |M1-07，关联 M1-04、M1-11，Web `6e44e86f`|直播详情的总结、时间轴|两场从只显示开头恢复到下表的章节数量，末章可搜索。见 [ADR-334](../adr/ADR-334.md)|已独立部署 Web。在后续 Web `e758a521` 再次登录复核通过|
-|M1-07，新自动整场生成与接续|整场任务、报告来源和冻结引用|已验步骤保留，综合修复次数跨请求共享，缺项登记不会提前显示已恢复。见下方回归|后端仅离线和隔离库通过。未上线，未验证真实供应商质量|
+|M1-07，新自动整场生成与接续|整场任务、报告来源和冻结引用|已验步骤保留，综合修复次数跨请求共享，缺项登记不会提前显示已恢复。见下方回归|后端 `d814bf2c` 已在本机上线，运行包的合成输入验证通过。真实新场质量待验|
 
 ### 已发布历史内容的浏览器验收
 
@@ -31,6 +31,8 @@
 |[29 日午场](http://127.0.0.1:8080/live/9b49fdcc-5796-4bb4-858b-62bb9747cd83) `078e577c`|25|隔夜外盘与亚太情绪 → 收官与剩余交易日|29，含 2 条简短回应|
 
 两份汇编都显示「章节摘要」和「整场总结待补全」。正文不把原文摘录、占位语或同源重复段充作总结。时间轴保留每场 2 处已标注的摘录。未逐条播放核对全部音画，窄屏为桌面浏览器视口。27 日的概览曾达到单次输出上限，29 日的概览曾在数字纠错后缺少重点引用。原失败、费用记录和分章汇编保留，见[历史五场记录](M3-01/quality-delivery-1229.md)。
+
+两场使用章节排版。`summaryLayout.ts` 的 `chapterLayout` 按顺序生成编号小标题与正文，不填充整场导语、核心结论和重点专题。`LiveSummary.tsx` 仅在对应内容存在时显示蓝色结论区和专题卡片。后端上线后历史 V2 仍保留这个版式。22:32 在并行 Web 发布后只读复查，当前首页、入口脚本、章节布局脚本及样式表均返回 HTTP 200，字节与部署包一致。
 
 ### 发布与录制保护
 
@@ -86,4 +88,28 @@ tests/test_worker_charge_resume_stages.py
 - 22:06:37 主线录制门禁无受保护对象。按 `scripts/test_m1_pipeline.sh` 的独立建库流程，仅用随机本机端口、1 核、512 MB 临时 PG17 和合成数据。执行 `python -B -m pytest -m integration -q --tb=short -x tests/integration/test_task_delivery_pg.py::test_delivery_projection_and_recovery_pg tests/integration/test_summary_handoff_pg.py tests/integration/test_worker_terminal_fence.py::test_summary_seal_is_atomic_and_fenced`。两平台状态、提交后唤醒、运行与检查点原子保存共 4 项通过，退出 0。无业务库迁移。
 - 后端 11 个代码和测试文件的 Ruff 格式、静态检查及 mypy 通过。`scripts/validate_ai_contracts.py` 和 `scripts/adr_relations.py --check` 退出 0。仅做契约检查，没有真实评测。
 - 开发期修复了概览保存后接续时丢失修复计数的问题。共享检查覆盖正文、搜索与复制、时间轴定位、自动规划、逐请求执行、账本回执、任务结果与恢复显示。具体改动见 Web 的 `digestText.ts`、`summaryLayout.ts`、`LiveSummary.tsx`、`LiveWorkbench.tsx`、`ReadingItems.tsx` 和后端的 `timeline/{analysis,summary_plan,summary_tasks}.py`、`ai/{runtime,summary_repair,validation}.py`、`summary_phases.py`、`runtime/{task_context,task_delivery}.py` 及对应测试。
-- 本轮新增付费 API 调用 0，未建提示词草稿，未做 A/B。后端无数据库、接口或配置迁移。本轮止于离线验证。后续授权部署时须逐台核对 Worker 排空、费用和新旧任务兼容，回退同样遵守这些条件。新场首次生成、真实完整率、时延和账单须等后端上线及获准的自然样本再验。
+- 首轮后端工作止于离线验证。新增付费 API 调用 0，未建提示词草稿，未做 A/B。后端无数据库、接口或配置迁移。
+
+### 追加授权后的本机后端发布
+
+按 [ADR-334](../adr/ADR-334.md) 和 [M1-14](M1-14.md) 在本机 `finintel-demo` 持发布锁核验。使用实际运行包，只覆盖 `d814bf2c` 中各服务所需的 Python 文件。逐台执行 `backend/.venv/bin/python -B scripts/check_live_recovery.py --service <服务名>`，切换仅指定单一服务，使用 `--no-deps --no-build --pull never`。保留既有镜像、网络、业务配置、凭据引用和 OpenAPI 挂载。
+
+- 在禁网容器验证候选包。分别从主 Worker 和批处理 Worker 的候选源码导入，核对模块所在目录。用 `.venv/bin/python -B -` 调用 `pytest.main`，参数为 `-p no:cacheprovider -o pythonpath= -q --tb=short tests/test_summary_synthesis_recovery.py tests/test_summary_stage_recovery.py::test_scanner_resumes_a_failed_v13_chapter_then_dispatches_overview_and_detail`。两套包各 21 项通过，退出 0。两台批处理的源码摘要相同。
+- API 预检时遇到同机回放修复发布，舍弃原预检版本，在 `live-resume-9c3100d5` 的 API 上重做增量和禁网检查。22:27:51 核验 `b008cceb1f7c` → `9e0723346ef3`。启动期间健康页一度返回 502，随后本机 `/api/v1/health` 服务和数据库均正常。Scheduler 于 22:28:11 核验 `22da4a9833c3` → `93fc1e20afde`。随后另一项发布基于此版本更新巡检至 `d15ffa75bbf3`，已重新核对总结恢复代码和容器内状态判定。
+- 本次总结部署未操作录制器。更新 API、Scheduler 时录制器为 `a28314ac2600`。同机独立录制修复于 22:29:11 将其更新为 `a46fd44826f1`，其三次门禁均无保护对象。按 `data/releases/live-resume-9c3100d5/collector.verified.json` 复核该次变更，重新核对全部 Worker、模板、费用和录制保护，更新检查凭据后再继续。
+
+使用主线 `scripts/worker_rollout.py` 为每个服务单独执行预检，携带同一组 `--service`、`--env-file`、`--compose-file`、`--candidate-src` 和预检返回的 `--execute --expect-plan` 进行交接。逐台排空、核对费用及积压、切换、验证恢复接单，上一台通过再进行下一台。每次切换前后其余八个实例一致。三份 `data/worker-rollout/passed-*` 记录中积压和无归属费用均为 0。空闲切换不验证真实在途任务接续。
+
+|服务|原实例|新实例|北京时间核验完成|交接目录前缀|
+|---|---|---|---|---|
+|batch-worker-1|`5afc5458674f`|`a740b4e1b431`|22:31:10|`passed-9cbf8dd24ee7`|
+|batch-worker-2|`6e760d9b1fa6`|`0045d7dc4089`|22:32:30|`passed-e8de55aefdb0`|
+|worker|`bcc402a9252d`|`df7db54c84e9`|22:35:02|`passed-c105e3a8ff0b`|
+
+22:35:36 汇总复核通过，九个服务健康，录制器仍为 `a46fd44826f1`，重启计数 0。主 Worker 保留自动扫描，两台批处理 Worker 保留 `batch_analysis`。各实例用独立进程导入实际挂载的代码，在内存构造相同的合成场次，三台都为新场选择 `bounded-editions-v1`，首请求为 `chapter_page:0` 且幂等键一致。旧任务身份保持不变。核对已发布 PT-010 V36 正文摘要和账号模式，未调用执行器或派发业务任务。
+
+对照 22:19:17 与 22:35:36 的只读快照，模型运行 25005 条、费用预留 25247 条、账本 25212 条、评测任务 78 条、整场任务 896 条、提示词版本 95 个（其中草稿 1 个）均未增加。两次未决费用均为 0。本次部署新增付费调用、A/B、提示词草稿和历史重算均为 0。
+
+本机凭据在 `data/releases/summary-recovery-d814bf2c/delivery-334.json`、`worker-baseline-2.json` 和对应的 `<服务>.verified.json`。API 以 `summary-recovery-d814bf2c-r2` 的凭据为准。汇总表中的 Scheduler 源码摘要和完成时间指本次总结更新，最终实例的全量源码摘要另见 `live-resume-9c3100d5/scheduler.verified.json`。无需迁移。回退须先核对最新挂载，在发布锁内复查门禁并逐台排空，保留并行更新和已冻结任务，使用匹配的 `<服务>.rollback.json`，不得用早期整包覆盖后续修复。
+
+待验项为后续符合授权的自然新场。按真实任务核对综合策略、概览和详述是否完整、失败后接续及原文引用、报告可读性、时延和费用。部署验收不计作新场质量通过。
