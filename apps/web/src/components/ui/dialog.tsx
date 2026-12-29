@@ -51,7 +51,7 @@ export function DialogContent({
         data-variant={isRightSheet ? undefined : variant}
         className={cn(
           isRightSheet
-            ? "fi-sheet-right fixed inset-y-0 right-0 z-50 flex h-dvh w-[min(440px,calc(100vw-16px))] flex-col overflow-hidden border-l border-border bg-surface text-ink shadow-[var(--fi-shadow)] sm:rounded-l-[12px]"
+            ? "fi-sheet-right fixed inset-y-0 right-0 z-50 flex h-dvh w-[440px] max-w-[calc(100vw-16px)] flex-col overflow-hidden border-l border-border bg-surface text-ink shadow-[var(--fi-shadow)] sm:rounded-l-[12px]"
             : "fi-dialog-center fixed left-1/2 z-50 flex max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[12px] border border-border bg-surface text-ink shadow-[var(--fi-shadow)]",
           !isRightSheet && dialogSizes[variant],
           className,

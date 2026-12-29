@@ -34,7 +34,7 @@ export function CredentialDialog({
           {primary ? "配置" : "管理"}
         </Button>
       </DialogTrigger>
-      <DialogContent motion="right-sheet" className="w-full max-w-[calc(100vw-16px)] sm:w-[30rem]">
+      <DialogContent motion="right-sheet" className="w-full sm:w-[30rem]">
         {children(() => setOpen(false))}
       </DialogContent>
     </Dialog>

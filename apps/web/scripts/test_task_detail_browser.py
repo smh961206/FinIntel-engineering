@@ -529,7 +529,7 @@ def verify(context, width, height, *, native_zoom=False):
     expect(drawer).to_be_in_viewport(ratio=1)
     drawer_box = drawer.bounding_box()
     viewport = page.viewport_size
-    assert drawer_box
+    assert drawer_box and drawer_box["x"] >= 15, drawer_box
     assert viewport
     right_gap = viewport["width"] - (drawer_box["x"] + drawer_box["width"])
     assert 0 <= right_gap <= 20, (right_gap, drawer_box, viewport)
@@ -615,7 +615,7 @@ def verify(context, width, height, *, native_zoom=False):
     expect(drawer.get_by_text("历史校对模板", exact=True)).to_be_visible()
     expect(drawer.get_by_role("button", name="加宽详情")).to_have_count(0)
     expect(drawer.get_by_role("button", name="恢复默认宽度")).to_have_count(0)
-    expect(drawer).to_have_css("width", "440px" if width >= 640 else f"{width}px")
+    expect(drawer).to_have_css("width", "440px" if width >= 640 else f"{width - 16}px")
     assert navigation.evaluate(
         """nav => {
             const header = nav.parentElement;
@@ -647,7 +647,10 @@ def verify(context, width, height, *, native_zoom=False):
     check()
     if len(sys.argv) > 1:
         page.screenshot(path=Path(sys.argv[1]) / f"task-trace-{width}.png")
-    page.keyboard.press("Escape")
+    if width < 700:
+        page.touchscreen.tap(6, 200)
+    else:
+        page.mouse.click(6, 200)
     expect(drawer).to_have_count(0)
     expect(trigger).to_be_focused()
     quick = panel.get_by_role("button", name="同片追溯")
@@ -924,7 +927,7 @@ def verify(context, width, height, *, native_zoom=False):
     toggle.press("Enter")
     expect(drawer.get_by_text("合成输入")).to_have_count(5)
     expect(active_section).to_have_text("调用信息")
-    expect(drawer).to_have_css("width", "440px" if width >= 640 else f"{width}px")
+    expect(drawer).to_have_css("width", "440px" if width >= 640 else f"{width - 16}px")
     assert body.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     page.keyboard.press("Escape")
     expect(trigger).to_be_focused()

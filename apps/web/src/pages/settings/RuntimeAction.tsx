@@ -51,10 +51,7 @@ export function RuntimeAction({
           编辑参数
         </Button>
       </DialogTrigger>
-      <DialogContent
-        motion="right-sheet"
-        className="w-full max-w-[calc(100vw-16px)] sm:w-[min(42rem,100vw)]"
-      >
+      <DialogContent motion="right-sheet" className="w-full sm:w-[min(42rem,100vw)]">
         <DialogHeader>
           <DialogTitle icon={SlidersHorizontal}>{service.name} 参数</DialogTitle>
           <DialogDescription>发布前可核对差异。关闭后保留本标签内未发布的参数。</DialogDescription>

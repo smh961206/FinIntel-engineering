@@ -813,7 +813,7 @@ it("更多详情收窄并去掉执行记录重复标题，保留紧凑的执行�
   renderDetail();
   await userEvent.setup().click(await screen.findByRole("button", { name: "更多详情" }));
   const dialog = await screen.findByRole("dialog", { name: "更多详情" });
-  expect(dialog).toHaveClass("w-[min(440px,calc(100vw-16px))]");
+  expect(dialog).toHaveClass("w-[440px]", "max-w-[calc(100vw-16px)]");
   const drawer = within(dialog);
   const user = userEvent.setup();
   const navigation = within(drawer.getByRole("navigation", { name: "详情内定位" }));

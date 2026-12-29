@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
-import { useState, type RefObject } from "react";
+import { useState } from "react";
 import { type PromptTemplate, type PromptVersion } from "../api/prompts";
-import { VersionHistorySheet } from "../components/VersionHistorySheet";
+import { VersionHistoryContent } from "../components/VersionHistorySheet";
 import { StatusBadge } from "../components/ui/badge";
 import { useHistoryDiscard } from "../lib/useHistoryDiscard";
 import { useCursorPagination } from "../lib/usePagination";
@@ -26,14 +26,12 @@ export function VersionBadge({ version }: { version: PromptVersion }) {
 }
 
 export function PromptVersionSheet({
-  triggerRef,
   template,
   selectedId,
   editing,
   onChoose,
   onDiscarded,
 }: {
-  triggerRef: RefObject<HTMLButtonElement | null>;
   template: PromptTemplate;
   selectedId: string;
   editing: boolean;
@@ -53,14 +51,13 @@ export function PromptVersionSheet({
 
   const { discarded, markDiscarded } = useHistoryDiscard(true, rows);
   return (
-    <VersionHistorySheet
+    <VersionHistoryContent
       description={`${template.name} · ${template.key}`}
       archived={archived}
       onArchivedChange={setArchived}
       archivedHint="仅供查看，不能评测、发布或回滚。"
       rows={rows}
       pagination={pagination.controls}
-      triggerRef={triggerRef}
       query={versions}
       discarded={discarded}
       beforeList={
@@ -128,6 +125,6 @@ export function PromptVersionSheet({
           </div>
         )
       }
-    </VersionHistorySheet>
+    </VersionHistoryContent>
   );
 }

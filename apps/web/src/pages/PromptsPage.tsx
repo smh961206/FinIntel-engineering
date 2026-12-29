@@ -11,6 +11,7 @@ import { ContentTab, ContentTabs } from "../components/ui/content-tabs";
 import { PanelLoading } from "../components/Loading";
 import { PanelHeading } from "../components/PanelHeader";
 import { VersionedEditorHeader } from "../components/VersionedEditorHeader";
+import { VersionHistoryDialog } from "../components/VersionHistorySheet";
 import { VersionHistoryTag } from "../components/VersionHistoryTag";
 import { VersionRollbackButton } from "../components/VersionRollbackButton";
 import { measureToolbar } from "../lib/stickyOffset";
@@ -317,16 +318,17 @@ function PromptEditor({
       <>
         {editor}
         <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-          {historyOpen && activeId && (
-            <PromptVersionSheet
-              triggerRef={historyTrigger}
-              template={template}
-              selectedId={activeId}
-              editing={!!working || save.isPending}
-              onChoose={chooseVersion}
-              onDiscarded={afterDiscard}
-            />
-          )}
+          <VersionHistoryDialog triggerRef={historyTrigger}>
+            {activeId && (
+              <PromptVersionSheet
+                template={template}
+                selectedId={activeId}
+                editing={!!working || save.isPending}
+                onChoose={chooseVersion}
+                onDiscarded={afterDiscard}
+              />
+            )}
+          </VersionHistoryDialog>
         </Dialog>
       </>
     );

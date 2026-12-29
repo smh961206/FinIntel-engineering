@@ -14,6 +14,7 @@ import type { HistoryDiscard } from "../lib/useHistoryDiscard";
 import { cn } from "../lib/utils";
 import { Pagination } from "./Pagination";
 import { ReadFailure } from "./ReadFailure";
+import { useSheetReturnFocus } from "../lib/useSheetReturnFocus";
 import {
   DialogBody,
   DialogContent,
@@ -46,7 +47,6 @@ type Props<T extends Version> = {
   archivedHint?: string;
   rows: readonly T[];
   pagination: ComponentProps<typeof Pagination>;
-  triggerRef: RefObject<HTMLButtonElement | null>;
   query: Pick<
     UseQueryResult,
     "isPending" | "isError" | "isRefetchError" | "isRefetching" | "error"
@@ -61,14 +61,38 @@ type Props<T extends Version> = {
   children: (version: T) => ReactNode;
 };
 
+type HistoryTrigger = { triggerRef: RefObject<HTMLButtonElement | null> };
+
+export function VersionHistoryDialog({
+  triggerRef,
+  children,
+}: HistoryTrigger & { children: ReactNode }) {
+  const returnFocus = useSheetReturnFocus(triggerRef);
+  return (
+    <DialogContent motion="right-sheet" {...returnFocus}>
+      {children}
+    </DialogContent>
+  );
+}
+
 export function VersionHistorySheet<T extends Version>({
+  triggerRef,
+  ...props
+}: Props<T> & HistoryTrigger) {
+  return (
+    <VersionHistoryDialog triggerRef={triggerRef}>
+      <VersionHistoryContent {...props} />
+    </VersionHistoryDialog>
+  );
+}
+
+export function VersionHistoryContent<T extends Version>({
   description,
   archived,
   onArchivedChange,
   archivedHint = "仅供查看，不能发布或继续编辑。",
   rows,
   pagination,
-  triggerRef,
   query,
   busy,
   discarded,
@@ -101,17 +125,7 @@ export function VersionHistorySheet<T extends Version>({
   }, [archived, busy, discarded, failed, pending, rows]);
 
   return (
-    <DialogContent
-      motion="right-sheet"
-      onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        // 选择版本可能接着打开“放弃修改”确认框，不把焦点移回已遮挡的编辑器。
-        const trigger = triggerRef.current;
-        if (!trigger?.isConnected || trigger.closest('[aria-hidden="true"], [inert]')) return;
-        if (document.activeElement !== document.body) return;
-        trigger.focus({ preventScroll: true });
-      }}
-    >
+    <>
       <DialogHeader>
         <div className="flex flex-wrap items-center justify-between gap-1">
           <DialogTitle icon={History}>版本历史</DialogTitle>
@@ -178,6 +192,6 @@ export function VersionHistorySheet<T extends Version>({
         {!failed && afterList}
       </DialogBody>
       {!failed && <Pagination {...pagination} />}
-    </DialogContent>
+    </>
   );
 }
