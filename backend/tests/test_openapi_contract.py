@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from datetime import UTC, datetime
 from functools import cache
@@ -80,6 +81,11 @@ def test_live_reprocessing_endpoints_are_retired(tmp_path: Path) -> None:
     assert (
         "asr_retry_available" not in formal["components"]["schemas"]["LiveStageIssue"]["properties"]
     )
+    examples = json.loads((ROOT / "tests/contracts/api-examples.json").read_text())
+    assert {case["schema"] for case in examples} <= formal["components"]["schemas"].keys()
+    for schema in ("LiveReprocessRequest", "LiveReprocessResult"):
+        assert schema not in formal["components"]["schemas"]
+        assert schema not in runtime["components"]["schemas"]
     for path in ("/live-sessions/{session_id}/reprocess", "/tasks/{id}/retry-failed-asr"):
         assert path not in formal["paths"]
         assert f"/api/v1{path}" not in runtime["paths"]
