@@ -415,12 +415,17 @@ def verify_overview(page: Page, routes: dict[str, object]) -> None:
     routes[PROFILE + "/accounts"] = {"items": [account], "next_cursor": None}
     page.goto(ORIGIN + "/")
     header = page.locator(".page-header")
-    expect(header.get_by_role("link", name="进入直播")).to_be_visible()
-    expect(header).to_contain_text("午后观察（B站）正在直播")
+    expect(header.locator("p")).to_have_text("查看在播场次、近期记录、任务和费用")
+    expect(page.get_by_role("link", name="午后复盘")).to_have_attribute(
+        "href", "/live/" + key(1)
+    )
+    expect(header.get_by_role("link", name="进入直播")).to_have_count(0)
+    expect(header).not_to_contain_text("午后观察")
     assert header.evaluate("""h => {
-      const center = s => {const r=h.querySelector(s).getBoundingClientRect(); return r.y+r.height/2};
-      return h.scrollWidth <= h.clientWidth + 1 && (h.clientWidth < 576 ||
-        Math.abs(center('p') - center('a')) < 2 && Math.abs(center('h1') - center('a')) < 2);
+      const title = h.querySelector('h1').getBoundingClientRect();
+      const subtitle = h.querySelector('p').getBoundingClientRect();
+      return h.scrollWidth <= h.clientWidth + 1 && subtitle.top >= title.bottom &&
+        Math.abs(subtitle.left - title.left) < 2;
     }""")
     for path in ("/", "/live"):
         if path != "/":

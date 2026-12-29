@@ -61,8 +61,7 @@ export function ProcessTimeline({
           {data.recent}
         </p>
       )}
-      <details className="space-y-3">
-        <summary className="cursor-pointer text-sm font-medium text-accent">运行与重连详情</summary>
+      <div className="space-y-3">
         {run && <p className="text-xs text-secondary">{run}</p>}
         <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_17rem]">
           <section className="surface-panel min-w-0 p-3 sm:p-4">
@@ -137,7 +136,7 @@ export function ProcessTimeline({
             </dl>
           </section>
         </div>
-      </details>
+      </div>
     </>
   );
 }

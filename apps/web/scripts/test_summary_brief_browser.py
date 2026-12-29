@@ -341,8 +341,8 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         "aria-selected", "true"
     )
     expect(dialog).to_contain_text("已索引 1 段录像")
-    expect(dialog.get_by_text("首片录像登记", exact=True)).to_be_hidden()
-    dialog.get_by_text("运行与重连详情").click()
+    expect(dialog.get_by_text("运行与重连详情")).to_have_count(0)
+    expect(dialog.get_by_role("heading", name="各环节状态")).to_be_visible()
     expect(dialog.get_by_text("首片录像登记", exact=True)).to_be_visible()
     assert dialog.evaluate("""el =>
         [...el.querySelectorAll('[role=tabpanel], [data-dialog-section=body]')]

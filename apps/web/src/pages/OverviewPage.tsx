@@ -18,7 +18,6 @@ import { RowSkeletons } from "../components/Loading";
 import { ReadFailure } from "../components/ReadFailure";
 import { RefreshLine, Skeleton } from "../components/ui/skeleton";
 import { SessionColumns, SessionRecordRow, LiveMonitorRecordRow } from "./live/SessionInfo";
-import { liveSourceName } from "./live/sessionTitle";
 import { platform } from "./creatorConfig";
 import { formatBeijingTime } from "../lib/utils";
 import { UsageTotals } from "../components/UsageTotals";
@@ -28,19 +27,6 @@ import { externalServicesQueryKey, loadExternalServices } from "../api/externalS
 import { OverviewTasksPanel } from "./OverviewTasksPanel";
 
 type Session = ApiSchemas["LiveSession"];
-type Monitor = ApiSchemas["LiveMonitor"];
-
-function liveSummary(live: Monitor[], active: Map<string, Session>, unknown: number) {
-  const names = live.slice(0, 2).map((monitor) => {
-    const source = active.get(monitor.account_id) ?? monitor;
-    const name = Array.from(liveSourceName(source));
-    const shortName = name.length > 12 ? name.slice(0, 12).join("") + "…" : name.join("");
-    return `${shortName}（${platform[monitor.platform]}）`;
-  });
-  const more = live.length > names.length ? `等 ${live.length} 个账号` : "";
-  const summary = names.length ? `${names.join("、")}${more}正在直播。` : "暂未确认有账号开播。";
-  return unknown ? `${summary}有 ${unknown} 个账号状态待确认。` : summary;
-}
 
 function reveal(section: HTMLElement | null) {
   section?.focus({ preventScroll: true });
@@ -124,9 +110,6 @@ export function OverviewPage() {
   const { active, query: activeSessions } = useActiveLiveSessions(monitors);
   // 接口最多接收 100 个排除项。超过的场次仍在本地按编号去重。
   const featuredIds = [...active.values()].map((session) => session.id).sort();
-  const [firstLive] = liveMonitors;
-  const onlyLive =
-    firstLive && liveMonitors.length === 1 ? active.get(firstLive.account_id) : undefined;
   const sessions = useLiveSessions(
     {
       ...range?.query,
@@ -163,19 +146,11 @@ export function OverviewPage() {
 
   return (
     <div className="@container space-y-5" data-testid="overview-page">
-      <PageHeader
-        inlineDescription
-        description={
-          monitors.isPending
-            ? "正在检查直播状态…"
-            : monitors.isError
-              ? "暂时无法确认直播状态，请查看监控问题。"
-              : liveSummary(liveMonitors, active, unknown.length)
-        }
-      >
+      <PageHeader>
         {unknown.length > 0 && !monitors.isError && (
           <Button asChild>
             <Link
+              title={`${unknown.length} 个账号状态待确认`}
               to={
                 "/live?monitor=" +
                 (unknown.length === 1 && unknown[0]
@@ -187,24 +162,17 @@ export function OverviewPage() {
             </Link>
           </Button>
         )}
-        {onlyLive ? (
-          <Button asChild variant="primary">
-            <Link to={"/live/" + onlyLive.id}>
-              <Radio aria-hidden />
-              进入直播
-            </Link>
-          </Button>
-        ) : liveMonitors.length > 0 || monitors.isError ? (
-          <Button variant="primary" onClick={() => reveal(liveSection.current)}>
+        {monitors.isError ? (
+          <Button onClick={() => reveal(liveSection.current)}>
             <ArrowDown aria-hidden />
-            {monitors.isError ? "查看监控问题" : "查看正在直播"}
+            查看监控问题
           </Button>
-        ) : (
+        ) : monitors.isSuccess && !liveMonitors.length ? (
           <Button onClick={() => reveal(recentSection.current)}>
             <ArrowDown aria-hidden />
             查看近期直播
           </Button>
-        )}
+        ) : null}
       </PageHeader>
 
       {(liveMonitors.length > 0 || monitors.isPending || monitors.isError) && (

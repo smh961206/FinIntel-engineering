@@ -49,7 +49,7 @@ async function overview() {
   return within(await screen.findByTestId("overview-page", {}, { timeout: 5000 }));
 }
 
-it("翻页后只有一个已确认场次时页头直达详情，未知账号可独立核验", async () => {
+it("翻页后从在播行直达详情，页头保留固定副标题，未知账号可独立核验", async () => {
   const activeRequests: URLSearchParams[] = [];
   server.use(
     http.get("*/api/v1/live-monitors", () =>
@@ -74,7 +74,7 @@ it("翻页后只有一个已确认场次时页头直达详情，未知账号可�
     }),
   );
   const page = await overview();
-  expect(await page.findByRole("link", { name: "进入直播" })).toHaveAttribute(
+  expect(await page.findByRole("link", { name: /库存回顾/ })).toHaveAttribute(
     "href",
     "/live/session-a",
   );
@@ -82,12 +82,18 @@ it("翻页后只有一个已确认场次时页头直达详情，未知账号可�
     { limit: "100", state: "ACTIVE" },
     { limit: "100", state: "ACTIVE", cursor: "second" },
   ]);
-  expect(page.getByText(/午后观察（抖音）正在直播。.*1 个账号状态待确认/)).toBeVisible();
+  expect(page.getByText("查看在播场次、近期记录、任务和费用")).toBeVisible();
+  expect(page.queryByText(/午后观察（抖音）正在直播/)).toBeNull();
+  expect(page.queryByRole("link", { name: "进入直播" })).toBeNull();
+  expect(page.getByRole("link", { name: "检查监控" })).toHaveAttribute(
+    "title",
+    "1 个账号状态待确认",
+  );
   expect(page.getByRole("link", { name: "检查监控" })).toHaveAttribute("href", "/live?monitor=b");
   expect(page.queryByText(/本地档案/)).toBeNull();
 });
 
-it("多个开播账号未关联场次时，页头定位在播区且不虚构详情", async () => {
+it("多个开播账号未关联场次时，按行定位监控且不重复显示在播入口", async () => {
   const user = userEvent.setup();
   server.use(
     http.get("*/api/v1/live-monitors", () =>
@@ -100,11 +106,13 @@ it("多个开播账号未关联场次时，页头定位在播区且不虚构详�
     ),
   );
   const page = await overview();
-  const jump = await page.findByRole("button", { name: "查看正在直播" });
+  const jump = await page.findByRole("link", { name: /午间谈/ });
+  expect(jump).toHaveAttribute("href", "/live?monitor=b");
+  expect(page.queryByRole("button", { name: "查看正在直播" })).toBeNull();
+  expect(page.queryByRole("link", { name: "进入直播" })).toBeNull();
   jump.focus();
   await user.keyboard("{Enter}");
-  expect(page.getByRole("region", { name: "正在直播" })).toHaveFocus();
-  expect(page.queryByRole("link", { name: "进入直播" })).toBeNull();
+  expect(location.search).toBe("?monitor=b");
 });
 
 it("在播详情加载失败可单独重试，保留监控入口和其他面板", async () => {
@@ -129,7 +137,7 @@ it("在播详情加载失败可单独重试，保留监控入口和其他面板"
   );
   expect(page.getByRole("region", { name: "近期直播" })).toBeVisible();
   await user.click(retry);
-  expect(await page.findByRole("link", { name: "进入直播" })).toHaveAttribute(
+  expect(await page.findByRole("link", { name: /库存回顾/ })).toHaveAttribute(
     "href",
     "/live/session-a",
   );
@@ -139,6 +147,7 @@ it("没有在播时可跳到近期，筛选无匹配后一步清空并保留焦�
   const user = userEvent.setup();
   const page = await overview();
   await page.findByText("暂无直播记录");
+  expect(page.getByText("查看在播场次、近期记录、任务和费用")).toBeVisible();
   await user.click(page.getByRole("button", { name: "查看近期直播" }));
   const feed = page.getByRole("region", { name: "近期直播" });
   expect(feed).toHaveFocus();
@@ -189,7 +198,7 @@ it("任务动态按实际处理阶段命名，分开引导授权、核账与自�
   );
 });
 
-it.each(["监控", "场次"])("%s刷新失败后同时撤回总览页头和在播行的旧直达链接", async (source) => {
+it.each(["监控", "场次"])("%s刷新失败后撤回总览在播行的旧直达链接", async (source) => {
   let fail = false;
   server.use(
     http.get("*/api/v1/live-monitors", () =>
@@ -206,7 +215,7 @@ it.each(["监控", "场次"])("%s刷新失败后同时撤回总览页头和在�
     }),
   );
   const page = await overview();
-  await page.findByRole("link", { name: "进入直播" });
+  await page.findByRole("link", { name: /库存回顾/ });
   const active = within(page.getByRole("region", { name: "正在直播" }));
   expect(active.getByRole("link", { name: /库存回顾/ })).toHaveAttribute("href", "/live/session-a");
   fail = true;
@@ -282,7 +291,7 @@ it("在播分页重复游标时撤回未核实的直达，重试从首页重新�
   expect(page.queryByRole("link", { name: "进入直播" })).toBeNull();
   expect(cursors).toEqual([null, "repeat"]);
   await user.click(retry);
-  expect(await page.findByRole("link", { name: "进入直播" })).toHaveAttribute(
+  expect(await page.findByRole("link", { name: /库存回顾/ })).toHaveAttribute(
     "href",
     "/live/session-a",
   );
