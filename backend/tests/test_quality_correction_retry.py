@@ -151,3 +151,65 @@ def test_later_corrections_covered_once_and_within_cap() -> None:
         asyncio.run(once.checked_source(db, task.id))
     assert once.LATER_LIMIT == 2
     db.get.assert_not_called()
+
+
+def test_layout_permit_is_separate_and_bound_to_verified_window() -> None:
+    permit = once.LAYOUT
+    key, digest, base = once.LAYOUT_FROZEN[permit.source]
+    batch = {"batch_id": BATCH_ID, "session_id": str(once.SESSION), "base_version_id": base}
+    task, draft = source_task()
+    draft = replace(
+        draft,
+        kind=KINDS["PT-026"],
+        workflow_key="transcript_reading",
+        workflow_version="1.0",
+        scope_key=key,
+        node_id="semantic_boundaries",
+        input_manifest={"quality_batch": batch},
+        semantic_inputs={
+            "digest": digest,
+            "part_no": 1,
+            "window": 53,
+            "quality_batch": batch,
+            "content_id": str(task.content_id),
+        },
+    )
+    task.id, task.kind = permit.source, draft.kind
+    task.input_manifest = draft.manifest()
+    task.idempotency_key = draft.idempotency_key()
+    task.result_manifest = {
+        "failure": {
+            "code": "READING_LAYOUT_FAILED",
+            "reason": "CHAT_PROTOCOL_ERROR",
+            "side_effect_state": "unknown",
+        }
+    }
+    retry = once.replacement(task, permit, draft)
+    assert retry.task_id == permit.target
+    assert permit.proof()["max_calls"] == 1
+    assert retry.input_manifest[once.KEYS["PT-026"]] == permit.proof()
+    assert once.KEY not in retry.input_manifest
+    assert retry.idempotency_key() != task.idempotency_key
+    with pytest.raises(ValueError, match="不一致"):
+        once.replacement(task, permit, retry)
+    for invalid in (replace(permit, code="PT-025"), replace(permit, ledger=uuid4())):
+        with pytest.raises(ValueError, match="不属于"):
+            once.check_source(task, invalid)
+    spec = task.input_manifest["semantic_inputs"]
+    assert isinstance(spec, dict)
+    spec["window"] = 54
+    with pytest.raises(ValueError, match="不属于"):
+        once.check_source(task, permit)
+    task.id = uuid4()
+    later = once.Permit(task.id, uuid4(), uuid4(), Decimal("0.04"), "PT-026")
+    once.check_source(task, later)
+    with pytest.raises(ValueError, match="对账"):
+        once.check_source(task, replace(later, amount=Decimal("0.04000001")))
+    task.input_manifest[once.KEYS["PT-026"]] = permit.proof()
+    with pytest.raises(ValueError, match="不属于"):
+        once.check_source(task, later)
+    db = MagicMock()
+    db.scalars = AsyncMock(return_value=(uuid4(), uuid4()))
+    with pytest.raises(ValueError, match="两笔"):
+        asyncio.run(once.checked_source(db, task.id, "PT-026"))
+    db.get.assert_not_called()

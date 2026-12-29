@@ -239,7 +239,7 @@ async def plan_upstream(
             Task.result_manifest["result_version_ids"][0].astext,
             Task.input_manifest["quality_batch"]["prompt_ids"],
             Task.id,
-            Task.input_manifest[once.KEY],
+            Task.input_manifest[once.KEYS[code]],
         ).where(
             Task.content_id == live.content_id,
             Task.kind == kind,
@@ -252,7 +252,7 @@ async def plan_upstream(
     failed: dict[str, UUID] = {}
     replaced: dict[str, UUID] = {}
     for state, key, result, bound_ids, task_id, proof in rows:
-        if code == corr.PROMPT and session_id == once.SESSION:
+        if session_id == once.SESSION:
             if (
                 state == "FAILED"
                 and proof is None
@@ -271,7 +271,7 @@ async def plan_upstream(
         replaced != {k: v for k, v in failed.items() if k in done}
         or len(failed) > len(replaced) + 1
     ):
-        raise ValueError("补校对与原任务不匹配")
+        raise ValueError("补单与原任务不匹配")
     pending_retry = next((v for k, v in failed.items() if k not in done), None)
     if code == corr.PROMPT:
         draft = await _next_correction(db, live, correction, seed, done)
@@ -279,7 +279,7 @@ async def plan_upstream(
         draft = await _next_layout(db, live, reading, done)
     if not draft:
         if pending_retry:
-            raise ValueError("补校对原文不存在")
+            raise ValueError("补单原文不存在")
         return None
     spec: corr.RealCorrection | layout.Window
     if code == corr.PROMPT:
@@ -298,6 +298,6 @@ async def plan_upstream(
     await verify_text(db, batch, spec)
     bound_draft = bind_quality_batch(draft, batch)
     if pending_retry:
-        source, permit = await once.checked_source(db, pending_retry)
+        source, permit = await once.checked_source(db, pending_retry, code)
         return once.replacement(source, permit, bound_draft)
     return bound_draft

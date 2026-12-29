@@ -173,11 +173,14 @@ async def admit_quality_call(
     batch = task.input_manifest.get("quality_batch")
     code = run.agent_kind
     snapshot = run.model_snapshot
-    if "quality_correction_retry" in task.input_manifest:
-        from finintel.quality_correction_retry import CAP
+    if (
+        "quality_correction_retry" in task.input_manifest
+        or "quality_layout_retry" in task.input_manifest
+    ):
+        from finintel.quality_correction_retry import CAPS, KEYS
 
-        if code != "PT-025" or amount > CAP:
-            raise ValueError("补校对超出单笔授权")
+        if code not in KEYS or KEYS[code] not in task.input_manifest or amount > CAPS[code]:
+            raise ValueError("补单超出单笔授权")
     if (
         not isinstance(batch, dict)
         or task.input_manifest["semantic_inputs"].get("quality_batch") != batch

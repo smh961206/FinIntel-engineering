@@ -595,9 +595,19 @@ class ReadingLayoutHandler:
             task = await context.runtime.get_task(context.claim.task_id)
             if task.task.content_id != spec.content_id:
                 raise ValueError("语义分段任务归属错误")
+            rounds = 2
             async with self.runtime.database.session() as db:
                 if quality is not None:
                     await verify_text(db, quality, spec)
+                    from finintel import quality_correction_retry as once
+
+                    if (
+                        once.KEYS[PROMPT] in context.manifest
+                        or context.manifest.get("scope_key")
+                        == once.LAYOUT_FROZEN[once.LAYOUT.source][0]
+                    ):
+                        await once.check_replacement(db, task.task, context.claim.attempt_no)
+                        rounds = 1
                 if pilot:
                     await _authorize(db, spec.content_id, pilot)
                     if await prior_usage_blocks(
@@ -646,7 +656,7 @@ class ReadingLayoutHandler:
                 model_role=role,
                 mode=RunMode.PIPELINE,
                 envelope=envelope,
-                limits=AgentLimits(max_rounds=2, max_tool_calls=0),
+                limits=AgentLimits(max_rounds=rounds, max_tool_calls=0),
                 approvals=ApprovalSet(
                     task_allowed_tools=frozenset(),
                     user_authorized_tools=frozenset(),

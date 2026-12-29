@@ -1,4 +1,4 @@
-"""ADR-331。只接续 27 日午场已人工核账的校对终态，每条独立批准一笔。"""
+"""ADR-331。只接续 27 日午场已人工核账的校对或分段终态，每条独立批准一笔。"""
 
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -16,6 +16,10 @@ KEY = "quality_correction_retry"
 OPERATION = "live.quality_correction_retry_approved"
 CAP = Decimal("0.025")
 LATER_LIMIT = 2
+KEYS = {"PT-025": KEY, "PT-026": "quality_layout_retry"}
+OPS = {"PT-025": OPERATION, "PT-026": "live.quality_layout_retry_approved"}
+CAPS = {"PT-025": CAP, "PT-026": Decimal("0.04")}
+PROMPTS = {KINDS[code]: code for code in KEYS}
 
 
 @dataclass(frozen=True)
@@ -24,10 +28,11 @@ class Permit:
     reservation: UUID
     ledger: UUID
     amount: Decimal
+    code: str = "PT-025"
 
     @property
     def target(self) -> UUID:
-        return uuid5(self.ledger, "PT-025-once")
+        return uuid5(self.ledger, f"{self.code}-once")
 
     def proof(self) -> dict[str, object]:
         return {
@@ -50,6 +55,20 @@ SECOND = Permit(
     UUID("4c3060d8-c5f6-4ba0-9408-7701c14081e3"),
     Decimal("0.02291000"),
 )
+LAYOUT = Permit(
+    UUID("89a475fa-a03f-4c25-ae21-fbda55bac4fc"),
+    UUID("a32a1415-ff6b-45a7-afd5-d1705b435bdf"),
+    UUID("7d3b7aff-cf33-4076-9272-b6f25cd96b2b"),
+    Decimal("0.03205800"),
+    "PT-026",
+)
+LAYOUT_FROZEN = {
+    LAYOUT.source: (
+        "2f3075a2-73e9-514a-ba25-e217467d2123",
+        "4e0187cba71e2947f772539eaa353417e964ef1197b1718ebba6ef64243905eb",
+        "e43f3273-0a21-4fb4-8a4d-e9edb88d516a",
+    ),
+}
 # 两笔明确指定了原片段，后续只认第二笔之后按原始顺序最先出错的两条。
 FROZEN = {
     FIRST.source: (
@@ -65,45 +84,67 @@ FROZEN = {
 }
 
 
+FIXED = {"PT-025": FROZEN, "PT-026": LAYOUT_FROZEN}
+
+
 def check_source(source: Task, permit: Permit) -> None:
     m = source.input_manifest
     spec = m["semantic_inputs"]
     failure = source.result_manifest.get("failure", {})
-    ids = (m.get("scope_key"), spec.get("raw_version_id"), spec.get("base_version_id"))
+    code = permit.code
+    batch = m["quality_batch"]
+    reasons = {"CORRECTION_HTTP_UNKNOWN", "AGENT_DEADLINE"}
+    if code == "PT-026":
+        ids = (m.get("scope_key"), spec.get("digest"), batch.get("base_version_id"))
+        expected = "READING_LAYOUT_FAILED"
+        reasons.update(
+            {"CHAT_PROTOCOL_ERROR", "CHAT_NETWORK_ERROR", "CHAT_READ_TIMEOUT", "CHAT_WRITE_TIMEOUT"}
+        )
+        valid = (
+            spec.get("content_id") == str(CONTENT_BY_SESSION[SESSION])
+            and batch.get("session_id") == str(SESSION)
+            and (source.id != LAYOUT.source or (spec.get("part_no"), spec.get("window")) == (1, 53))
+        )
+    elif code == "PT-025":
+        ids = (m.get("scope_key"), spec.get("raw_version_id"), spec.get("base_version_id"))
+        expected = "CORRECTION_FAILED"
+        valid = ids[0] == spec.get("segment_id") and spec.get("session_id") == str(SESSION)
+    else:
+        raise ValueError("不属于批准的补单阶段")
     if (
         source.id != permit.source
-        or source.kind != KINDS["PT-025"]
+        or source.kind != KINDS[code]
         or source.state != "FAILED"
         or source.content_id != CONTENT_BY_SESSION[SESSION]
-        or (source.id in FROZEN and ids != FROZEN[source.id])
-        or ids[0] != spec.get("segment_id")
+        or (source.id in FIXED[code] and ids != FIXED[code][source.id])
+        or not valid
         or not all(ids)
         or m.get("external_side_effects") is not True
         or m.get("runtime_queue") != "realtime_analysis"
-        or KEY in m
-        or spec.get("session_id") != str(SESSION)
+        or any(key in m for key in KEYS.values())
         or spec.get("quality_batch") != m["quality_batch"]
         or m["quality_batch"]["batch_id"] != BATCH_ID
-        or failure.get("code") != "CORRECTION_FAILED"
-        or failure.get("reason") not in ("CORRECTION_HTTP_UNKNOWN", "AGENT_DEADLINE")
+        or failure.get("code") != expected
+        or failure.get("reason") not in reasons
         or failure.get("side_effect_state") != "unknown"
-        or (permit.source in FROZEN and permit not in (FIRST, SECOND))
-        or not Decimal(0) < permit.amount <= CAP
+        or (permit.source in FIXED[code] and permit not in (FIRST, SECOND, LAYOUT))
+        or not Decimal(0) < permit.amount <= CAPS[code]
     ):
-        raise ValueError("不属于批准的单条校对失败或对账范围")
+        raise ValueError("不属于批准的单笔原任务失败或对账范围")
 
 
-async def later_sources(db: AsyncSession) -> tuple[UUID, ...]:
-    after = select(Task.created_at).where(Task.id == SECOND.source).scalar_subquery()
+async def later_sources(db: AsyncSession, code: str = "PT-025") -> tuple[UUID, ...]:
+    first = LAYOUT if code == "PT-026" else SECOND
+    after = select(Task.created_at).where(Task.id == first.source).scalar_subquery()
     return tuple(
         await db.scalars(
             select(Task.id)
             .where(
                 Task.content_id == CONTENT_BY_SESSION[SESSION],
-                Task.kind == KINDS["PT-025"],
+                Task.kind == KINDS[code],
                 Task.input_manifest["quality_batch"]["batch_id"].astext == BATCH_ID,
                 Task.state == "FAILED",
-                Task.input_manifest[KEY].is_(None),
+                Task.input_manifest[KEYS[code]].is_(None),
                 Task.created_at > after,
             )
             .order_by(Task.created_at, Task.id)
@@ -112,12 +153,14 @@ async def later_sources(db: AsyncSession) -> tuple[UUID, ...]:
     )
 
 
-async def checked_source(db: AsyncSession, source_id: UUID) -> tuple[Task, Permit]:
-    if source_id not in FROZEN and source_id not in await later_sources(db):
-        raise ValueError("后续校对不在两笔授权内")
+async def checked_source(
+    db: AsyncSession, source_id: UUID, prompt: str = "PT-025"
+) -> tuple[Task, Permit]:
+    if source_id not in FIXED[prompt] and source_id not in await later_sources(db, prompt):
+        raise ValueError("后续任务不在两笔授权内")
     source = await db.get(Task, source_id)
     if not source:
-        raise ValueError("校对原任务不存在")
+        raise ValueError("原任务不存在")
     rows = (
         await db.execute(
             select(
@@ -140,11 +183,11 @@ async def checked_source(db: AsyncSession, source_id: UUID) -> tuple[Task, Permi
         )
     ).all()
     if len(rows) != 1:
-        raise ValueError("校对单笔对账凭据不符")
+        raise ValueError("单笔对账凭据不符")
     state, code, reservation, status, estimate, ledger, quality, amount, currency, usage = rows[0]
     if (
         state != "UNKNOWN_EXTERNAL"
-        or code != "PT-025"
+        or code != prompt
         or status != "settled"
         or not reservation
         or not ledger
@@ -156,11 +199,11 @@ async def checked_source(db: AsyncSession, source_id: UUID) -> tuple[Task, Permi
         or usage.get("real_supplier_spend") is not True
         or usage.get("simulated") is not False
     ):
-        raise ValueError("校对单笔对账凭据不符")
-    permit = Permit(source_id, reservation, ledger, amount)
+        raise ValueError("单笔对账凭据不符")
+    permit = Permit(source_id, reservation, ledger, amount, prompt)
     check_source(source, permit)
     await check_quality_batch(
-        db, source.input_manifest["quality_batch"], "PT-025", CONTENT_BY_SESSION[SESSION]
+        db, source.input_manifest["quality_batch"], prompt, CONTENT_BY_SESSION[SESSION]
     )
     if not await db.scalar(
         select(AuditLog.id).where(
@@ -177,7 +220,7 @@ async def checked_source(db: AsyncSession, source_id: UUID) -> tuple[Task, Permi
             ),
         )
     ):
-        raise ValueError("校对缺少上限核账审计")
+        raise ValueError("原任务缺少上限核账审计")
     return source, permit
 
 
@@ -190,45 +233,49 @@ def replacement(source: Task, permit: Permit, draft: TaskDraft) -> TaskDraft:
         or draft.rerun_generation != 0
         or any(source.input_manifest.get(k) != v for k, v in draft.manifest().items())
     ):
-        raise ValueError("补校对与原稿、授权或任务配置不一致")
+        raise ValueError("补单与原稿、授权或任务配置不一致")
     return replace(
         draft,
         task_id=permit.target,
         rerun_generation=1,
-        input_manifest={**draft.input_manifest, KEY: permit.proof()},
+        input_manifest={**draft.input_manifest, KEYS[permit.code]: permit.proof()},
     )
 
 
 def source_of(proof: object) -> UUID:
     if not isinstance(proof, dict) or proof.get("max_calls") != 1:
-        raise ValueError("补校对缺少一次性来源")
+        raise ValueError("补单缺少一次性来源")
     return UUID(str(proof.get("source")))
 
 
 async def record_approval(db: AsyncSession, draft: TaskDraft) -> None:
     """与创建补单同一事务提交。固定账本派生任务 ID，相同凭据不能创建第二单。"""
-    source, permit = await checked_source(db, source_of(draft.input_manifest.get(KEY)))
+    code = PROMPTS[draft.kind]
+    source, permit = await checked_source(db, source_of(draft.input_manifest.get(KEYS[code])), code)
     original = replace(
         draft,
         task_id=None,
         rerun_generation=0,
-        input_manifest={k: v for k, v in draft.input_manifest.items() if k != KEY},
+        input_manifest={k: v for k, v in draft.input_manifest.items() if k != KEYS[code]},
     )
     if (
         draft != replacement(source, permit, original)
         or await db.get(Task, permit.target) is not None
     ):
-        raise ValueError("校对许可已使用或不适用于本单")
+        raise ValueError("补单许可已使用或不适用于本单")
     db.add(
         AuditLog(
             actor="operator",
-            operation=OPERATION,
+            operation=OPS[code],
             object_id=permit.target,
             changes={
                 **permit.proof(),
                 "amount": str(permit.amount),
                 "evidence": (
-                    "用户批准 27 日午场第 1230 条及之后最多两笔同类超时，"
+                    "用户批准 27 日午场分段第 48 窗及之后最多两笔分段异常，"
+                    "各补一次，单笔至多 0.04 元，重算仍限 5 元"
+                    if code == "PT-026"
+                    else "用户批准 27 日午场第 1230 条及之后最多两笔同类超时，"
                     "每条补一次，每笔至多 0.025 元，重算仍限 5 元"
                 ),
             },
@@ -241,22 +288,23 @@ def matches(source: Task, permit: Permit, task: Task) -> bool:
         task.id == permit.target
         and task.kind == source.kind
         and task.content_id == source.content_id
-        and task.input_manifest == {**source.input_manifest, KEY: permit.proof()}
+        and task.input_manifest == {**source.input_manifest, KEYS[permit.code]: permit.proof()}
     )
 
 
 async def check_replacement(db: AsyncSession, task: Task, attempt_no: int) -> None:
-    source, permit = await checked_source(db, source_of(task.input_manifest.get(KEY)))
+    code = PROMPTS[task.kind]
+    source, permit = await checked_source(db, source_of(task.input_manifest.get(KEYS[code])), code)
     if (
         attempt_no != 1
         or not matches(source, permit, task)
         or not await db.scalar(
             select(AuditLog.id).where(
                 AuditLog.actor == "operator",
-                AuditLog.operation == OPERATION,
+                AuditLog.operation == OPS[code],
                 AuditLog.object_id == permit.target,
                 AuditLog.changes.contains(permit.proof()),
             )
         )
     ):
-        raise ValueError("补校对缺少唯一的单次批准或冻结路由变化")
+        raise ValueError("补单缺少唯一的单次批准或冻结路由变化")
