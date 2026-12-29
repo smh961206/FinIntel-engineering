@@ -926,3 +926,71 @@ it.each(["PROCESSING", "WAITING", "FAILED", "CANCELLED"] as const)(
     expect(copy).toHaveAttribute("title", "复制整场总结");
   },
 );
+
+it.each(["围绕书的读者互动", "说明提问立场，不是劝买"])(
+  "有多条依据时，用已发布财经原段替换偏题导语，阅读、搜索、复制一致 %s",
+  async (title) => {
+    const user = userEvent.setup();
+    const lead = "博主认为稳市政策可能改善预期，仍取决于实际执行。";
+    const limit = "这次提问并非劝别人买入。";
+    const source = {
+      ...report,
+      title,
+      brief: block("主题摘要", title + "。"),
+      sections: [
+        block("结论｜声明", limit),
+        block("详述｜开场｜读者", "读者留言买书。"),
+        block("详述｜行程｜粉丝", "粉丝索要签名。"),
+        block("详述｜问答｜收尾", "读者询问如何退书。"),
+        block("详述｜数字｜净流入88亿元", unmatched),
+        block("逐字稿原文", "资金面极其紧张。"),
+        block("详述｜政策｜稳市措施的适用条件", lead),
+        block("详述｜资金｜宽基流入", "据博主转述，宽基ETF净流入12亿元。"),
+        block("详述｜风险｜注意资金性质", "如果资金成本较高，回撤会放大压力。"),
+      ],
+    };
+    const original = structuredClone(source);
+    render(<LiveSummary summary={source} />);
+    const article = screen.getByRole("article");
+    expect(within(article).getByRole("heading", { level: 2 })).toHaveTextContent(
+      "稳市措施的适用条件",
+    );
+    expect(article).toHaveTextContent(lead);
+    expect(article).not.toHaveTextContent(/退书|签名|88亿元|极其紧张/);
+    await user.type(screen.getByRole("searchbox"), "宽基ETF");
+    expect(article.querySelectorAll("mark")).toHaveLength(1);
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+    const copy = await navigator.clipboard.readText();
+    for (const text of [lead, limit, "净流入12亿元", "如果资金成本较高，回撤会放大压力。"])
+      expect(copy.split(text)).toHaveLength(2);
+    expect(source).toEqual(original);
+  },
+);
+
+it("只有互动或孤立线索不替换标题，市场情绪判断和风险边界不被书籍关键词抹除", () => {
+  const title = "读者互动";
+  const brief = block("主题摘要", "读者分享签名经历。");
+  const rows = [
+    block("详述｜互动｜行程", "读者询问签名会的时间。"),
+    block("详述｜市场｜观察", "博主认为市场情绪已有变化。"),
+    { ...block("详述｜风险｜边界", "不可动用杠杆。"), anchor_ids: [] },
+  ];
+  expect(summaryHighlights({ ...report, title, brief, sections: rows }).lead).toBe(brief.text);
+  const mixed = block("摘要", "博主提到卖书冷清可能反映投资者情绪，不能据此判断底部。");
+  const view = summaryHighlights({
+    ...report,
+    title,
+    brief: mixed,
+    sections: [
+      ...rows,
+      block("详述｜资金｜方向", "资金流向仍需确认。"),
+      block("详述｜风险｜杠杆", "博主不建议使用杠杆。"),
+    ],
+  });
+  expect(view.lead).toBe(mixed.text);
+  expect(view.chapters.map((row) => row.heading)).not.toContain("一、互动");
+  expect(view.chapters.flatMap((row) => row.items.map((item) => item.text))).toContain(
+    "博主不建议使用杠杆。",
+  );
+});

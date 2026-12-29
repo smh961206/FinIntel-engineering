@@ -8,6 +8,7 @@ const result = await build({
   build: {
     write: false,
     sourcemap: false,
+    rolldownOptions: { output: { codeSplitting: false } },
     lib: { entry: "src/handoffTrial.tsx", name: "HandoffTrial", formats: ["iife"] },
   },
 });

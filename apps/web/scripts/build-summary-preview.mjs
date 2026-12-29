@@ -10,6 +10,7 @@ const output = await build({
   build: {
     write: false,
     sourcemap: false,
+    rolldownOptions: { output: { codeSplitting: false } },
     lib: { entry: "src/summaryPreview.tsx", name: "SummaryPreview", formats: ["iife"] },
   },
 });

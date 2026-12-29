@@ -1,4 +1,5 @@
 import type { ApiSchemas } from "../../api/client";
+import { selectFinance } from "./summaryFocus";
 import { organizeSummary } from "./summaryLayout";
 import { railTopicLabel } from "./playbackTopicLabel";
 import {
@@ -397,7 +398,8 @@ export function summaryHighlights(source: ApiSchemas["LiveTranscriptSummary"]) {
     !duplicated && reading.title.length <= 60 && !rawHeading.test(reading.title)
       ? reading.title
       : "整场总结";
-  return organizeSummary(title, reading.brief, reading.sections, notice);
+  const selected = selectFinance(title, reading.brief, reading.sections, notice ?? "");
+  return organizeSummary(selected.title, selected.brief, selected.sections, selected.notice);
 }
 
 // 页签、正文、来源任务和进度共用同一份短稿。按响应对象缓存，避免播放每一帧都重新整理长报告。

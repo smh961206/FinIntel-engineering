@@ -1,6 +1,7 @@
 """只模拟数据库，核对 PT-010 正式运行清单与历史评测输入。"""
 
 import asyncio
+from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -12,7 +13,7 @@ from finintel.ai.prompts import PromptCompiler
 from finintel.db.models import AgentRun
 from finintel.timeline import review
 from finintel.timeline.analysis import Plan
-from finintel.timeline.summary_tasks import chapter_page, navigation
+from finintel.timeline.summary_tasks import chapter_page, navigation, overview_node
 from test_ai_prompts import resources
 from test_analysis_round_policy import draft, pilot
 from test_summary_stage_recovery import _chapter, _fixture
@@ -33,6 +34,12 @@ def test_summary_review_round_trip(
     monkeypatch: pytest.MonkeyPatch, profile: str | None, phase: str | None, corrections: bool
 ) -> None:
     frozen = _fixture(3)
+    if profile == "overview":
+        lines = tuple(
+            line.model_copy(update={"text": f"稳市和资金面变化的第{i}种可能"})
+            for i, line in enumerate(frozen.coverage.lines)
+        )
+        frozen = replace(frozen, coverage=frozen.coverage.model_copy(update={"lines": lines}))
     coverage, snap = frozen.coverage, frozen.summary
     snap.task.variables = {"business_rules_source": PROMPT_OWNED_RULES}
     access = pilot(coverage.session_id)
@@ -43,6 +50,9 @@ def test_summary_review_round_trip(
         # 故意与老版分页标题同名，归并必须仍按运行记录选择参数。
         chapter["title"] = "最终逐字稿窗口"
         node = navigation(coverage, (chapter,), full=bool(phase))
+        if profile == "overview":
+            node = overview_node(node, focused=True)
+            assert node.payload["content_meta"]["focus_groups"] == 2
         if phase:
             node.payload.update(edition=phase, outline=[], chapters=[chapter["brief"]])
         if corrections:

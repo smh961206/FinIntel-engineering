@@ -19,6 +19,7 @@ from finintel.ai.resources import AIResources
 from finintel.ai.strict_json import parse_strict_json
 from finintel.ai.summary_stages import compact_summary_refs, edition_sources, full_chapter_page
 from finintel.ai.tools import ToolRegistry, ToolRunContext
+from finintel.summary_focus import missing_focus
 from finintel.summary_numbers import numbers, unsupported_fields
 
 _NUMBER_PATTERN = re.compile(r"(?<![A-Za-z0-9_])-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?")
@@ -937,6 +938,19 @@ def _validate_live_summary(
     timeline = envelope.payload.get("timeline", [])
     if not isinstance(timeline, list):
         return
+    if (
+        edition == "综述"
+        and not issues
+        and missing_focus(envelope.payload, output["brief_anchor_refs"], cited)
+    ):
+        issues.append(
+            ValidationIssue(
+                "summary_focus",
+                "brief_anchor_refs/sections",
+                "摘要或正文完全漏引核对主题。重读核对组原句及上下文，分别在摘要和正文中"
+                "写出有依据的主要判断并直接引用，不能只给闲聊或免责声明追加无关引用。",
+            )
+        )
     if edition is None:
         for index, entry in enumerate(timeline):
             if not isinstance(entry, dict):

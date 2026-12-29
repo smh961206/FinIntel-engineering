@@ -23,6 +23,7 @@ from finintel.runtime.errors import TaskSuperseded
 from finintel.runtime.service import TaskDraft
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
+from finintel.summary_focus import POLICY, candidates, focus_entries
 from finintel.summary_numbers import TOKEN, numbers, unsupported_fields
 
 from . import edition
@@ -39,6 +40,7 @@ from .summary_view import (
 from .transcript_final import (
     FrozenInput,
     assemble_report,
+    final_transcript_payload,
     ready_coverage,
     summary_payload,
     transcript_page_payload,
@@ -244,7 +246,7 @@ def pack_pages(coverage: Coverage, output_limit: int) -> list[tuple[Line, ...]]:
     current: list[Line] = []
     size = 0
     for line in coverage.lines:
-        cost = len(line.text.encode()) + len(line.raw_text.encode()) + 320
+        cost = _line_bytes(line)
         gap = current and any(
             g.reason != "CORRECTION_MISSING"
             and g.start_ms < line.start_ms
@@ -288,6 +290,55 @@ def navigation(
         raise ValueError("分章引用已失效")
     payload = summary_payload(coverage, ({"entries": entries, "coverage_notes": []},), lines)
     return SummaryNode(lines, payload, False)
+
+
+def overview_node(full: SummaryNode, *, focused: bool) -> SummaryNode:
+    """全量可用时不抽样。超限时先保全已校验的分章引用，再补正文和语境。"""
+    node = full
+    if not fits(full):
+        required = {ref for e in full.payload["timeline"] for ref in e["anchor_refs"]}
+        selected = {i for i, line in enumerate(full.lines) if str(line.anchor_id) in required}
+        if focused:
+            texts = [line.text for line in full.lines]
+            remaining = min(180, MAX_PAGE_ANCHORS - len(selected))
+            budget = min(
+                84000,
+                INPUT_BYTES
+                - 2048
+                - _navigation_bytes(full)
+                - sum(_line_bytes(full.lines[i]) for i in selected),
+            )
+            for center in candidates(texts):
+                if remaining <= 0 or budget <= 0:
+                    break
+                # 邻句只提供上下文，不合并锚点。按原时间保留停顿及缺口两侧的边界。
+                window = set(range(max(0, center - 2), min(len(texts), center + 3))) - selected
+                cost = sum(_line_bytes(full.lines[i]) for i in window)
+                if len(window) <= remaining and cost <= budget:
+                    selected.update(window)
+                    remaining -= len(window)
+                    budget -= cost
+        lines = tuple(full.lines[i] for i in sorted(selected))
+        node = SummaryNode(
+            lines, {**full.payload, "final_transcript": final_transcript_payload(lines)}, False
+        )
+    if not focused:
+        return node
+    extra = focus_entries(
+        [line.text for line in node.lines], [str(line.anchor_id) for line in node.lines]
+    )
+    if not extra:
+        return node
+    meta = {**node.payload["content_meta"], "focus_policy": POLICY, "focus_groups": len(extra)}
+    enriched = replace(
+        node,
+        payload={
+            **node.payload,
+            "content_meta": meta,
+            "timeline": [*node.payload["timeline"], *extra],
+        },
+    )
+    return enriched if fits(enriched) else node
 
 
 def chapter_page(coverage: Coverage, lines: tuple[Line, ...]) -> SummaryNode:
@@ -761,8 +812,8 @@ class SummaryStage:
         if stage == "overview":
             if self.route.resolve("overview").max_tokens < 300 + 2 * 180:
                 raise ValueError("概览预算不足以同时返回综述和补充")
-            if not fits(full):
-                groups = [(navigation(self.coverage, chapters), outline)]
+            overview = overview_node(full, focused=POLICY in self.frozen.summary.task.body)
+            groups = [(overview, outline)]
         if stage == "detail":
             limit = self.route.resolve("detail").max_tokens
             capacity = (limit - 300) // 360
@@ -773,7 +824,7 @@ class SummaryStage:
                 **group.payload,
                 "edition": "概览" if stage == "overview" else edition.DETAIL,
                 "outline": [{"heading": s["heading"], "text": s["text"]} for s in topics],
-                "chapters": [e["summary"] for e in group.payload["timeline"]],
+                "chapters": [e["summary"] for e in group.payload["timeline"][: len(chapters)]],
             }
             nodes.append(SummaryNode(group.lines, payload, True))
         return nodes
@@ -978,10 +1029,17 @@ class SummaryStage:
         return ExecutionOutcome(TaskState.SUCCESS, {}, publish=promote)
 
 
-def fits(node: SummaryNode) -> bool:
-    size = sum(len(line.text.encode()) + len(line.raw_text.encode()) + 320 for line in node.lines)
-    size += sum(
+def _line_bytes(line: Line) -> int:
+    return len(line.text.encode()) + len(line.raw_text.encode()) + 320
+
+
+def _navigation_bytes(node: SummaryNode) -> int:
+    return sum(
         len(e["summary"].encode()) + len(e["heading"].encode()) + 100
         for e in node.payload["timeline"]
     )
+
+
+def fits(node: SummaryNode) -> bool:
+    size = sum(_line_bytes(line) for line in node.lines) + _navigation_bytes(node)
     return len(node.lines) <= MAX_PAGE_ANCHORS and size <= INPUT_BYTES
