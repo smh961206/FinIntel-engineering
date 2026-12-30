@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import hashlib
+import itertools
 import json
 import os
 import sys
@@ -25,6 +26,7 @@ from finintel.recording.rolling import (
     RollingIndex,
     publish_manifest,
     sealed_digest,
+    spool_gaps,
     spool_inventory,
 )
 from finintel.recording.session import Session
@@ -89,6 +91,19 @@ def eligible(run):
     require(len(p["hls_tail"]) == 4, "prefix")
 
 
+def check_boundaries(records):
+    # 清单按每五片计数。正式调度在窗口内部遇到断点时另拆批，不能把两者混用。
+    require(len(records) == 59 and records[-1][1] == 349561, "extent")
+    boundaries = [
+        (i, a[1], b[0])
+        for i, (a, b) in enumerate(itertools.pairwise(records), 1)
+        if a[1] != b[0]
+    ]
+    require(boundaries == [(41, 246000, 246004)], "boundary")
+    batches = _batches(records)
+    require(len(batches) == 13 and batches[8:10] == [(40, 41), (41, 45)], "batches")
+
+
 def prepare(root, live, run, check):
     eligible(run)
     p = run.process_info
@@ -120,15 +135,15 @@ def prepare(root, live, run, check):
         and len(list(folder.glob("capture-input-*.part"))) == 1,
         "input",
     )
-    marker = dict(
-        run=str(run.id),
-        session=str(run.session_id),
-        fence=run.fence,
-        name=part_name(0),
-        size=sum(sizes),
-        sha256=sha.hexdigest(),
-        parts=sizes,
-    )
+    marker = {
+        "run": str(run.id),
+        "session": str(run.session_id),
+        "fence": run.fence,
+        "name": part_name(0),
+        "size": sum(sizes),
+        "sha256": sha.hexdigest(),
+        "parts": sizes,
+    }
     proof = InputEvidence(
         sum(sizes), sha.hexdigest(), digest(marker), parts=tuple(sizes)
     )
@@ -152,10 +167,21 @@ def prepare(root, live, run, check):
         len(result.spools) == 59
         and not result.gaps
         and not m.get("spool_validation")
-        and not m["spool_gaps"]
+        and m["spool_gaps"] == [[246000, 246004]]
+        and not m.get("audio_joins")
         and m.get("media_gap_validation") == "VERIFIED"
         and m.get("media_gaps") == [],
         "coverage",
+    )
+    pieces = m["segments"][len(videos) :]
+    require(spool_gaps(pieces, 0) == m["spool_gaps"], "gaps")
+    check_boundaries(
+        [
+            (start, end, size, sha)
+            for (_, start, end, size), sha in zip(
+                pieces, m["spool_sha256"], strict=True
+            )
+        ]
     )
     m["input_capture"] = proof.metadata()
     check()
@@ -191,7 +217,7 @@ def confirmed(run, m):
     }
     end = m["videos"][-1]["end_ms"]
     info.update(
-        manifest_recovery=dict(previous_state=run.state, previous=prior),
+        manifest_recovery={"previous_state": run.state, "previous": prior},
         manifest="manifest.json",
         manifest_sha256=digest(m),
         input_capture=m["input_capture"],
@@ -274,7 +300,8 @@ def check_files(folder, run, marker, m, videos, info, check, prove):
         "final",
     )
     records = _manifest(folder, copy, real=True)
-    require(len(_batches(records)) == info["audio_batches"], "batches")
+    require(info["audio_batches"] == 12, "windows")
+    check_boundaries(records)
     if prove:
         evidence = verify_native_replicas(folder, copy, check_idle=check)
         require(evidence.ts_equal and evidence.input_equal, "native")
@@ -342,13 +369,13 @@ async def recover(database, root, sid, prove, apply):
                         actor="operator",
                         operation="recording.manifest_recovery",
                         object_id=sid,
-                        changes=dict(
-                            run=str(rid),
-                            previous_state=run.state,
-                            plan=key,
-                            manifest_sha256=info["manifest_sha256"],
-                            audio_batches=info["audio_batches"],
-                        ),
+                        changes={
+                            "run": str(rid),
+                            "previous_state": run.state,
+                            "plan": key,
+                            "manifest_sha256": info["manifest_sha256"],
+                            "audio_batches": info["audio_batches"],
+                        },
                     )
                 )
                 await db.flush()
@@ -396,7 +423,7 @@ async def main():
 if __name__ == "__main__":
     try:
         asyncio.run(main())
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 只可输出脱敏位置，避免异常内容泄露
         import traceback
 
         lines = [
