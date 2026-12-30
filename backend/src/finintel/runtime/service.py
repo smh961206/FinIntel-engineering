@@ -174,7 +174,16 @@ _DELIVERY_TERMS = {
     "SUCCESS": "SUCCESS",
 }
 
-_HISTORY_TERMS = (*TERMS, "待核总数", "已归档", "已替代", "已取消", "待对账", "未恢复失败")
+_HISTORY_TERMS = (
+    *TERMS,
+    "已人工结案",
+    "待核总数",
+    "已归档",
+    "已替代",
+    "已取消",
+    "待对账",
+    "未恢复失败",
+)
 _RECOVERED_TERMS = ("已恢复", "历史失败，已恢复", "历史失败已恢复")
 
 TASK_CONTROL_LABELS = {
@@ -216,8 +225,11 @@ def task_search_filter(
         if term in TERMS:
             clauses.append(pending_kind(TERMS[term]))
             continue
-        if term == "待核总数":
-            clauses.append(reconciliation_clause())
+        if term == "已人工结案":
+            clauses.append(pending_kind("CLOSED"))
+            continue
+        if term in ("待核总数", "待对账"):
+            clauses.append(and_(reconciliation_clause(), ~pending_kind("CLOSED")))
             continue
         if term == "已归档":
             clauses.append(and_(_unrecovered(), archive_marker()))
@@ -228,8 +240,8 @@ def task_search_filter(
                 and_(Task.state == "CANCELLED", replaced if term == "已替代" else ~replaced)
             )
             continue
-        if term in ("待对账", "未恢复失败"):
-            clauses.append(reconciliation_clause() if term == "待对账" else _unrecovered())
+        if term == "未恢复失败":
+            clauses.append(_unrecovered())
             continue
         if term in _RECOVERED_TERMS:
             clauses.append(recovered_failure_clause())

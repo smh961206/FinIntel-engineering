@@ -290,6 +290,7 @@ CorrectionSource = Literal["model", "legacy", "simulated", "unknown"]
 class TaskExceptionReview(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     archived: bool
+    mode: Literal["archive", "manual_closure"] = "archive"
 
 
 type ExceptionStatus = Literal[
@@ -321,8 +322,11 @@ class TaskIssueHistory(BaseModel):
 class TaskContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    reconciliation_kind: Literal["BILLING", "DELIVERED", "DELIVERY", "OTHER"] | None = None
+    reconciliation_kind: Literal["BILLING", "DELIVERED", "DELIVERY", "OTHER", "CLOSED"] | None = (
+        None
+    )
     exception_status: ExceptionStatus | None = None
+    closure_tag: str | None = None
     review_tag: str | None = None
     archived: bool = False
     issue_history: TaskIssueHistory | None = Field(default=None, exclude_if=lambda v: v is None)
@@ -415,6 +419,7 @@ class TaskSummary(BaseModel):
     reconciling: int = Field(default=0, ge=0)
     billing_pending: int = Field(default=0, ge=0)
     delivered_pending: int = Field(default=0, ge=0)
+    manually_closed: int = Field(default=0, ge=0)
     delivery_pending: int = Field(default=0, ge=0)
     other_pending: int = Field(default=0, ge=0)
     completed_today: int = Field(ge=0)

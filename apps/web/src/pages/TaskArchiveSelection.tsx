@@ -16,18 +16,27 @@ import {
   DialogTrigger,
 } from "../components/ui/dialog";
 import { useSession } from "../session/SessionProvider";
-import { needsReconciliation } from "./taskGuidance";
+import { closureNotice } from "./TaskExceptionReview";
+import { needsReconciliation, taskDisplayState } from "./taskGuidance";
 import { taskKindTitle } from "./taskPresentation";
 
-export function TaskArchiveSelection({ tasks }: { tasks: Task[] }) {
+export function TaskArchiveSelection({
+  tasks,
+  manual = false,
+}: {
+  tasks: Task[];
+  manual?: boolean;
+}) {
+  const action = manual ? "人工结案" : "归档";
   const { csrfToken } = useSession();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [confirmed, setConfirmed] = useState(0);
   const options = tasks.flatMap((task) => {
-    const tag = task.context?.review_tag;
-    if (!tag || task.state !== "FAILED" || task.context?.archived || needsReconciliation(task))
+    const tag = manual ? task.context?.closure_tag : task.context?.review_tag;
+    if (!tag || task.state !== "FAILED" || task.context?.archived) return [];
+    if (manual ? taskDisplayState(task) !== "DELIVERY_PENDING" : needsReconciliation(task))
       return [];
     return [{ id: task.id, tag, title: taskKindTitle(task), source: task.context?.content_title }];
   });
@@ -36,7 +45,7 @@ export function TaskArchiveSelection({ tasks }: { tasks: Task[] }) {
     retry: false,
     mutationFn: async (batch: typeof options) => {
       for (const [index, item] of batch.entries()) {
-        await reviewTaskException(item.id, true, item.tag, csrfToken);
+        await reviewTaskException(item.id, true, item.tag, csrfToken, manual);
         setConfirmed(index + 1);
       }
     },
@@ -60,19 +69,23 @@ export function TaskArchiveSelection({ tasks }: { tasks: Task[] }) {
       }}
     >
       <div className="flex items-center justify-between gap-2 border-t border-border px-4 py-2">
-        <span className="text-xs text-secondary">本页 {options.length} 项可归档</span>
+        <span className="text-xs text-secondary">
+          本页 {options.length} 项可{action}
+        </span>
         <DialogTrigger asChild>
           <Button variant="secondary" size="compact">
             <Archive aria-hidden className="size-4" />
-            批量归档
+            批量{action}
           </Button>
         </DialogTrigger>
       </div>
       <DialogContent variant="regular">
         <DialogHeader>
-          <DialogTitle icon={Archive}>批量归档异常</DialogTitle>
+          <DialogTitle icon={Archive}>批量{manual ? action : "归档异常"}</DialogTitle>
           <DialogDescription>
-            仅移出「需要处理」，保留原始失败、评测结果和费用记录。可搜索「已归档」重新关注。不会重跑或产生费用。
+            {manual
+              ? closureNotice
+              : "仅移出「需要处理」，保留原始失败、评测结果和费用记录。可搜索「已归档」重新关注。不会重跑或产生费用。"}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
@@ -86,7 +99,7 @@ export function TaskArchiveSelection({ tasks }: { tasks: Task[] }) {
                     setPicked(e.target.checked ? options.map((item) => item.tag) : [])
                   }
                 />
-                全选本页可归档项（{options.length}）
+                全选本页可{action}项（{options.length}）
               </label>
               <div>
                 {options.map(({ id, tag, title, source }) => (
@@ -117,12 +130,13 @@ export function TaskArchiveSelection({ tasks }: { tasks: Task[] }) {
             </>
           ) : update.isError ? (
             <p role="alert">
-              已确认归档 {confirmed} 项。第 {confirmed + 1}{" "}
+              已确认{action} {confirmed} 项。第 {confirmed + 1}{" "}
               项结果未确认，后续已停止，请刷新列表核对。
             </p>
           ) : (
             <p role="status">
-              {update.isPending ? "正在归档" : "已归档"} {confirmed} / {update.variables.length} 项
+              {update.isPending ? "正在" : "已"}
+              {action} {confirmed} / {update.variables.length} 项
             </p>
           )}
         </DialogBody>
@@ -137,7 +151,7 @@ export function TaskArchiveSelection({ tasks }: { tasks: Task[] }) {
               disabled={!csrfToken || !chosen.length || chosen.length !== picked.length}
               onClick={() => update.mutate(chosen)}
             >
-              确认归档 {chosen.length} 项
+              确认{action} {chosen.length} 项
             </Button>
           )}
         </DialogFooter>

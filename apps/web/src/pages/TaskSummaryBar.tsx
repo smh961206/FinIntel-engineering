@@ -84,6 +84,7 @@ export function TaskSummaryBar({
               ["replaced", "已替代"],
               ["cancelled", "已取消"],
               ["archived", "已归档"],
+              ["manually_closed", "已人工结案"],
             ] as const
           ).map(
             ([key, label]) =>

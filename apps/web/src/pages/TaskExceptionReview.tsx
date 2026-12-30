@@ -15,15 +15,23 @@ import {
   DialogClose,
 } from "../components/ui/dialog";
 
+export const closureNotice =
+  "本次调用结果尚未确认，费用已按上限估算入账。结案后不再提醒，保留原始失败、费用及调用记录。不会重跑或产生额外费用。可搜索「已人工结案」重新关注。";
+
 export function TaskExceptionReview({ task }: { task: Task }) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
-  const archived = !!task.context?.archived;
-  const tag = task.context?.review_tag;
-  const action = archived ? "重新关注" : "归档异常";
+  const manual = !!task.context?.closure_tag;
+  const archived = manual
+    ? task.context?.reconciliation_kind === "CLOSED"
+    : !!task.context?.archived;
+  const tag = task.context?.closure_tag ?? task.context?.review_tag;
+  const action = archived ? "重新关注" : manual ? "人工结案" : "归档异常";
   const update = useMutation({
-    mutationFn: (token: string) => reviewTaskException(task.id, !archived, token, csrfToken),
+    retry: false,
+    mutationFn: (token: string) =>
+      reviewTaskException(task.id, !archived, token, csrfToken, manual),
     onSuccess: () => setOpen(false),
     onSettled: async () => {
       await Promise.all([
@@ -53,10 +61,17 @@ export function TaskExceptionReview({ task }: { task: Task }) {
           <DialogTitle icon={Archive}>{action}</DialogTitle>
           <DialogDescription>
             任务 #{task.id.slice(0, 8)}{" "}
-            {archived
-              ? "将重新列入需要处理。"
-              : "将从需要处理的统计中移除，可搜索「已归档」重新关注。"}
-            原始失败和材料缺口仍会保留。此操作不会删除媒体、重跑或产生费用。
+            {manual && !archived ? (
+              closureNotice
+            ) : (
+              <>
+                {" "}
+                {archived
+                  ? "将重新列入需要处理。"
+                  : "将从需要处理的统计中移除，可搜索「已归档」重新关注。"}
+                原始失败和材料缺口仍会保留。此操作不会删除媒体、重跑或产生费用。
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
         {update.isError && (

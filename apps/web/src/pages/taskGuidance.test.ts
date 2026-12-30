@@ -296,3 +296,25 @@ it.each([
   expect(taskGuidance(t)?.advice).toContain(advice);
   expect(taskGuidance(t)?.advice).toContain("请勿重复提交");
 });
+
+it("人工结案不冒充成功，费用异常重新提示", () => {
+  const t = failedTask("prompt.test.reading", "PROMPT_REVIEW_UNKNOWN_USAGE");
+  t.context.historical_state = "RECONCILING";
+  t.context.reconciliation_kind = "CLOSED";
+  expect(taskDisplayState(t)).toBe("MANUALLY_CLOSED");
+  expect(taskGuidance(t)).toBeNull();
+  expect(taskStatusInfo(t).impact).toContain("上限估算");
+  t.context.bills = [
+    {
+      amount: null,
+      currency: "CNY",
+      tokens: null,
+      audio_seconds: null,
+      estimated: false,
+      pending: true,
+      unknown: true,
+    },
+  ];
+  expect(taskDisplayState(t)).toBe("BILLING_PENDING");
+  expect(taskGuidance(t)?.destination).toBe("用量与费用");
+});

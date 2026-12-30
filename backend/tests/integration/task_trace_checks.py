@@ -327,6 +327,7 @@ async def _check_filters(
             "reconciling": 1,
             "billing_pending": 0,
             "delivered_pending": 0,
+            "manually_closed": 0,
             "delivery_pending": 0,
             "other_pending": 1,
             "completed_today": 0,

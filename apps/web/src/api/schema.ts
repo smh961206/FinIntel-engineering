@@ -1975,8 +1975,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * 确认归档或重新关注已结束的直播任务异常
-         * @description 只调整任务中心待处理范围，保留失败、费用和材料缺口。未决外部结果不得归档。
+         * 归档、人工结案或重新关注已结束的直播任务异常
+         * @description 只调整任务中心待处理范围，保留失败、费用和材料缺口。普通归档拒绝未知响应。人工结案仅限符合条件且已按上限核账的交付待核，使用独立校验标记。
          */
         put: operations["reviewTaskException"];
         post?: never;
@@ -4299,6 +4299,11 @@ export interface components {
             unknown: boolean;
         };
         TaskExceptionReview: {
+            /**
+             * @description 缺省为普通归档。人工结案须显式指定 manual_closure，archived 为 false 表示重新关注。
+             * @enum {unknown}
+             */
+            mode?: "archive" | "manual_closure";
             archived: boolean;
         };
         TaskFailureGroup: {
@@ -4338,12 +4343,14 @@ export interface components {
              * @description 待核对细分。费用未决优先，其次区分已补交但原响应待核、交付待核和其他待核。仅供展示。
              * @enum {unknown}
              */
-            reconciliation_kind?: "BILLING" | "DELIVERED" | "DELIVERY" | "OTHER" | null;
+            reconciliation_kind?: "BILLING" | "DELIVERED" | "DELIVERY" | "OTHER" | "CLOSED" | null;
             /**
              * @description 材料已释放、待核对、尚未恢复、已补齐但旧响应待核或已核实交付。REPROCESS 是兼容旧版的异常分类，不表示可手动触发重做。
              * @enum {unknown}
              */
             exception_status?: "SOURCE_LOST" | "REVIEW_REQUIRED" | "REPROCESS" | "DELIVERED_PENDING" | "RECOVERED" | null;
+            /** @description 人工结案和重新关注专用。CLOSED 只表示停止提醒，交付仍未确认。 */
+            closure_tag?: string | null;
             /** @description 仅允许操作的异常提供并发校验标记。归档或撤销时原样传回。 */
             review_tag?: string | null;
             archived?: boolean;
@@ -4987,6 +4994,8 @@ export interface components {
             billing_pending?: number;
             /** @description 业务已补交，原调用响应待核。仍可查阅，不再计入需要处理。 */
             delivered_pending?: number;
+            /** @description 已人工结案，不计入待核总数。 */
+            manually_closed?: number;
             /** @description 已按上限核账，原响应和本次交付仍待核实。 */
             delivery_pending?: number;
             /** @description 其余待核记录。 */

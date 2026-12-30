@@ -1130,19 +1130,17 @@ async def read_task_contexts(
     terminal_ids = [
         t.id for t in tasks if t.state in ("SUCCESS", "FAILED", "PARTIAL_SUCCESS", "RETRY_WAITING")
     ]
-    kinds = (
-        dict(
-            (
-                await db.execute(
-                    select(classifications.c.task_id, classifications.c.kind).where(
-                        classifications.c.task_id.in_(terminal_ids)
-                    )
-                )
-            ).all()
-        )
+    cases = (
+        (
+            await db.execute(
+                select(classifications).where(classifications.c.task_id.in_(terminal_ids))
+            )
+        ).all()
         if terminal_ids
-        else {}
+        else []
     )
+    kinds = {row.task_id: row.kind for row in cases}
+    tags = {row.task_id: row.tag for row in cases}
     uncertain = set(kinds)
     from finintel.runtime.exception_review import read_reviews
 
@@ -1208,6 +1206,7 @@ async def read_task_contexts(
         ):
             result[task.id] = TaskContext(
                 reconciliation_kind=kinds.get(task.id),
+                closure_tag=tags.get(task.id),
                 exception_status="REVIEW_REQUIRED"
                 if review_state and task.id in uncertain and kinds[task.id] != "DELIVERED"
                 else review_state.status

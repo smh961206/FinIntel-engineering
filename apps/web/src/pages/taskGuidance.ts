@@ -49,6 +49,8 @@ export function taskDisplayState(task: Task, error?: string | null) {
     switch (task.context.reconciliation_kind) {
       case "BILLING":
         return "BILLING_PENDING";
+      case "CLOSED":
+        return "MANUALLY_CLOSED";
       case "DELIVERY":
         return "DELIVERY_PENDING";
       case "DELIVERED":
@@ -117,6 +119,8 @@ export function taskGuidance(task: Task, error?: string | null): Guidance | null
       return { advice: "模拟调用结果未确认，请检查执行记录。模拟用量和费用不计入实际统计。" };
     }
     switch (taskDisplayState(task, error)) {
+      case "MANUALLY_CLOSED":
+        return null;
       case "BILLING_PENDING":
         return {
           advice: billingCheckAdvice,
