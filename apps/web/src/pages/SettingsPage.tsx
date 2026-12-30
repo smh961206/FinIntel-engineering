@@ -4,6 +4,7 @@ import { Link, Navigate, NavLink, useLocation, useParams } from "react-router-do
 
 import { settingsSections as sections } from "../components/settingsNavigation";
 import { PageHeader } from "../components/PageHeader";
+import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
 import { RuntimePage } from "./settings/RuntimePage";
 import { PlatformPage } from "./settings/PlatformPage";
@@ -33,7 +34,10 @@ function SettingsNavigation({ current }: { current: (typeof sections)[number] })
   return (
     <nav
       aria-label="设置分区"
-      className="min-w-0 self-start @max-2xl:rounded-control @2xl:sticky @2xl:top-4 @2xl:p-2.5"
+      className={cn(
+        "min-w-0 @2xl:sticky @2xl:top-4 @2xl:self-start",
+        expanded && "@max-2xl:col-span-2",
+      )}
       onKeyDown={(event) => {
         if (expanded && event.key === "Escape") {
           setExpanded(false);
@@ -41,12 +45,12 @@ function SettingsNavigation({ current }: { current: (typeof sections)[number] })
         }
       }}
     >
-      <button
+      <Button
         ref={toggle}
         type="button"
         aria-expanded={expanded}
         aria-controls={listId}
-        className="flex min-h-11 w-full items-center gap-2 rounded-md px-2.5 text-sm font-medium focus-visible:outline-accent @2xl:hidden"
+        className="ml-auto flex min-h-11 @2xl:hidden"
         onClick={() => setExpanded(!expanded)}
       >
         <CurrentIcon aria-hidden className="size-4 shrink-0 text-accent" />
@@ -55,11 +59,11 @@ function SettingsNavigation({ current }: { current: (typeof sections)[number] })
           aria-hidden
           className={cn("ml-auto size-4 text-secondary", expanded && "rotate-180")}
         />
-      </button>
+      </Button>
       <div
         id={listId}
         className={cn(
-          "app-scrollbar max-h-[58dvh] flex-col gap-1 overflow-y-auto overscroll-contain @2xl:flex @2xl:max-h-[calc(100dvh-11rem)]",
+          "surface-panel app-scrollbar max-h-[58dvh] flex-col gap-1 overflow-y-auto overscroll-contain p-2 @max-2xl:mt-2 @2xl:flex @2xl:max-h-[calc(100dvh-11rem)]",
           expanded ? "flex" : "hidden",
         )}
       >
@@ -76,7 +80,7 @@ function SettingsNavigation({ current }: { current: (typeof sections)[number] })
                 if (expanded) toggle.current?.focus();
                 setExpanded(false);
               }}
-              className="flex min-h-11 @2xl:min-h-10 pointer-coarse:min-h-11 shrink-0 items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-secondary transition-colors hover:bg-surface-muted hover:text-ink focus-visible:outline-accent aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent"
+              className="flex min-h-11 @2xl:min-h-10 pointer-coarse:min-h-11 shrink-0 items-center gap-2 rounded-control px-2.5 py-2 text-sm text-secondary transition-colors hover:bg-surface-muted hover:text-ink focus-visible:outline-accent aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent"
             >
               <Icon aria-hidden className="size-4 shrink-0" />
               {title}
@@ -102,15 +106,13 @@ function SettingsLayout({ section }: { section: (typeof sections)[number] }) {
       ? sections.find((x) => x.key === source.settingsFrom && x.key !== section.key)
       : undefined;
   return (
-    <div className="@container mx-auto max-w-6xl">
-      <div className="surface-panel grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center @2xl:grid-cols-[12rem_minmax(0,1fr)] @2xl:items-stretch">
-        <div className="flex min-h-14 items-center px-4 @2xl:col-span-2 @2xl:border-b @2xl:border-border [&_h1]:text-base [&_h1_svg]:size-4 [&_.page-header>p]:basis-auto [&_.page-header>p]:text-xs @max-2xl:[&_.page-header>p]:sr-only">
+    <div className="@container min-w-0">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-5 @2xl:grid-cols-[12rem_minmax(0,1fr)] @2xl:items-start">
+        <div className="min-w-0 @2xl:col-span-2 @max-2xl:[&_.page-header>p]:sr-only">
           <PageHeader description={section.description} />
         </div>
-        <div className="min-w-0 px-1 @max-2xl:justify-self-end @max-2xl:has-[button[aria-expanded=true]]:col-span-2 @max-2xl:has-[button[aria-expanded=true]]:w-full @2xl:rounded-bl-panel @2xl:border-r @2xl:border-border @2xl:bg-surface-muted/60 @2xl:px-0">
-          <SettingsNavigation current={section} />
-        </div>
-        <div className="@container col-span-2 min-w-0 border-t border-border p-4 sm:p-5 @2xl:col-span-1 @2xl:border-t-0 @2xl:p-6">
+        <SettingsNavigation current={section} />
+        <div className="@container col-span-2 min-w-0 @2xl:col-span-1">
           {back && (
             <Link
               className="mb-3 inline-flex min-h-8 items-center gap-1 text-sm text-accent hover:underline"

@@ -271,7 +271,7 @@ function RuntimeWorkspace() {
     );
   }
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <SectionTitle title="运行设置">
         {!blocked && (
           <StateText>{data?.revision ? `已保存 · 第 ${data.revision} 版` : "使用默认值"}</StateText>
