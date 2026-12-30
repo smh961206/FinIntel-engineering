@@ -3,6 +3,12 @@ version: '2.65'
 # 当前状态看 tasks.<ID>。history 保存移出的逐项记录，cross_module_history 收录跨模块和历次发布记录。
 # 从仓库根目录运行 backend/.venv/bin/python scripts/task_context.py M1-02 可只看一个任务。
 cross_module_history: docs/history/progress/cross-module.yaml
+coord_p2:
+  id: COORD-P2
+  status: passed
+  scope: 同机离线证据复用、最终合并树回归、发布待核销、显式交接与逐树授权回收。7 项临时仓库测试通过。实际合入信息查本机 queue COORD-P2。
+  pending: 真实多对话长期观察、外部 CI 和实际发布未验，独立克隆及跨主机不共享。保留 P1 在途任务和旧目录。
+  evidence: [docs/development/coord-p2.md, docs/adr/ADR-338.md, scripts/test_coord_delivery.py]
 coord_p1:
   id: COORD-P1
   status: passed
