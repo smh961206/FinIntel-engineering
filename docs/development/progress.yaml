@@ -1135,9 +1135,9 @@ tasks:
     status: passed
     history: docs/history/progress/M0-F07.yaml
     personal_tailnet:
-      status: blocked
-      scope: M0-F07-SERVE，2026-12-30。原本机验收保留。Mac 网关交付 4 回环通过，组网 443 未启用。家庭服务器 TEST 原隧道可用。
-      pending: 管理员启用 HTTPS 后分别发布 Serve，再实测受限设备访问、鉴权及流式请求。
+      status: in_progress
+      scope: M0-F07-HTTPS，2026-12-30。Mac 已获得证书资格，回环网关已核实，家庭服务器入口由 Windows 端独立管理。
+      pending: 按交付号核对 Serve 实际发布，跨设备鉴权、登录后流式请求与回放分别验收。
     evidence:
       - docs/adr/ADR-341.md
       - docs/development/M0-F07-MAC.md
