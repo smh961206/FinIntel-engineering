@@ -6,6 +6,10 @@
 
 [HS-07/08-CI1](HS-07-08-CI1.md) 适用于后续新建 task/*。按原流程 release 后，由 GitHub 收尾工具调用 finish，仅处理本人新建且满足保护条件的任务。新旧目录禁止按分支祖先关系批删。Fake 版本锁、重任务锁和失败阻断见该说明。其他仓库和历史树保持原流程。
 
+[CI2 共享 Fake TEST](HS-07-08-CI2.md#执行和验收) 验收前，负责人在 home-dev 主目录用 `coord test-pin <当前 TEST 完整 SHA>` 锁定版本。验收后由原持有人用 `coord test-unpin <同一完整 SHA>` 解锁。若主线已更新且同版完整 CI 通过，工具自动复核 GitHub 推送记录和切换条件，满足条件后追平主线。
+
+按目标提交的 `revision` 查询主目录 `.finintel-coord/test-events.jsonl` 的最新事件，结合 `coord queue` 和 `coord history` 核对交付。`ready` 表示该版可体验，`pinned` 表示仍保留 `previous` 所示的验收版本，`unknown` 表示恢复结果不明，保留 `pending` 并由负责人核查现场，禁止盲重试。
+
 ## 定案前 GitHub 调查
 
 2026-12-30 以 `cache in:name org:actions`、`git in:name org:git`、`merge queue bors` 搜索。选取直接覆盖缓存匹配、合并冲突和安全移除的官方实现，未选择依赖托管平台事件和远端权限的机器人。
