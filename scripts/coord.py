@@ -1,0 +1,387 @@
+"""COORD-P1 同一台主机、同一 Git 仓库的开发任务和前台命令协调。"""
+
+import argparse
+import fcntl
+import json
+import os
+import re
+import secrets
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from pathlib import Path
+
+# 名称不同的重负载也共用一个名额。集成、发布仅提供互斥，不授予操作权限。
+POOLS = {
+    "unit": ("unit", 2),
+    "merge": ("merge", 1),
+    "deploy": ("deploy", 1),
+    **{
+        name: ("heavy", 1)
+        for name in (
+            "backend-test",
+            "web-test",
+            "browser",
+            "build",
+            "docker",
+            "postgres",
+            "media",
+            "heavy",
+        )
+    },
+}
+SCHEMA = """
+CREATE TABLE tasks(
+    task TEXT PRIMARY KEY, owner TEXT NOT NULL, generation TEXT NOT NULL,
+    goal TEXT NOT NULL, issue TEXT NOT NULL, paths TEXT NOT NULL,
+    tree TEXT UNIQUE NOT NULL, branch TEXT UNIQUE NOT NULL, base TEXT NOT NULL,
+    updated INTEGER NOT NULL
+);
+CREATE TABLE jobs(
+    ticket INTEGER PRIMARY KEY AUTOINCREMENT, task TEXT UNIQUE REFERENCES tasks(task),
+    resource TEXT NOT NULL, pool TEXT NOT NULL, running INTEGER NOT NULL DEFAULT 0
+);
+PRAGMA user_version=1;
+"""
+
+
+class Blocked(Exception):
+    """需要先处理冲突或恢复现场。"""
+
+
+def git(*args: str) -> str:
+    return subprocess.check_output(["git", *args], text=True).rstrip("\n")
+
+
+def owner() -> str:
+    value = os.environ.get("CODEX_THREAD_ID") or os.environ.get("COORD_OWNER")
+    if not value or not re.fullmatch(r"[\w.-]{1,128}", value):
+        raise Blocked("缺少有效对话标识，非 Codex 环境须设置唯一 COORD_OWNER")
+    return value
+
+
+def key(value: str) -> str:
+    return unicodedata.normalize("NFC", value).casefold()
+
+
+def scope(root: Path, path: str) -> str:
+    p = Path(path)
+    if (
+        not p.parts
+        or p.is_absolute()
+        or ".." in p.parts
+        or any(c in path for c in "*?[]")
+        or key(p.parts[0]) in {".git", ".finintel-coord"}
+        or (root / p).resolve() != root / p
+    ):
+        raise Blocked(f"请使用仓库内无通配符、无符号链接的相对路径 {path!r}")
+    return key(p.as_posix())
+
+
+def covers(parent: str, child: str) -> bool:
+    return child == parent or child.startswith(parent + "/")
+
+
+def conflicts(
+    db: sqlite3.Connection,
+    task: str,
+    goal: str,
+    issue: str,
+    paths: list[str],
+    *,
+    extending: bool = False,
+) -> None:
+    def compact(s: str) -> str:
+        return re.sub(r"[\W_]", "", key(s))
+
+    if (
+        not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,79}", task)
+        or ".." in task
+        or task.endswith((".", ".LOCK"))
+        or not compact(goal)
+    ):
+        raise Blocked("使用任务编号和明确的交付目标")
+    for row in db.execute("SELECT * FROM tasks"):
+        if extending and row["task"] == task:
+            continue
+        why = []
+        if row["task"] == task:
+            why.append("编号")
+        if compact(row["goal"]) == compact(goal) or (issue and key(row["issue"]) == key(issue)):
+            why.append("目标或根因")
+        for held in json.loads(row["paths"]):
+            if any(covers(held, p) or covers(p, held) for p in paths):
+                why.append(held)
+        if why:
+            raise Blocked(f"冲突 {row['task']} · {row['goal']} · {', '.join(why)}，先协调原任务")
+
+
+class Registry:
+    def __init__(self) -> None:
+        self.root = Path(git("rev-parse", "--show-toplevel")).resolve()
+        common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
+        if common.name != ".git" or self.root != Path.cwd():
+            raise Blocked("须在普通仓库或其工作树根目录运行")
+        self.main = common.parent
+        self.directory = self.main / ".finintel-coord"
+        self.file = self.directory / "state.sqlite3"
+
+    def primary(self) -> None:
+        if self.root != self.main or git("branch", "--show-current") != "master":
+            raise Blocked("请从已确认的 master 主工作区操作")
+
+    def init(self) -> None:
+        self.primary()
+        self.directory.mkdir(mode=0o700)
+        with self.connect("rwc") as db:
+            db.executescript(SCHEMA)
+        print("已初始化", self.directory)
+
+    @contextmanager
+    def connect(self, mode: str = "rw") -> Iterator[sqlite3.Connection]:
+        if self.directory.is_symlink() or self.file.is_symlink():
+            raise Blocked("拒绝符号链接状态目录或数据库")
+        db = sqlite3.connect(self.file.as_uri() + "?mode=" + mode, uri=True, timeout=4)
+        try:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA foreign_keys=ON")
+            if mode == "rw" and db.execute("PRAGMA user_version").fetchone()[0] != 1:
+                raise Blocked("调度库版本异常，保留现场")
+            yield db
+        finally:
+            db.close()
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        with self.connect() as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            # 独占探测成功才可回收。未提交的删除不能先移除文件。
+            dead = []
+            for (ticket,) in db.execute("SELECT ticket FROM jobs").fetchall():
+                lock = self.directory / str(ticket)
+                with lock.open("rb") as stream:
+                    try:
+                        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        continue
+                    db.execute("DELETE FROM jobs WHERE ticket=?", (ticket,))
+                    dead.append(lock)
+            yield db
+        for lock in dead:
+            lock.unlink(missing_ok=True)
+
+    def claim(self, args: argparse.Namespace) -> None:
+        self.primary()
+        paths = sorted({scope(self.main, p) for p in args.write})
+        base = git("rev-parse", "HEAD")
+        with self.transaction() as db:
+            conflicts(db, args.task, args.goal, args.issue, paths)
+            if args.action == "check":
+                print("已登记任务中未发现冲突，尚未认领")
+                return
+            who = owner()
+            gen = secrets.token_hex(8)
+            branch = f"codex/{args.task.lower()}-{gen}"
+            tree = Path(tempfile.mkdtemp(prefix="fi-coord-")).resolve() / "work"
+            db.execute(
+                "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    args.task,
+                    who,
+                    gen,
+                    args.goal,
+                    args.issue,
+                    json.dumps(paths),
+                    str(tree),
+                    branch,
+                    base,
+                    int(time.time()),
+                ),
+            )
+        # Git 失败也保留认领和潜在文件。禁止自动清理或重复建树。
+        print(f"{args.task} {branch} {tree} 代次 {gen}", flush=True)
+        git("worktree", "add", "-b", branch, str(tree), base)
+
+    def resume(self, task: str) -> None:
+        """仅补建因 Git 权限等原因未创建的工作树。"""
+        self.primary()
+        with self.transaction() as db:
+            row = db.execute(
+                "SELECT * FROM tasks WHERE task=? AND owner=?", (task, owner())
+            ).fetchone()
+            if not row or os.path.lexists(row["tree"]):
+                raise Blocked("认领不匹配或已有工作现场，禁止覆盖")
+            branch = row["branch"]
+            args = ["-b", branch, row["tree"], row["base"]]
+            if git("branch", "--list", branch):
+                if git("rev-parse", "refs/heads/" + branch) != row["base"]:
+                    raise Blocked("已有分支改变，保留现场")
+                args = [row["tree"], branch]
+        git("worktree", "add", *args)
+
+    def mine(self, db: sqlite3.Connection) -> sqlite3.Row:
+        row = db.execute(
+            "SELECT * FROM tasks WHERE tree=? AND owner=?", (str(self.root), owner())
+        ).fetchone()
+        if not isinstance(row, sqlite3.Row) or git("branch", "--show-current") != row["branch"]:
+            raise Blocked("当前对话、工作树或分支不匹配，请先查 status")
+        db.execute("UPDATE tasks SET updated=? WHERE task=?", (int(time.time()), row["task"]))
+        return row
+
+    def recover(self, db: sqlite3.Connection, args: argparse.Namespace) -> None:
+        self.primary()
+        self.idle(db, args.task)
+        result = db.execute(
+            "UPDATE tasks SET owner=?,generation=?,updated=? WHERE task=? AND generation=?",
+            (owner(), secrets.token_hex(8), int(time.time()), args.task, args.confirm_stopped),
+        )
+        if not result.rowcount:
+            raise Blocked("任务或代次已变化，重新核对")
+        print("已接管原工作树，未改动文件。请查 status")
+
+    @staticmethod
+    def idle(db: sqlite3.Connection, task: str) -> None:
+        if db.execute("SELECT 1 FROM jobs WHERE task=?", (task,)).fetchone():
+            raise Blocked("命令仍在等待或运行，禁止变更归属")
+
+    def verify(self, row: sqlite3.Row) -> None:
+        paths = json.loads(row["paths"])
+        changes = git("diff", "--name-only", "--no-renames", "-z", row["base"], "HEAD", "--")
+        changes += git("diff", "--name-only", "--no-renames", "-z", row["base"], "--")
+        changes += git("diff", "--cached", "--name-only", "--no-renames", "-z", row["base"], "--")
+        changes += git("ls-files", "--others", "--exclude-standard", "-z")
+        for name in filter(None, changes.split("\0")):
+            if not any(covers(p, scope(self.root, name)) for p in paths):
+                raise Blocked(f"超出认领范围 {name}，先协调并 extend")
+
+    def manage(self, args: argparse.Namespace) -> None:
+        with self.transaction() as db:
+            if args.action == "status":
+                for row in db.execute(
+                    "SELECT tasks.*,ticket,resource,running FROM tasks "
+                    "LEFT JOIN jobs USING(task) ORDER BY ticket, task"
+                ):
+                    item = dict(row)
+                    item["paths"] = json.loads(item["paths"])
+                    print(json.dumps(item, ensure_ascii=False))
+                print("登记任务数", db.execute("SELECT count(*) FROM tasks").fetchone()[0])
+                return
+            if args.action == "recover":
+                self.recover(db, args)
+                return
+            row = self.mine(db)
+            task = row["task"]
+            if args.action == "extend":
+                paths = sorted(
+                    set(json.loads(row["paths"])) | {scope(self.root, p) for p in args.write}
+                )
+                conflicts(db, task, row["goal"], row["issue"], paths, extending=True)
+                db.execute("UPDATE tasks SET paths=? WHERE task=?", (json.dumps(paths), task))
+            elif args.action == "release":
+                self.idle(db, task)
+                self.verify(row)
+                if git("status", "--porcelain", "--untracked-files=normal"):
+                    raise Blocked("有未提交文件，保留认领和工作树")
+                db.execute("DELETE FROM tasks WHERE task=?", (task,))
+            else:
+                self.verify(row)
+        print(task, args.action, "完成，保留工作树和分支")
+
+    def run(self, args: argparse.Namespace) -> int:
+        cmd = args.command
+        if cmd and cmd[0] == "--":
+            cmd = cmd[1:]
+        if not cmd or not 0 <= args.wait <= 3600 or os.environ.get("FININTEL_COORD_RUN"):
+            raise Blocked("请提供前台命令，等待限 0～3600 秒，禁止嵌套排队")
+        pool, limit = POOLS[args.resource]
+        with self.transaction() as db:
+            row = self.mine(db)
+            self.verify(row)
+            self.idle(db, row["task"])
+            cursor = db.execute(
+                "INSERT INTO jobs(task,resource,pool) VALUES (?,?,?)",
+                (row["task"], args.resource, pool),
+            )
+            ticket = cursor.lastrowid
+            stream = (self.directory / str(ticket)).open("ab")
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with stream:
+            deadline = time.monotonic() + args.wait
+            print(f"申请 {args.resource} 队号 {ticket}", file=sys.stderr, flush=True)
+            while True:
+                with self.transaction() as db:
+                    current = self.mine(db)
+                    if (
+                        current["generation"] != row["generation"]
+                        or not db.execute(
+                            "SELECT 1 FROM jobs WHERE task=? AND ticket=?", (row["task"], ticket)
+                        ).fetchone()
+                    ):
+                        raise Blocked("归属或排队记录变化")
+                    ahead = db.execute(
+                        "SELECT count(*) FROM jobs WHERE pool=? AND ticket<?", (pool, ticket)
+                    ).fetchone()[0]
+                    if ahead < limit:
+                        self.verify(current)
+                        db.execute("UPDATE jobs SET running=1 WHERE ticket=?", (ticket,))
+                        break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise Blocked("资源忙，等待超时，未执行命令")
+                time.sleep(min(remaining, 0.5))
+            # 父进程意外退出时，继承描述符的前台子进程继续持锁。
+            code = subprocess.run(
+                cmd,
+                check=False,
+                pass_fds=(stream.fileno(),),
+                env={**os.environ, "FININTEL_COORD_RUN": "1"},
+            ).returncode
+            return code if code >= 0 else 128 - code
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    for name in ("init", "status", "verify", "release"):
+        sub.add_parser(name)
+    for name in ("claim", "check", "extend"):
+        p = sub.add_parser(name)
+        if name != "extend":
+            p.add_argument("task", type=str.upper)
+            p.add_argument("--goal", required=True)
+            p.add_argument("--issue", default="")
+        p.add_argument("--write", nargs="+", required=True)
+    sub.add_parser("resume").add_argument("task", type=str.upper)
+    p = sub.add_parser("recover")
+    p.add_argument("task", type=str.upper)
+    p.add_argument("--confirm-stopped", required=True, metavar="原代次")
+    p = sub.add_parser("run")
+    p.add_argument("--resource", choices=sorted(POOLS), required=True)
+    p.add_argument("--wait", type=int, default=120)
+    p.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    try:
+        repo = Registry()
+        if args.action == "init":
+            repo.init()
+        elif args.action in ("check", "claim"):
+            repo.claim(args)
+        elif args.action == "resume":
+            repo.resume(args.task)
+        elif args.action == "run":
+            return repo.run(args)
+        else:
+            repo.manage(args)
+        return 0
+    except (Blocked, sqlite3.Error, OSError, subprocess.CalledProcessError) as exc:
+        print("协调停止，保留现场。", exc, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
