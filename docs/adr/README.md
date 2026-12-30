@@ -346,5 +346,6 @@
 | [ADR-342](ADR-342.md) | 私网开发交接及 CI 接收边界 | accepted_scope_only |
 | [ADR-343](ADR-343.md) | 开发主线和唯一协调库交接 | accepted_scope_only |
 | [ADR-344](ADR-344.md) | AMD64 采集器隔离与迁移期备份 | accepted_scope_only |
+| [ADR-345](ADR-345.md) | 共享 Fake TEST 自动更新 | accepted_scope_only |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

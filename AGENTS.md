@@ -31,6 +31,8 @@
 - 定时 CI 合并普通等待版本，按固定提交验证。重任务、构建与 Fake TEST 均复用现有 worker.lock。仅完整通过的当前主线可进入独立 Fake。已锁定、忙碌、实际版本未知或依赖不符均保留 TEST。保留原验收版本和回退点。禁止 CI 自动访问或发布生产。
 - 按[GitHub 收尾说明](docs/development/HS-07-08-CI1.md)审查全部未公开提交，包含中间版本和作者信息。未解决的敏感风险、真实凭据、个人敏感信息均阻止外发。范围确认后由 Mac 责任 Codex 在 release 后立即运行已核验的 coord_publish.py，串行执行 finish、仅快进指定 GitHub master、双端回读和记账。不推任务分支、标签，不强推。只执行本地 finish 时仍须记待推。推送不授权任何生产操作。
 
+- [CI2](docs/development/HS-07-08-CI2.md) 在收尾工具双端确认后自动衔接完整 CI 和共享 Fake TEST。仅允许已审当前主线按该流程登记 TEST 尝试、按服务更新和恢复。锁定保留版本，原持有人解锁后自动复核追平。负责人核对 ready 后在对话通知用户，结果不明保留 pending。生产与其他发布仍按原流程独立授权。
+
 ## macOS 本机浏览器测试
 
 - 在 macOS 上使用 Codex 时，凡需启动本机 Chrome 或 Chromium 的测试，首次执行就为该条浏览器命令申请沙箱外运行（`sandbox_permissions="require_escalated"`）。包括无头 Playwright、临时脚本、`apps/web/scripts/check_ui.sh`、单页验收及间接启动浏览器的 pytest 用例。普通构建、静态检查和不启动浏览器的测试仍在默认环境执行。

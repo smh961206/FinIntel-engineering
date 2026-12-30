@@ -120,7 +120,8 @@ def exercise(name: str, image: str) -> None:
             "-c",
             "from finintel.config.models import RuntimeConfig; import os; "
             "r=RuntimeConfig(mode=os.environ['FININTEL_MODE']); "
-            "assert not r.capture_enabled and not r.paid_calls_enabled and os.environ['FININTEL_REMOTE_ENABLED']=='false'; "
+            "assert not r.capture_enabled and not r.paid_calls_enabled "
+            "and os.environ['FININTEL_REMOTE_ENABLED']=='false'; "
             + (
                 "import finintel.main"
                 if name == "backend"
@@ -180,6 +181,12 @@ def stage(repo: Registry, actor: str, action: str, sha: str) -> None:
                     raise Blocked("当前 TEST 版本不符")
             pin(marker, sha, actor, action)
         print(action, sha)
+        if action == "test-unpin":
+            import coord_test
+
+            latest = delivery.clean(repo.main)
+            if latest != sha and ci.last_ci() == (latest, True):
+                coord_test.run(latest)
         return
     with ci.worker_lock(repo, True, time.monotonic()), exclusive(root):
         pin(marker, sha, actor, action)
@@ -268,7 +275,10 @@ def candidate(repo: Registry, sha: str):
             }
         return None
 
+    manifest = {}
+
     def save(revision, images):
+        manifest.update(images)
         path = repo.directory / ("fake-" + revision + ".json")
         with tempfile.NamedTemporaryFile(mode="w", dir=repo.directory, delete=False) as output:
             json.dump({"commit": revision, "images": images, "platform": "linux/amd64"}, output)
@@ -287,3 +297,4 @@ def candidate(repo: Registry, sha: str):
         None,
         None,
     )
+    return manifest
