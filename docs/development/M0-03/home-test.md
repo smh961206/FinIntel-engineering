@@ -1,6 +1,8 @@
 # M0-03 · 家庭服务器 Docker TEST
 
-2026-12-30，上海时间。Mac 保持开发主线，WSL 的 CI 接收仓库提供固定提交。交互工作区、TEST 副本、生产虚拟机相互独立。Windows 端已复核部署工程规则、容量、架构和端口，应用端独占本轮 TEST 部署。
+当前唯一开发主线为 [home-dev 的 master](../HS-07-08.md)。CI 接收库、共享 TEST 和开发工作树彼此独立。下文的固定提交、镜像和手工检查命令记录首次部署。
+
+核对当前体验版本时，按 [CI2 自动更新说明](../HS-07-08-CI2.md) 查看最近一次 ready 事件，核对 Web 工作目录中的完整提交号及各服务实际镜像。后续出现 pinned 时仍保留原验收版。出现 pending 或 unknown 时先核实现场，不能仅凭主线或 CI 版本判断更新成功。
 
 ## 从 Mac 验收
 
@@ -11,7 +13,7 @@ ssh -fNT -M -S "$HOME/.ssh/hs-mux/finintel-test-18080" -o BatchMode=yes -o Stric
 curl --noproxy '*' -fsS http://localhost:18080/healthz
 ```
 
-## 实际部署与复查
+## 首次部署与复查记录
 
 固定业务基线 `df96a50dbd04ec46b8ad028dea44cd31360fbbce`，从已接收的 Git 对象导出，额外纳入本次 [Web 构建修复](../../../deploy/docker/web.Dockerfile)、[TEST 覆盖配置](../../../deploy/test.compose.yaml)和[测试标识](../../../deploy/nginx/test.conf)。未自动跟随开发分支更新。镜像以实际摘要复核，不能仅凭标签判定版本。短摘要为 Web `0c7fa7a0d69b`、应用 `d0f6dc96e33b`、采集器 `307fba4a59e0`、PG `5b07d56d9dff`。
 
