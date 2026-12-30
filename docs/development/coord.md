@@ -12,6 +12,8 @@
 | grantjenks/python-diskcache v5.6.3 [事务](https://github.com/grantjenks/python-diskcache/blob/v5.6.3/diskcache/core.py) · [有界信号量](https://github.com/grantjenks/python-diskcache/blob/v5.6.3/diskcache/recipes.py) · [阻塞测试](https://github.com/grantjenks/python-diskcache/blob/v5.6.3/tests/test_recipes.py) | SQLite 立即写事务内检查并扣减余量，轮询等空位。计数器本身不能确认进程退出，过期也不能证明长任务停止。 | [维护记录](https://github.com/grantjenks/python-diskcache/pulls)可见并发与权限相关提案，未核实后续发版或修复合入情况。只借鉴短事务，不引入缓存、淘汰和序列化依赖。 |
 | 本地 | [发布锁](R1.md#并行开发与本轮交付核对)只覆盖配套发布工具。task_context.py 能查任务依赖和历史验收，不能原子认领。独立 Git 工作树不限制重负载。 | 保留以上入口。新增标准库开发脚本，独立状态目录，无后台服务，无业务库迁移，不覆盖已有工作树。 |
 
+新对话使用[本机开工检查、未登记改动提示及开发看板](coord-local.md)，下文保留基础认领协议。
+
 ## 对话实际操作
 
 已启用 [P2 验收、集成与交接](coord-p2.md)。新任务以 P2 的 submit、regress、integrate 和发布核对规则为准，以下独立 merge 命令入口只描述旧版。

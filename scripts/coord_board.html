@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>开发协作 · FinIntel</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6f9;--paper:white;--ink:#14263d;--sub:#51647a;--line:#dae2ec;--accent:#2255b9;--tint:#edf3ff;--warn:#8d4b06;--amber:#fff2d9;--green:#087353;--mint:#def7ee}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1825;--paper:#172438;--ink:#eff4ff;--sub:#adc1da;--line:#31455e;--accent:#9cbcff;--tint:#253d60;--warn:#ffd589;--amber:#48331b;--green:#7ce1be;--mint:#113e39}}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{max-width:1080px;margin:auto;padding:32px 24px}
+header,article,summary{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{flex-wrap:wrap;margin-bottom:20px}
+small,footer,p{color:var(--sub);font-size:12px;margin:4px 0;overflow-wrap:anywhere}
+h1{font-size:24px;margin:3px 0}h2,summary{font-size:14px;font-weight:600;margin:0;padding:15px 18px}
+.brand{font-weight:700;color:var(--accent);letter-spacing:.07em}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
+.metrics div,section,details{background:var(--paper);border:1px solid var(--line);border-radius:8px;min-width:0}
+.metrics div{padding:14px 18px;color:var(--sub)}b{display:block;font-size:27px;line-height:1.3;color:var(--ink);font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:1.2fr 1fr;gap:20px}
+article,.empty{border-top:1px solid var(--line);padding:13px 18px;margin:0}
+article>div{min-width:0}strong,.tag{overflow-wrap:anywhere}
+.tag{font-size:12px;padding:4px 8px;border-radius:6px;color:var(--accent);background:var(--tint);max-width:48%%;flex-shrink:0}
+.wait{color:var(--warn);background:var(--amber)}.ok{color:var(--green);background:var(--mint)}.muted{color:var(--sub);background:var(--bg)}
+details{margin-top:20px}summary{cursor:pointer;display:list-item}
+summary:focus-visible{outline:2px solid var(--accent)}
+.note{padding:0 18px 12px}footer{margin-top:16px}
+@media(max-width:700px){main{padding:16px 12px}h1{font-size:20px}.metrics{grid-template-columns:1fr 1fr;gap:8px}.grid{grid-template-columns:1fr;gap:12px}article,h2,summary,.metrics div{padding:12px}details{margin-top:12px}}
+</style>
+<main>
+<header><div><span class="brand">FinIntel / 本机开发</span><h1>多对话协作看板</h1></div>
+<div><strong>只读快照 · %(head)s</strong><p>生成于 %(time)s</p></div></header>
+<div class="metrics"><div>已登记任务<b>%(tasks)s</b></div><div>执行中命令<b>%(running)s</b></div><div>等待资源<b>%(waiting)s</b></div><div>等待合入<b>%(pending)s</b></div></div>
+<div class="grid"><section><h2>任务与资源</h2>%(active)s</section>
+<section><h2>交付与回归</h2>%(queue)s</section></div>
+<details><summary>未登记改动 · %(legacy)s 个工作树</summary>
+<p class="note">检查 %(checked)s 个，跳过失效或发布目录 %(skipped)s 个，未核实 %(unknown)s 个。改动可能由历史任务留下，不能据此判断对话在线。交叉提示需核对后再写入。</p>%(changes)s</details>
+<footer>本页不自动刷新。向 Codex 发送“刷新协作看板”即可重新生成。命令状态来自登记记录，异常退出后以协调器复查为准。</footer>
+</main>
+</html>

@@ -3,6 +3,12 @@ version: '2.65'
 # 当前状态看 tasks.<ID>。history 保存移出的逐项记录，cross_module_history 收录跨模块和历次发布记录。
 # 从仓库根目录运行 backend/.venv/bin/python scripts/task_context.py M1-02 可只看一个任务。
 cross_module_history: docs/history/progress/cross-module.yaml
+coord_local:
+  id: COORD-LOCAL
+  status: in_progress
+  scope: 本机开工检查、旧工作树提示、只读 HTML 看板。4 项隔离回归和三档离线 Chrome 验证通过。
+  pending: 客户端审核信任后，由新对话验证实际启动事件。独立克隆、跨设备和未接入进程不在本轮。
+  evidence: [docs/adr/ADR-339.md, docs/development/coord-local.md, scripts/test_coord_observe.py]
 coord_p2:
   id: COORD-P2
   status: passed

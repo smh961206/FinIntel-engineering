@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -19,6 +20,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import coord_delivery as delivery
+import coord_observe as observe
 from coord_delivery import Blocked
 
 # 名称不同的重负载也共用一个名额。集成、发布仅提供互斥，不授予操作权限。
@@ -141,6 +143,7 @@ class Registry:
         self.directory.mkdir(mode=0o700)
         with self.connect("rwc") as db:
             db.executescript(SCHEMA)
+            delivery.setup(db)
         print("已初始化", self.directory)
 
     @contextmanager
@@ -180,8 +183,27 @@ class Registry:
     def claim(self, args: argparse.Namespace) -> None:
         self.primary()
         paths = sorted({scope(self.main, p) for p in args.write})
+        observe.warn(self.main, paths)
         base = git("rev-parse", "HEAD")
         with self.transaction() as db:
+            if args.action == "start":
+                existing = db.execute("SELECT * FROM tasks WHERE task=?", (args.task,)).fetchone()
+                if (
+                    existing
+                    and existing["owner"] == owner()
+                    and existing["goal"] == args.goal
+                    and existing["issue"] == args.issue
+                    and json.loads(existing["paths"]) == paths
+                ):
+                    delivery.guard(db, existing)
+                    tree_path = Path(existing["tree"])
+                    if (
+                        not (tree_path / ".git").is_file()
+                        or delivery.git(tree_path, "branch", "--show-current") != existing["branch"]
+                    ):
+                        raise Blocked("已认领目录或分支异常，先核对现场")
+                    print("沿用现有认领", args.task, existing["branch"], existing["tree"])
+                    return
             conflicts(db, args.task, args.goal, args.issue, paths)
             if args.action == "check":
                 print("已登记任务中未发现冲突，尚未认领")
@@ -265,6 +287,8 @@ class Registry:
                 raise Blocked(f"超出认领范围 {name}，先协调并 extend")
 
     def manage(self, args: argparse.Namespace) -> None:
+        if args.action == "extend":
+            observe.warn(self.main, [scope(self.root, p) for p in args.write])
         with self.transaction() as db:
             if args.action == "status":
                 for row in db.execute(
@@ -371,12 +395,15 @@ class Registry:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
-    for name in ("init", "status", "verify", "release"):
+    for name in ("init", "status", "verify", "release", "board"):
         sub.add_parser(name)
-    for name in ("claim", "check", "extend"):
+    for name in ("claim", "check", "extend", "start"):
         p = sub.add_parser(name)
         if name != "extend":
-            p.add_argument("task", type=str.upper)
+            if name == "start":
+                p.add_argument("task", nargs="?", type=str.upper)
+            else:
+                p.add_argument("task", type=str.upper)
             p.add_argument("--goal", required=True)
             p.add_argument("--issue", default="")
         p.add_argument("--write", nargs="+", required=True)
@@ -397,7 +424,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         repo = Registry()
         if args.action == "init":
             repo.init()
-        elif args.action in ("check", "claim"):
+        elif args.action == "board":
+            print(observe.board(repo.main))
+        elif args.action in ("check", "claim", "start"):
+            if not args.task:
+                args.task = (
+                    "LOCAL-" + hashlib.sha256(key(args.goal).encode()).hexdigest()[:10].upper()
+                )
             repo.claim(args)
         elif args.action == "resume":
             repo.resume(args.task)
