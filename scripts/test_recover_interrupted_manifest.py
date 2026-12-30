@@ -89,3 +89,50 @@ def test_sealed_windows_and_split_dispatch():
             tool.check_boundaries(bad)
     with pytest.raises(ValueError, match="extent"):
         tool.check_boundaries(records[:-1])
+
+
+@pytest.mark.parametrize(
+    "change", ["packets", "payload", "empty", "missing", "extra", "order"]
+)
+def test_proof_refuses_content_drift(change):
+    from finintel.recording.equivalence import Track
+
+    original = [Track(123, "v", "a"), Track(234, "s", "b")]
+    candidate = [Track(123, "v", "c"), Track(234, "s", "d")]
+    tool.same_packets(original, candidate)
+    if change == "packets":
+        candidate[1] = Track(233, "s", "d")
+    elif change == "payload":
+        candidate[0] = Track(123, "other", "c")
+    elif change == "empty":
+        original[0] = candidate[0] = Track(0, "v", "a")
+    elif change == "missing":
+        candidate.pop()
+    elif change == "extra":
+        candidate.append(candidate[0])
+    else:
+        candidate.reverse()
+    with pytest.raises(ValueError):
+        tool.same_packets(original, candidate)
+
+
+def test_four_ms_never_grants_reclaim():
+    from finintel.recording.replicas import CoverageError, _coverage
+
+    v = SimpleNamespace(name="video-000000.mkv", start_ms=0, end_ms=349561, size=10)
+    data = {
+        "segments": [
+            [v.name, 0, 349561, 10],
+            ["a", 0, 246000, 5],
+            ["b", 246004, 349561, 5],
+        ],
+        "spool_sha256": ["a", "b"],
+        "spool_gaps": [[246000, 246004]],
+        "media_gap_validation": "VERIFIED",
+        "media_gaps": [],
+    }
+    run = SimpleNamespace(
+        process_info={"start_ms": 0, "last_end_ms": 349561, "media_gaps": []}
+    )
+    with pytest.raises(CoverageError, match="2 毫秒"):
+        _coverage(data, (v,), run)

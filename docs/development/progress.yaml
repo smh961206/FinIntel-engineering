@@ -7,7 +7,7 @@ home_server_manifest:
   id: HS-PROD-LIVE-4013
   status: in_progress
   scope: 交付 36 已合入并通过完整 CI，原镜像下完成单项策略切换，原有监控轮询已恢复。
-  pending: 交付 38 副本预览拦截了 TS 边界间隔。HS-PROD-LIVE-4013-BOUNDARY 保留间隔，三路等价、封存及转写覆盖以受限回执为准。
+  pending: 交付 40 已完成预览。HS-PROD-LIVE-4013-REPLAY 独立重演、封存及转写覆盖以受限回执为准。原件禁止据此回收。
   evidence: [docs/development/HS-PROD-LIVE-4013.md, docs/adr/ADR-346.md]
 home_server_test:
   id: HS-07-08-CI2
