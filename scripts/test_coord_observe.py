@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from test_coord import cli, git, tasks
 from test_coord import repo as repo_fixture
 
@@ -55,10 +56,12 @@ def test_legacy_and_board(repo: Path) -> None:
     assert subprocess.check_output(["git", "show", ":feature"], cwd=old) == b"in progress"
 
 
-def test_session_contract(repo: Path) -> None:
+@pytest.mark.parametrize("source", ["startup", "fork", "resume"])
+def test_session_contract(repo: Path, source: str) -> None:
     config = json.loads((ROOT / ".codex/hooks.json").read_text())
     hook = config["hooks"]["SessionStart"][0]
-    assert hook["matcher"] == "startup|fork"
+    assert hook["matcher"] == "startup|resume|fork"
+    assert source in hook["matcher"].split("|")
     script = repo / "scripts"
     script.mkdir()
     shutil.copy(ROOT / "scripts/coord_observe.py", script)
@@ -69,7 +72,7 @@ def test_session_contract(repo: Path) -> None:
     tree = Path(tasks(repo)["A"]["tree"])
     result = subprocess.run(
         ["/bin/sh", "-c", hook["hooks"][0]["command"]],
-        input='{"source":"startup"}',
+        input=json.dumps({"source": source}),
         capture_output=True,
         text=True,
         cwd=tree,

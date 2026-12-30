@@ -1,9 +1,9 @@
 {
-  "description": "FinIntel 新会话只读检查本机协调库，仅报告登记数和待合入数",
+  "description": "FinIntel 新建、恢复与分叉会话只读检查本机协调库，仅报告登记数和待合入数",
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "startup|fork",
+        "matcher": "startup|resume|fork",
         "hooks": [
           {
             "type": "command",

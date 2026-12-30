@@ -47,9 +47,42 @@ def read(main: Path) -> Row:
             WHERE d.state!='withdrawn' ORDER BY d.state='queued' DESC,d.id DESC
         """)
         ]
-        return {"tasks": tasks, "deliveries": deliveries}
+        connections = connections_for(db, tasks)
+        return {"tasks": tasks, "deliveries": deliveries, "connections": connections}
     finally:
         db.close()
+
+
+def connections_for(db: sqlite3.Connection, tasks: list[Row]) -> list[Row]:
+    items: list[Row] = []
+    active = set()
+    for task in tasks:
+        active.add(task["owner"])
+        kind = "handoff" if task["last_action"] == "handoff" else "joined"
+        items.append(
+            dict(thread=task["owner"], state=kind, info=task["task"], updated=task["updated"])
+        )
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='contacts'").fetchone():
+        for c in db.execute("SELECT * FROM contacts ORDER BY updated DESC"):
+            if c["thread"] not in active:
+                active.add(c["thread"])
+                items.append(
+                    dict(
+                        thread=c["thread"],
+                        state=c["state"],
+                        info="回执 " + c["receipt"][-8:],
+                        updated=c["updated"],
+                    )
+                )
+    for e in db.execute(
+        "SELECT actor,task,created FROM events WHERE action='release' ORDER BY id DESC"
+    ):
+        if e["actor"] not in active:
+            active.add(e["actor"])
+            items.append(
+                dict(thread=e["actor"], state="ended", info=e["task"], updated=e["created"])
+            )
+    return items
 
 
 def git(root: Path, *args: str, timeout: float = 2) -> list[str]:
@@ -73,7 +106,9 @@ def overlaps(a: str, b: str) -> bool:
     return norm(a).startswith(norm(b)) or norm(b).startswith(norm(a))
 
 
-def scan(main: Path, data: Row, requested: list[str] | None = None) -> None:
+def scan(
+    main: Path, data: Row, requested: list[str] | None = None, exclude: Path | None = None
+) -> None:
     """不扫描发布挂载和失效树。未读到的目录单列，禁止据此推断安全。"""
     managed = {t["tree"] for t in data["tasks"]}
     scopes = {t["task"]: json.loads(t["paths"]) for t in data["tasks"]}
@@ -88,7 +123,7 @@ def scan(main: Path, data: Row, requested: list[str] | None = None) -> None:
         if not first.startswith("worktree "):
             continue
         path = Path(first[9:])
-        if str(path) in managed:
+        if str(path) in managed or path == exclude:
             continue
         if (
             any(s.startswith("prunable") for s in lines)
@@ -148,9 +183,9 @@ def scan(main: Path, data: Row, requested: list[str] | None = None) -> None:
     )
 
 
-def warn(main: Path, paths: list[str]) -> None:
+def warn(main: Path, paths: list[str], *, exclude: Path | None = None) -> None:
     data = read(main)
-    scan(main, data, paths)
+    scan(main, data, paths, exclude)
     hits = [item for item in data["changed"] if "本次申请" in item["hits"]]
     print(
         f"开工检查 · 未登记改动 {len(data['changed'])} 处，范围交叉 {len(hits)} 处，"
@@ -178,8 +213,8 @@ def session() -> None:
         data = read(main)
         n = len(data["tasks"])
         q = sum(d["state"] == "queued" for d in data["deliveries"])
-        text = f"FinIntel 开工检查：已登记 {n} 项，排队合入 {q} 项。登记不含旧任务。"
-        text += "仅新开发任务执行 coord.py start，先核对冲突。只读问答不认领。"
+        text = f"FinIntel 开工检查：已登记 {n} 项，排队合入 {q} 项。未登记的旧任务不在计数内。"
+        text += "新任务用 start，已有独立树由原对话在安全时用主工程 coord.py attach。只读不认领。"
     except (OSError, sqlite3.Error, subprocess.SubprocessError):
         text = "FinIntel 协调状态未核实。只读问答可继续，新开发先核对主工作区和协调库。"
     print(
@@ -234,7 +269,23 @@ def render(data: Row, revision: str) -> str:
         )
         for c in data["changed"]
     ]
+    labels = {
+        "notified": "已通知 · 待接入",
+        "readonly": "已确认只读",
+        "conflict": "存在冲突",
+        "ended": "任务已结束",
+        "joined": "已接入",
+        "handoff": "已交接 · 待接管",
+    }
+    connections = []
+    for c in data.get("connections", []):
+        when = datetime.fromtimestamp(c["updated"]).strftime("%m-%d %H:%M")
+        tone = {"joined": "ok", "readonly": "ok", "ended": "muted"}.get(c["state"], "wait")
+        connections.append(
+            card("对话 " + c["thread"][-8:], f"{c['info']} · {when}", labels[c["state"]], tone)
+        )
     values = {
+        "connections": rows(connections, "暂无接入或通知记录。"),
         "time": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z"),
         "head": esc(revision[:8]),
         "tasks": len(cards),

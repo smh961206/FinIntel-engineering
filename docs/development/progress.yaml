@@ -3,11 +3,17 @@ version: '2.65'
 # 当前状态看 tasks.<ID>。history 保存移出的逐项记录，cross_module_history 收录跨模块和历次发布记录。
 # 从仓库根目录运行 backend/.venv/bin/python scripts/task_context.py M1-02 可只看一个任务。
 cross_module_history: docs/history/progress/cross-module.yaml
+coord_attach:
+  id: COORD-ATTACH
+  status: in_progress
+  scope: 恢复会话、原地登记、授权定向通知和接入看板。11 项定向隔离测试、三档离线 Chrome 通过，已有只读对话确认。
+  pending: 实际恢复事件和自然旧开发任务分别核对。不得接管未登记目录。
+  evidence: [docs/adr/ADR-340.md, docs/development/coord-local.md, scripts/test_coord_attach.py]
 coord_local:
   id: COORD-LOCAL
-  status: in_progress
+  status: passed
   scope: 本机开工检查、旧工作树提示、只读 HTML 看板。4 项隔离回归和三档离线 Chrome 验证通过。
-  pending: 客户端审核信任后，由新对话验证实际启动事件。独立克隆、跨设备和未接入进程不在本轮。
+  pending: 初版客户端已审核，新会话无工具核对计数通过。独立克隆、跨设备和未接入进程不在本轮。
   evidence: [docs/adr/ADR-339.md, docs/development/coord-local.md, scripts/test_coord_observe.py]
 coord_p2:
   id: COORD-P2
