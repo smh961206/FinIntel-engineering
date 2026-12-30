@@ -21,6 +21,7 @@ from test_notices import API, ORIGIN, _app
 from finintel import notice_api, notice_read
 from finintel.db.models import ApiIdempotency, DomainEvent, Notification
 from finintel.db.session import Database, DatabaseSettings
+from finintel.notices import notify_change
 
 pytestmark = [
     pytest.mark.integration,
@@ -162,7 +163,7 @@ async def _pages() -> None:
             assert (await client.post(PREPARE, headers=headers, json=req)).json() == snap
             batches[scope] = (headers, f"{BATCH}/{snap['batch_id']}/apply")
 
-        original = notice_read.notify_change
+        original = notify_change
         calls: list[UUID] = []
 
         async def fail_second(session: AsyncSession, row: Notification) -> None:

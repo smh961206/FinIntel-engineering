@@ -1,8 +1,9 @@
 """仅重试已经完整回滚、没有外部 I/O 的本地数据库事务。"""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from functools import wraps
+from typing import Any
 
 from sqlalchemy.exc import DBAPIError
 
@@ -11,7 +12,7 @@ class TextInFlight(ValueError):
     """输入暂时有正在提交的文字修订。下一事务重新读取并核验。"""
 
 
-def local_transaction[**P, R](fn: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
+def local_transaction[**P, R](fn: Callable[P, Awaitable[R]]) -> Callable[P, Coroutine[Any, Any, R]]:
     @wraps(fn)
     async def run(*args: P.args, **kwargs: P.kwargs) -> R:
         for delay in (0.12, 0.38, 1.0, 0.0):

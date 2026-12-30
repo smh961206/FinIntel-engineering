@@ -184,7 +184,7 @@ def test_live_metric_exact_task_ids(kind: str, monkeypatch: pytest.MonkeyPatch) 
     ids = {key: uuid4() for key in rows}
     monkeypatch.setattr(live_health, "recovered_failure_clause", lambda: Task.id == ids["已恢复"])
     monkeypatch.setattr(live_health, "delivery_state", lambda task: task.state)
-    monkeypatch.setattr(live_health, "verified_exception", lambda task,*flags: task.id.is_(None))
+    monkeypatch.setattr(live_health, "verified_exception", lambda task, *flags: task.id.is_(None))
     with create_engine("sqlite://").connect() as db:
         sql = db.exec_driver_sql
         sql("ATTACH DATABASE ':memory:' AS finintel")

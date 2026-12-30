@@ -95,6 +95,16 @@ def test_task_search_matches_content_creator_and_live_platform_by_id_sets() -> N
     assert "finintel.platform_accounts.platform = 'bilibili'" in query
 
 
+def _page_statement(execute: AsyncMock) -> Select[Any]:
+    # 事务设置和总数查询独立执行，筛选条件必须落在真正的分页语句上。
+    (page,) = [
+        stmt
+        for call in execute.await_args_list
+        if isinstance(stmt := call.args[0], Select) and "LIMIT 26" in postgres(stmt)
+    ]
+    return page
+
+
 def test_task_list_applies_search_before_pagination() -> None:
     runtime = TaskRuntime(Mock(), limits=Mock())
     with patch("finintel.runtime.service.UnitOfWork") as unit:
@@ -106,7 +116,7 @@ def test_task_list_applies_search_before_pagination() -> None:
         uow.session.execute = AsyncMock(return_value=result)
         uow.commit = AsyncMock()
         assert asyncio.run(runtime.list_tasks(q="直播逐字稿校对 海风", limit=25)) == ([], None, 0)
-        query = postgres(uow.session.execute.await_args.args[0])
+        query = postgres(_page_statement(uow.session.execute))
         assert "finintel.tasks.kind = 'live_segment.correct'" in query
         assert "海风" in query
         assert "LIMIT 26" in query
@@ -129,8 +139,9 @@ def test_task_list_filters_by_state_and_kind_groups() -> None:
                 limit=25,
             )
         ) == ([], None, 0)
-        statement = uow.session.execute.await_args.args[0]
+        statement = _page_statement(uow.session.execute)
         expected = center_state().in_(["FAILED", "PARTIAL_SUCCESS"])
+        assert statement.whereclause is not None
         assert any(expected.compare(term) for term in statement.whereclause.get_children())
         query = postgres(statement)
         assert (
@@ -155,7 +166,7 @@ def test_task_list_filters_by_session_sequence() -> None:
         assert asyncio.run(
             runtime.list_tasks(live_session_id=session_id, sequence=12, limit=25)
         ) == ([], None, 0)
-        query = postgres(uow.session.execute.await_args.args[0])
+        query = postgres(_page_statement(uow.session.execute))
         assert "sequence_no" in query
         assert "live_segment.asr" in query
         assert "transcript.reading_layout" in query

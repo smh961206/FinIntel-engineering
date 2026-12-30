@@ -82,9 +82,43 @@ def _track(fmt: str, data: bytes | VerifiedClip) -> Track:
         or channels not in (1, 2)
         or unit != Fraction(1, 90000 if fmt == "mpegts" else 1000)
         or not 1 <= len(packets) <= 4500
-        or any("C" in p["flags"] or abs(p["duration"] * unit - frame) > unit for p in packets)
+        or any("C" in p["flags"] for p in packets)
     ):
         raise ValueError("未核验的编码、坏包或时基")
+    for index, packet in enumerate(packets):
+        if "duration" in packet:
+            if abs(packet["duration"] * unit - frame) > unit:
+                raise ValueError("未核验的编码、坏包或时基")
+            continue
+        # FFprobe 6.1 可能省略 MKV 首包时长。须同时证明下一包间距和首帧样本数。
+        if (
+            fmt != "matroska"
+            or index != 0
+            or len(packets) < 2
+            or abs((packets[1]["pts"] - packet["pts"]) * unit - frame) > unit
+        ):
+            raise ValueError("音频包时长缺失")
+        decoded = json.loads(
+            _run(
+                "ffprobe",
+                fmt,
+                data,
+                "-select_streams",
+                "a",
+                "-read_intervals",
+                "%+#1",
+                "-show_entries",
+                "frame=pts,nb_samples",
+                "-of",
+                "json",
+            )
+        ).get("frames", [])
+        if (
+            len(decoded) != 1
+            or decoded[0].get("pts") != packet["pts"]
+            or decoded[0].get("nb_samples") != 1024
+        ):
+            raise ValueError("首帧样本或时间戳无法核验")
     points = tuple(p["pts"] * unit for p in packets)
     hashes = _run(
         "ffmpeg",

@@ -1,5 +1,6 @@
 """关场尾音只追加能与封存片逐包对齐的样本。"""
 
+import json
 import subprocess
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -11,7 +12,7 @@ from uuid import uuid4
 import pytest
 
 from finintel.db.models import RecordingRun
-from finintel.recording.archive_audio import Track, extract_tail, match_tail
+from finintel.recording.archive_audio import Track, _track, extract_tail, match_tail
 from finintel.recording.audio_status import audio_dispatch_confirmed
 from finintel.recording.dispatch import _packet_clock, _verified_clock
 from finintel.recording.flv_retry import RecordingBusy
@@ -61,6 +62,34 @@ def test_real_packets_and_retry() -> None:
     assert any(out.audio.wav[44:])
     with pytest.raises(ValueError, match="超出录像"):
         extract_tail(uuid4(), 1, 1420, 1500, clock.end, prefix, mkv, check_idle=lambda: None)
+
+
+def test_matroska_first_packet_needs_matching_decoded_frame() -> None:
+    stream = dict(
+        codec_name="aac", profile="LC", sample_rate="44100", channels=1, time_base="1/1000"
+    )
+    packets = [dict(pts=0, flags="K"), dict(pts=23, flags="K", duration=23)]
+    probe = json.dumps(dict(streams=[stream], packets=packets)).encode()
+    hashes = (b"0,0,0,0,0," + b"a" * 64 + b"\n") * 2
+    with patch("finintel.recording.archive_audio._run") as run:
+        run.side_effect = [probe, b'{"frames":[{"pts":0,"nb_samples":1024}]}', hashes]
+        assert len(_track("matroska", b"").points) == 2
+        for bad in (
+            b'{"frames":[]}',
+            b'{"frames":[{"pts":1,"nb_samples":1024}]}',
+            b'{"frames":[{"pts":0,"nb_samples":512}]}',
+        ):
+            run.side_effect = [probe, bad]
+            with pytest.raises(ValueError, match="首帧"):
+                _track("matroska", b"")
+        for invalid in (
+            [packets[0]],
+            [packets[0], dict(pts=40, flags="K", duration=23)],
+            [dict(pts=0, flags="K", duration=23), dict(pts=23, flags="K")],
+        ):
+            run.side_effect = [json.dumps(dict(streams=[stream], packets=invalid)).encode()]
+            with pytest.raises(ValueError, match="时长缺失"):
+                _track("matroska", b"")
 
 
 def test_busy_no_probe() -> None:
