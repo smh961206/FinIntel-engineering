@@ -344,5 +344,6 @@
 | [ADR-340](ADR-340.md) | 已有对话接入和旧工作树保护 | accepted_scope_only |
 | [ADR-341](ADR-341.md) | Mac 个人组网 HTTPS 入口 | accepted_scope_only |
 | [ADR-342](ADR-342.md) | 私网开发交接及 CI 接收边界 | accepted_scope_only |
+| [ADR-343](ADR-343.md) | 开发主线和唯一协调库交接 | accepted_scope_only |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

@@ -131,6 +131,8 @@ class Registry:
         if common.name != ".git" or self.root != Path.cwd():
             raise Blocked("须在普通仓库或其工作树根目录运行")
         self.main = common.parent
+        if observe.retired(self.main):
+            raise Blocked(observe.RETIRED)
         self.directory = self.main / ".finintel-coord"
         self.file = self.directory / "state.sqlite3"
 
@@ -211,7 +213,14 @@ class Registry:
             who = owner()
             gen = secrets.token_hex(8)
             branch = f"codex/{args.task.lower()}-{gen}"
-            tree = Path(tempfile.mkdtemp(prefix="fi-coord-")).resolve() / "work"
+            # WSL 临时目录可能在关机后清空。交接后任务树与主仓库同盘持久化。
+            parent = None
+            if (self.directory / "primary-home-dev").is_file():
+                parent = self.directory / "worktrees"
+                parent.mkdir(mode=0o700, exist_ok=True)
+                if parent.is_symlink() or parent.resolve() != parent:
+                    raise Blocked("任务树父目录异常，保留现场")
+            tree = Path(tempfile.mkdtemp(prefix="fi-coord-", dir=parent)).resolve() / "work"
             db.execute(
                 "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (
