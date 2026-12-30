@@ -127,7 +127,8 @@ def source(number, base, head):
             with repo.transaction() as db:
                 require(
                     db.execute(
-                        "SELECT 1 FROM events WHERE action='cleanup' AND branch=? AND actor=? AND detail=?",
+                        "SELECT 1 FROM events WHERE action='cleanup' AND branch=? "
+                        "AND actor=? AND detail=?",
                         (item["branch"], actor, item["head"] + " " + head),
                     ).fetchone(),
                     "缺少清理凭据",
@@ -237,7 +238,19 @@ def relay(number, base, head):
                 )
             finally:
                 proc.stdin.close()
-        print("双端确认 master", head)
+        print("双端确认 master", head, flush=True)
+        follow = (
+            'cd ~/src/FinIntel-engineering && test "$(git rev-parse HEAD)" = '
+            + head
+            + " && git diff --quiet HEAD -- scripts && CODEX_THREAD_ID="
+            + owner
+            + " backend/.venv/bin/python -B scripts/coord_test.py "
+            + head
+        )
+        require(
+            sp.run(["ssh", *SSH, "home-dev", follow], env=env, check=False).returncode == 0,
+            "GitHub 已确认，TEST 未通过，请查验交付记录",
+        )
 
 
 if __name__ == "__main__":
