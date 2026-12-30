@@ -3,6 +3,12 @@ version: '2.65'
 # 当前状态看 tasks.<ID>。history 保存移出的逐项记录，cross_module_history 收录跨模块和历次发布记录。
 # 从仓库根目录运行 backend/.venv/bin/python scripts/task_context.py M1-02 可只看一个任务。
 cross_module_history: docs/history/progress/cross-module.yaml
+home_server_manifest:
+  id: HS-PROD-LIVE-4013
+  status: in_progress
+  scope: 原镜像隔离复现及单项策略修复已验证，合成直播清单与拒绝覆盖通过。
+  pending: 主线、CI、采集器切换、隔离副本及单场封存和实际转写按交付历史独立核验。
+  evidence: [docs/development/HS-PROD-LIVE-4013.md, docs/adr/ADR-346.md]
 home_server_test:
   id: HS-07-08-CI2
   status: in_progress

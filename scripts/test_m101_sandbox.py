@@ -86,6 +86,8 @@ def test_amd64_only_changes_equivalent_calls() -> None:
         "dup2",
         "epoll_wait",
         "getpgrp",
+        # publish_manifest 使用双路径 os.link，AMD64 的默认调用与 linkat 分开。
+        "link",
         "lstat",
         "mkdir",
         "open",
