@@ -5,10 +5,11 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import Nullable, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import (
+    AgentRun,
     AuditLog,
     LiveSession,
     MediaArtifact,
@@ -16,11 +17,16 @@ from finintel.db.models import (
     MediaHold,
     Setting,
     Task,
+    TaskAttempt,
+    UsageLedger,
+    UsageReservation,
 )
 from finintel.db.session import Database
 from finintel.history import visible
 from finintel.live_health import reconciliation_clause
+from finintel.live_policy import LIVE_REVIEW_KINDS
 from finintel.runtime.exception_receipts import REVIEW_KEY, receipts
+from finintel.runtime.ledger_usage import reservation_runs
 from finintel.runtime.models import ExceptionStatus
 from finintel.runtime.task_delivery import recovered_failure_clause
 from finintel.task_stages import STAGE_LABELS, task_stage
@@ -33,12 +39,66 @@ class Review:
     tag: str | None = None
 
 
+def _prompt_failure(task: Task) -> bool:
+    failure = task.result_manifest.get("failure")
+    return (
+        task.kind in LIVE_REVIEW_KINDS.values()
+        and task.control_reason in ("PROMPT_REVIEW_INCOMPLETE", "PROMPT_REVIEW_SOURCE_UNAVAILABLE")
+        and isinstance(failure, dict)
+        and failure.get("code") == task.control_reason
+        and failure.get("side_effect_state") in ("not_sent", "confirmed")
+        and not task.result_manifest.get("manual_reconciliation_required")
+    )
+
+
+async def _verified_prompts(db: AsyncSession, tasks: list[Task]) -> set[UUID]:
+    """已发送必须有回报账本。逐项核对直接及工具调用，未发送可无预留。"""
+    prompts = {
+        t.id: t.result_manifest["failure"]["side_effect_state"] for t in tasks if _prompt_failure(t)
+    }
+    if not prompts:
+        return set()
+    blocked = set(
+        await db.scalars(
+            select(TaskAttempt.task_id)
+            .outerjoin(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
+            .where(
+                TaskAttempt.task_id.in_(prompts.keys()),
+                TaskAttempt.ended_at.is_(None)
+                | (AgentRun.state.in_(("RUNNING", "UNKNOWN_EXTERNAL")))
+                | (AgentRun.id.is_not(None) & AgentRun.finished_at.is_(None)),
+            )
+        )
+    )
+    rows = await db.execute(
+        select(TaskAttempt.task_id, UsageReservation.state, Nullable(UsageLedger.quality))
+        .select_from(reservation_runs())
+        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+        .where(TaskAttempt.task_id.in_(prompts.keys()))
+    )
+    reported = set()
+    for key, state, quality in rows:
+        if state == "released" and quality is None:
+            continue
+        if state == "settled" and quality == "reported":
+            reported.add(key)
+        else:
+            blocked.add(key)
+    return {
+        key
+        for key, side in prompts.items()
+        if key not in blocked and (side == "confirmed") == (key in reported)
+    }
+
+
 def reviewable(task: Task) -> bool:
     return (
         task.state == "FAILED"
         and task.content_id is not None
         and (
             task_stage(task.kind, task.input_manifest) in STAGE_LABELS
+            or _prompt_failure(task)
             or task_stage(task.kind, task.input_manifest) == "legacy.final_timeline"
             or (
                 task.kind == "prompt.test.rebuild"
@@ -52,6 +112,10 @@ async def read_reviews(
     db: AsyncSession, tasks: list[Task], uncertain: set[UUID], recovered: set[UUID]
 ) -> dict[UUID, Review]:
     failed = [t for t in tasks if reviewable(t)]
+    if not failed:
+        return {}
+    verified = await _verified_prompts(db, failed)
+    failed = [t for t in failed if not _prompt_failure(t) or t.id in verified]
     if not failed:
         return {}
     ids = [t.id for t in failed]
