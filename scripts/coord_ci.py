@@ -43,6 +43,10 @@ STEPS = frozenset(
 )
 
 
+class Waiting(Blocked):
+    """前序仍在收尾或同步锁正忙，释放本轮资源后可再核对。"""
+
+
 def enabled(repo: Registry) -> bool:
     marker = repo.directory / "primary-home-dev"
     if marker.is_symlink():
@@ -129,12 +133,19 @@ def require_published(repo: Registry, base: str) -> None:
         number = item["id"]
         actor = item["released_by"]
         if not actor or not item["recycled"]:
-            raise Blocked(f"交付 {number} 尚未收尾，等待原负责人核销")
+            raise Waiting(f"交付 {number} 尚未收尾，等待原负责人核销")
         receipt = db.execute(
             "SELECT actor,action,detail FROM events WHERE branch=? AND action LIKE 'push-%' "
             "ORDER BY id DESC LIMIT 1",
             (item["branch"],),
         ).fetchone()
+        if (
+            receipt
+            and receipt["actor"] == actor
+            and receipt["action"] in ("push-pending", "push-deferred")
+            and receipt["detail"] == item["base"] + " " + base
+        ):
+            raise Waiting(f"交付 {number} 缺少公开确认，等待原负责人同步")
         if (
             not receipt
             or receipt["actor"] != actor
@@ -287,7 +298,7 @@ def serial(repo: Registry) -> Iterator[None]:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise Blocked("主线正在合并或同步，请稍后重试") from error
+            raise Waiting("主线正在合并或同步，请稍后重试") from error
         yield
     finally:
         os.close(fd)

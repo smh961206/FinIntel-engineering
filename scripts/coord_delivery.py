@@ -386,6 +386,20 @@ def validate(
     return rc if rc >= 0 else 128 - rc
 
 
+def pin_merge(repo: Registry, row: sqlite3.Row, item: sqlite3.Row) -> None:
+    snapshot = (
+        row["generation"],
+        item["branch"],
+        item["base"],
+        item["head"],
+        item["tree_id"],
+        item["evidence_id"],
+    )
+    if repo.approved_merge is not None and repo.approved_merge != snapshot:
+        raise Blocked("交付范围、代次或回归证据已变化")
+    repo.approved_merge = snapshot
+
+
 def integrate(repo: Registry, row: sqlite3.Row, confirm: int, fd: int) -> int:
     main = repo.main
     with repo.transaction() as db:
@@ -400,6 +414,7 @@ def integrate(repo: Registry, row: sqlite3.Row, confirm: int, fd: int) -> int:
             (result["fingerprint"], result["id"]),
         ).fetchone():
             raise Blocked("相同验证后续失败或中断，重新 regress")
+        pin_merge(repo, row, item)
     base, head, tree = item["base"], item["head"], item["tree_id"]
     if git(main, "branch", "--show-current") != "master" or git(
         main, "status", "--porcelain", "-uno"
@@ -550,6 +565,7 @@ def options(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p.add_argument("--attempt", type=int)
     p = sub.add_parser("integrate")
     p.add_argument("--confirm", type=int, required=True)
+    p.add_argument("--resume-seconds", type=int, default=300)
     p.set_defaults(resource="merge", wait=120, command=[])
     for name in ("validate", "regress"):
         p = sub.add_parser(name)

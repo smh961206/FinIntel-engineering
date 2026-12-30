@@ -135,6 +135,7 @@ class Registry:
         self.main = common.parent
         if observe.retired(self.main):
             raise Blocked(observe.RETIRED)
+        self.approved_merge: tuple[str, str, str, str, str, int] | None = None
         self.directory = self.main / ".finintel-coord"
         self.file = self.directory / "state.sqlite3"
 
@@ -451,6 +452,38 @@ class Registry:
                 self.verify(row)
         print(task, args.action, "完成，保留工作树和分支")
 
+    def integrate(self, args: argparse.Namespace) -> int:
+        seconds = args.resume_seconds
+        if not 0 <= seconds <= 900:
+            raise Blocked("恢复窗口须为 0～900 秒")
+        if not seconds or not ci.enabled(self):
+            return self.run(args)
+        deadline = time.monotonic() + seconds
+        delay = 1
+        while True:
+            try:
+                if not ci.enabled(self):
+                    raise Blocked("主线角色已变化")
+                args.wait = min(120, max(0, int(deadline - time.monotonic())))
+                return self.run(args)
+            except ci.Waiting as exc:
+                reason = str(exc)
+            except sqlite3.OperationalError as exc:
+                if getattr(exc, "sqlite_errorcode", None) not in (
+                    sqlite3.SQLITE_BUSY,
+                    sqlite3.SQLITE_LOCKED,
+                ):
+                    raise
+                reason = "登记库暂时忙"
+            # run 已退出串行锁、SQLite 事务和任务票据，下轮重新验证归属与证据。
+            if time.monotonic() + delay >= deadline:
+                raise Blocked(f"合入恢复超时，保留队列。{reason}")
+            print(reason, delay, "秒后复核", file=sys.stderr, flush=True)
+            time.sleep(delay)
+            if time.monotonic() >= deadline:
+                raise Blocked("合入恢复超时，保留队列")
+            delay = min(15, delay * 2)
+
     def run(self, args: argparse.Namespace) -> int:
         cmd = args.command
         if cmd and cmd[0] == "--":
@@ -508,6 +541,12 @@ class Registry:
                 if args.action in ("validate", "regress"):
                     return delivery.validate(self, row, args, cmd, stream.fileno(), extra)
                 if args.action == "integrate":
+                    if args.resume_seconds and ci.enabled(self):
+                        with self.connect("ro") as db:
+                            item = delivery.ticket(db, row)
+                            if item["id"] != args.confirm or not item["evidence_id"]:
+                                raise Blocked("请核对队首交付号并先执行 regress")
+                            delivery.pin_merge(self, row, item)
                     with ci.serial(self):
                         return delivery.integrate(self, row, args.confirm, stream.fileno())
                 if args.resource == "merge":
@@ -595,7 +634,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             repo.contact(args.thread, args.state, args.receipt)
         elif args.action == "resume":
             repo.resume(args.task)
-        elif args.action in ("run", "validate", "regress", "integrate"):
+        elif args.action == "integrate":
+            return repo.integrate(args)
+        elif args.action in ("run", "validate", "regress"):
             return repo.run(args)
         elif args.action in ("status", "verify", "extend", "release", "recover"):
             repo.manage(args)

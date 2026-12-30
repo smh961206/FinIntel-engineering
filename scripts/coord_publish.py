@@ -8,6 +8,7 @@ import re
 import subprocess as sp
 import sys
 import tempfile
+import time
 
 URL = "https://github.com/smh961206/FinIntel-engineering.git"
 TARGET = "git@github.com:smh961206/FinIntel-engineering.git"
@@ -26,6 +27,10 @@ SSH = [
     "-o",
     "ConnectTimeout=10",
     "-o",
+    "ServerAliveInterval=10",
+    "-o",
+    "ServerAliveCountMax=3",
+    "-o",
     "ClearAllForwardings=yes",
     "-o",
     "ForwardAgent=no",
@@ -34,6 +39,52 @@ SSH = [
     "-o",
     "ControlPath=none",
 ]
+
+
+class Temporary(RuntimeError):
+    """仅表示可按原范围重新核实的短暂故障。"""
+
+
+def transient(stderr):
+    text = stderr.lower()
+    if any(
+        word in text
+        for word in (
+            b"permission denied",
+            b"authentication",
+            b"protected branch",
+            b"approval",
+            b"non-fast-forward",
+            b"host key",
+            b"access denied",
+            b"forbidden",
+            b"repository rule",
+            b"error: 403",
+            b"error: 401",
+            b"not authorized",
+            b"denied",
+            b"prohibited",
+            b"unauthorized",
+            b"policy",
+        )
+    ):
+        return False
+    return any(
+        word in text
+        for word in (
+            b"connection reset",
+            b"connection timed out",
+            b"connection refused",
+            b"temporary failure in name resolution",
+            b"remote end hung up unexpectedly",
+            b"temporarily unavailable",
+            b"service unavailable",
+            b"error: 503",
+            b"error: 502",
+            b"error: 504",
+            b"broken pipe",
+        )
+    )
 
 
 def require(valid, reason):
@@ -51,6 +102,8 @@ def run(command, cwd, env, payload=None):
         timeout=120,
         check=False,
     )
+    if result.returncode and transient(result.stderr):
+        raise Temporary("传输暂不可用")
     require(result.returncode == 0, "Git 命令失败，请核对身份及远端状态")
     return result.stdout.decode().strip()
 
@@ -116,7 +169,10 @@ def source(number, base, head):
                 "SELECT * FROM deliveries WHERE state='merged' AND id=?", (number,)
             ).fetchone()
             require(
-                item and item["released_by"] == actor and head == item["merged"],
+                item
+                and item["released_by"] == actor
+                and head == item["merged"]
+                and base == item["base"],
                 "交付、合入版本或原负责人不符",
             )
         record("push-pending")
@@ -179,10 +235,31 @@ def source(number, base, head):
             print("confirmed", flush=True)
         except (Blocked, RuntimeError, sp.SubprocessError, OSError) as exc:
             record("push-deferred")
+            if isinstance(exc, (Temporary, sp.TimeoutExpired)):
+                raise Temporary("源端暂未核实") from exc
             raise RuntimeError("收尾未核实，保留主线并检查 history") from exc
 
 
-def relay(number, base, head):
+def relay(number, base, head, resume_seconds=300):
+    require(0 <= resume_seconds <= 900, "恢复窗口须为 0～900 秒")
+    deadline = time.monotonic() + resume_seconds
+    delay = 1
+    while True:
+        try:
+            env, owner = sync_once(number, base, head)
+            break
+        except (Temporary, sp.TimeoutExpired, BrokenPipeError, ConnectionResetError):
+            if not resume_seconds or time.monotonic() + delay >= deadline:
+                raise RuntimeError("同步恢复超时，保留待核实记录") from None
+            print("同步暂时中断，原范围复核等待秒数", delay, file=sys.stderr, flush=True)
+            time.sleep(delay)
+            require(time.monotonic() < deadline, "同步恢复超时，保留待核实记录")
+            delay = min(15, delay * 2)
+    # 双端确认是不可逆的分界，TEST 失败不得重放收尾。
+    follow_test(head, env, owner)
+
+
+def sync_once(number, base, head):
     owner = os.environ.get("CODEX_THREAD_ID", "")
     require(re.fullmatch("[a-zA-Z0-9_.:-]{1,128}", owner), "缺少负责人")
     env = {
@@ -217,11 +294,21 @@ def relay(number, base, head):
             + " "
             + head
         )
-        with sp.Popen(
-            ["ssh", *SSH, "home-dev", cmd], stdin=sp.PIPE, stdout=sp.PIPE, env=env
-        ) as proc:
+        command = ["ssh", *SSH, "home-dev", cmd]
+        with tempfile.TemporaryFile() as errors:
+            proc = sp.Popen(command, stdin=sp.PIPE, stdout=sp.PIPE, stderr=errors, env=env)
+
+            def receive(limit, receipt=False):
+                line = proc.stdout.readline(limit).strip()
+                if not line:
+                    code = proc.wait(timeout=15)
+                    errors.seek(0)
+                    if code == 75 or (code == 255 and (transient(errors.read()) or receipt)):
+                        raise Temporary("连接或回执中断")
+                return line
+
             try:
-                raw = proc.stdout.readline(24)
+                raw = receive(24)
                 require(raw.strip().isdigit(), "未获得清理和交付凭据")
                 size = int(raw)
                 require(0 < size <= 256 * 1024 * 1024, "对象包大小异常")
@@ -232,35 +319,50 @@ def relay(number, base, head):
                 def confirm():
                     proc.stdin.write(b"confirm\n")
                     proc.stdin.flush()
-                    require(proc.stdout.readline().strip() == b"ready", "主线复核失败")
+                    require(receive(32) == b"ready", "主线复核失败")
 
                 send(git, TARGET, base, head, confirm)
                 proc.stdin.write((head + "\n").encode())
                 proc.stdin.flush()
                 require(
-                    proc.stdout.readline().strip() == b"confirmed" and proc.wait(timeout=15) == 0,
+                    receive(32, receipt=True) == b"confirmed" and proc.wait(timeout=15) == 0,
                     "源端尚未核实",
                 )
             finally:
-                proc.stdin.close()
+                try:
+                    proc.stdin.close()
+                finally:
+                    try:
+                        proc.wait(timeout=135)
+                    except sp.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+                        raise
+                    finally:
+                        proc.stdout.close()
         print("双端确认 master", head, flush=True)
-        follow = (
-            'cd ~/src/FinIntel-engineering && test "$(git rev-parse HEAD)" = '
-            + head
-            + " && git diff --quiet HEAD -- scripts && CODEX_THREAD_ID="
-            + owner
-            + " backend/.venv/bin/python -B scripts/coord_test.py "
-            + head
-        )
-        require(
-            sp.run(["ssh", *SSH, "home-dev", follow], env=env, check=False).returncode == 0,
-            "GitHub 已确认，TEST 未通过，请查验交付记录",
-        )
+        return env, owner
+
+
+def follow_test(head, env, owner):
+    follow = (
+        'cd ~/src/FinIntel-engineering && test "$(git rev-parse HEAD)" = '
+        + head
+        + " && git diff --quiet HEAD -- scripts && CODEX_THREAD_ID="
+        + owner
+        + " backend/.venv/bin/python -B scripts/coord_test.py "
+        + head
+    )
+    require(
+        sp.run(["ssh", *SSH, "home-dev", follow], env=env, check=False).returncode == 0,
+        "GitHub 已确认，TEST 未通过，请查验交付记录",
+    )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--resume-seconds", type=int, default=300)
     parser.add_argument("delivery", type=int)
     parser.add_argument("reviewed_base")
     parser.add_argument("reviewed_head")
@@ -273,7 +375,20 @@ if __name__ == "__main__":
             ),
             "要求已审核的完整提交范围",
         )
-        (source if args.source else relay)(args.delivery, args.reviewed_base, args.reviewed_head)
+        if args.source:
+            import coord_ci
+
+            try:
+                source(args.delivery, args.reviewed_base, args.reviewed_head)
+            except (coord_ci.Waiting, Temporary):
+                sys.exit(75)
+        else:
+            relay(
+                args.delivery,
+                args.reviewed_base,
+                args.reviewed_head,
+                args.resume_seconds,
+            )
     except (RuntimeError, sp.SubprocessError, OSError) as error:
         print(
             str(error) if isinstance(error, RuntimeError) else "同步中断，请核对现场",

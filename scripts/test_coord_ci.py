@@ -118,7 +118,7 @@ def test_previous_delivery_blocks_until_exact_receipt(
     assert (pending["action"], pending["detail"]) == ("push-pending", pair)
     result(home, repo)
     validate(b, "B", "regress")
-    merge = ("integrate", "--confirm", "2")
+    merge = ("integrate", "--confirm", "2", "--resume-seconds", "0")
     assert "尚未收尾" in cli(b, "B", *merge, code=2)
     cli(a, "A", "release")
     assert "尚未收尾" in cli(b, "B", *merge, code=2)
