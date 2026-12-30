@@ -25,3 +25,9 @@
 第二次发布时客户端报告未启用 Serve，等待管理员确认超时。随后核实 Serve 配置为空，按 aborted 登记。Mac 的完整主机名经 MagicDNS 解析成功，但 curl 直连 443 失败，原回环地址仍为 200。网关已运行不能证明 HTTPS 可用。
 
 管理员须在[组网 DNS 页](https://login.tailscale.com/admin/dns)启用 HTTPS Certificates，确认设备域名进入证书透明度日志。也可使用本机 Serve 提示的官方启用页。无需 Funnel。签发前后分别核对 tailscale status --json 中的 CertDomains、tailscale serve status 和原入口。账号批准只解除证书前置，仍须在当前合入版本执行第二步发布。验证时保留系统证书校验，核对登录页和受保护 API、跨设备登录及回放。禁止将应用密码或其他设备会话转入检查脚本。不同设备的 TEST 访问另见[家庭服务器验收](M0-03/home-test.md)。
+
+## M0-F07-HTTPS · 管理员启用后续接
+
+2026-12-30 14:26（上海）复查，Mac 的 CertDomains 已包含本机完整 MagicDNS 名，原 Serve 配置为空。独立入口通过 serve-baseline，回环密码要求及会话安全标志有效。Web 录制门禁无受保护对象，录制器与首次发布相同。原主线已有其他交付，重新核实当前版本和九服务基线，仅为现有回环入口配置私网 HTTPS 443。保留已有本机 HTTP 地址和各设备独立登录。
+
+证书资格不代表已开通。按 coord.py queue M0-F07-HTTPS 的 mac/serve 尝试核对实际发布，按 history 核对跨端匿名验证。验收要求包括可信证书、设置页 200、匿名会话强制密码、业务接口 401、错误来源 403、无 Funnel 和原录制器不变。Windows 监控和 TEST 由 HS-TAIL-WEB 分别记录。匿名验收不覆盖登录后的业务操作。
