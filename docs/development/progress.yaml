@@ -7,15 +7,15 @@ home_server_delivery:
   id: HS-01-12
   status: in_progress
   scope: 双端增量恢复、Linux 音频和分页回归、TEST 保护与生产准入。合入和实际运行分别核验。
-  pending: 无人值守、网络稳定性及权限验收、完整机外恢复和生产兼容性。正式切换前复查全部保护，禁止双录。
-  evidence: [docs/development/HS-01-12.md, docs/development/HS-07-08.md, docs/adr/ADR-342.md, docs/adr/ADR-343.md]
+  pending: 72 小时并行观察。无人值守、网络及权限验收、完整机外恢复、生产兼容性、脱离 Mac 目录与 Docker 的独立验收。正式切换前复查全部保护，禁止双录。
+  evidence: [docs/development/HS-01-12.md, docs/development/HS-07-08.md, docs/adr/ADR-342.md, docs/adr/ADR-343.md, docs/development/HS-12-PROD.md, docs/adr/ADR-344.md]
   handoff: 交付 13 的 0c224638 三端对齐，CI 15 步通过，后端跳过 465 项。独立 Fake TEST 迁移、重启、Web 回退和测试库加密机外恢复通过。HS-Prod 基础环境可用。交付 15 的 c4479e05 将开发主线和唯一协调库交接至 home-dev，Mac 保留旧树及生产，首个远端交付见 HS-08-VERIFY。
 home_server_storage:
   id: HS-STORAGE-01
   status: in_progress
   scope: 家庭服务器 V4 前两章已确认。Mac 迁移源、Windows 物理盘和备份首轮盘点完成。无服务切换。
   pending: 已核对 ready 文件路径和尺寸，待补全内容校验、缺盘写入保护、完整机外副本和恢复演练。M1-05 真实回收关闭，M5-01 前置不变。
-  evidence: [docs/development/HS-STORAGE-01.md]
+  evidence: [docs/development/HS-STORAGE-01.md, docs/development/HS-12-PROD.md]
 coord_attach:
   id: COORD-ATTACH
   status: in_progress

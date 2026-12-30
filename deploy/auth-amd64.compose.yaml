@@ -1,0 +1,7 @@
+# HS-12 仅叠加在 compose.yaml 和 deploy/auth.compose.yaml 之后。
+services:
+  collector:
+    platform: linux/amd64
+    security_opt: !override
+      - no-new-privileges:true
+      - seccomp=./deploy/ci/m101-seccomp-amd64.json

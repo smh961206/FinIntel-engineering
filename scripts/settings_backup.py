@@ -23,7 +23,13 @@ import check_live_recovery as g
 import worker_rollout as w
 
 UTC = datetime.UTC
-root = Path(__file__).resolve().parents[1]
+package = Path(__file__).resolve().parents[1]
+# 交接期只认冻结副本内的独立发布包，不从环境变量、当前目录或用户参数改写目标。
+retired = bool(
+    re.fullmatch("hs12-backup-[0-9a-f]{40}", package.name)
+    and package.parent.parts[-2:] == ("data", "releases")
+)
+root = package.parents[2] if retired else package
 parent = root / "data/finintel-demo/backups"
 saved = {}
 dbuid = ""
@@ -38,8 +44,60 @@ def snapshot():
     return {"db": db, "collector": peers["collector"], "worker": peers["worker"]}
 
 
+def verify_retired(base: Path, release: Path) -> None:
+    state = base / ".finintel-coord"
+    marker = state / "home-dev-only"
+    registry = state / "state.sqlite3"
+    if (
+        state.resolve() != state
+        or os.path.lexists(state / "primary-home-dev")
+        or not (base / ".git").is_dir()
+        or (base / ".git").is_symlink()
+    ):
+        raise w.Refused("备份目标不是已交接副本")
+    for path, mode in ((marker, 0o600), (registry, 0o400)):
+        info = path.lstat()
+        if (
+            not path.is_file()
+            or path.is_symlink()
+            or info.st_nlink != 1
+            or info.st_uid != os.getuid()
+            or info.st_mode & 0o777 != mode
+        ):
+            raise w.Refused("交接标记或旧调度库状态异常")
+    git = ("git", "-C", str(base))
+    revision = marker.read_text().strip()
+    if (
+        not re.fullmatch("[0-9a-f]{40}", revision)
+        or w.output(*git, "branch", "--show-current")
+        or w.output(*git, "rev-parse", "HEAD") != revision
+        or w.output(*git, "rev-parse", "refs/heads/master") != revision
+        or w.output(*git, "rev-parse", "--show-toplevel") != str(base)
+    ):
+        raise w.Refused("冻结基线不一致")
+    for name in (
+        "check_live_recovery",
+        "worker_backlog",
+        "worker_rollout",
+        "runtime_baseline",
+    ):
+        path = f"scripts/{name}.py"
+        expected = w.output(*git, "rev-parse", f"{revision}:{path}")
+        for folder in {base, release}:
+            source = folder / path
+            if (
+                source.resolve() != source
+                or w.output(*git, "hash-object", str(source)) != expected
+            ):
+                raise w.Refused("备份保护脚本已变化")
+
+
 def guard():
-    if w.mainline() != root or not g.inspect_recording():
+    if retired:
+        verify_retired(root, package)
+    elif w.mainline() != root:
+        raise w.Refused("备份目标不是当前主线")
+    if not g.inspect_recording():
         raise Protected("录制保护未通过")
 
 
