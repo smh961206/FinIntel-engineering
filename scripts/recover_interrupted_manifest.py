@@ -8,6 +8,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory, TemporaryFile
 from uuid import UUID
 
 from finintel.collection.live_sessions import notify_session
@@ -15,13 +16,23 @@ from finintel.db.models import AuditLog, Creator, MediaSegment, RecordingRun, Ta
 from finintel.db.session import Database, DatabaseSettings
 from finintel.recording.access import media_directory
 from finintel.recording.backfill import _snapshot
+from finintel.recording.cleanup_preview import _verification_blocks
 from finintel.recording.dispatch import _batches, _manifest
-from finintel.recording.equivalence import verify_native_replicas
+from finintel.recording.equivalence import _materialize, _tracks
 from finintel.recording.flv_retry import idle_probe, require_idle
-from finintel.recording.input_journal import InputEvidence, part_name
+from finintel.recording.input_journal import InputEvidence, part_name, verify_input
 from finintel.recording.lease import Ticket
+from finintel.recording.media_discontinuity import scan_media_gaps
+from finintel.recording.native_replay import (
+    _check_segments,
+    _extract,
+    _normalize,
+    _restore,
+    _segment,
+)
 from finintel.recording.playback import _status, _videos
 from finintel.recording.reclaim_status import recording_protected
+from finintel.recording.replicas import _fingerprint
 from finintel.recording.rolling import (
     RollingIndex,
     publish_manifest,
@@ -274,6 +285,88 @@ async def registered(db, sid, rid, videos):
         )
 
 
+def same_packets(archive, candidate):
+    for original, compared in zip(archive, candidate, strict=True):
+        require(
+            original.packets > 0
+            and (original.packets, original.payload)
+            == (compared.packets, compared.payload),
+            "packet-content",
+        )
+
+
+def prove_replay(folder, run, manifest, videos, check):
+    # 这是独立的恢复证明，不颁发媒体回收资格。四毫秒间隔必须原样重现。
+    require(run.state == "STOPPED" and not _verification_blocks(run), "state")
+    require(not scan_media_gaps(folder, videos, 0, check_idle=check), "dual-gap")
+    require(
+        videos[0].start_ms == 0
+        and videos[-1].end_ms == 349561
+        and all(a.end_ms == b.start_ms for a, b in itertools.pairwise(videos)),
+        "mkv-boundaries",
+    )
+    require(
+        manifest["segments"][: len(videos)]
+        == [[v.name, v.start_ms, v.end_ms, v.size] for v in videos],
+        "header",
+    )
+    parts = manifest["segments"][len(videos) :]
+    mkv = [(folder / v.name, v.start_ms, v.end_ms) for v in videos]
+    ts = [(folder / name, left, right) for name, left, right, _ in parts]
+
+    def unchanged():
+        check()
+        require(
+            sealed_digest(folder / "manifest.json")
+            == digest(manifest)
+            == run.process_info["manifest_sha256"],
+            "manifest",
+        )
+        for (name, _, _, size), expected in zip(
+            manifest["segments"],
+            [v.digest for v in videos] + manifest["spool_sha256"],
+            strict=True,
+        ):
+            sha, *_, actual = _fingerprint(folder, name)
+            require((sha, actual) == (expected, size), "media")
+
+    unchanged()
+    with TemporaryDirectory() as tmp:
+        d = Path(tmp).resolve()
+        proof, source = _materialize(folder, run, manifest, d, native=True)
+        check()
+        reconstructed = d / "archive.flv"
+        with TemporaryFile(dir=d) as video, TemporaryFile(dir=d) as audio:
+            _extract(folder, videos, video, audio)
+            with source.open("rb") as src, reconstructed.open("xb") as target:
+                _restore(src, video, audio, target)
+        require(_fingerprint(d, reconstructed.name)[0] == proof.digest, "flv-roundtrip")
+        normalized = d / "normalized.flv"
+        _normalize(reconstructed, normalized)
+        replay = d / "replay"
+        replay.mkdir()
+        check()
+        _segment(normalized, replay)
+        _check_segments(replay, manifest, videos)
+        archive = _tracks(mkv, "matroska", replay=replay, check_idle=check)
+        same_packets(archive, _tracks(ts, "mpegts", replay=replay, check_idle=check))
+        same_packets(
+            archive,
+            _tracks(
+                [(source, 0, videos[-1].end_ms)], "flv", replay=replay, check_idle=check
+            ),
+        )
+        unchanged()
+        verify_input(
+            folder,
+            run=str(run.id),
+            session=str(run.session_id),
+            fence=run.fence,
+            evidence=proof,
+        )
+        print("native-ok", archive[0].packets, archive[1].packets, flush=True)
+
+
 def check_files(folder, run, marker, m, videos, info, check, prove):
     check()
     publish(folder, "capture-input.json", marker)
@@ -303,9 +396,7 @@ def check_files(folder, run, marker, m, videos, info, check, prove):
     require(info["audio_batches"] == 12, "windows")
     check_boundaries(records)
     if prove:
-        evidence = verify_native_replicas(folder, copy, check_idle=check)
-        require(evidence.ts_equal and evidence.input_equal, "native")
-        print("native-ok", evidence.video.packets, evidence.audio.packets, flush=True)
+        prove_replay(folder, copy, m, videos, check)
 
 
 async def recover(database, root, sid, prove, apply):
