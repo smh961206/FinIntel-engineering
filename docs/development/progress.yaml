@@ -13,9 +13,9 @@ home_server_delivery:
   handoff: 交付 13 的 0c224638 三端对齐，CI 15 步通过，后端跳过 465 项。独立 Fake TEST 迁移、重启、Web 回退和测试库加密机外恢复通过。HS-Prod 基础环境可用。交付 15 的 c4479e05 将开发主线和唯一协调库交接至 home-dev，Mac 保留旧树及生产，首个远端交付见 HS-08-VERIFY。
 home_server_monitoring:
   id: HS-09-PROD
-  status: blocked
-  scope: 独立监控窗口准备。WSL 两套监控的五个实例健康，配置恢复点已校验，未接入生产。
-  pending: 解除录制保护后重新核对四类保护、在途及费用。还需双端确认传输、白名单、来宾恢复点及新发布窗口和锁。
+  status: in_progress
+  scope: HS-09-EVENTS 已确认专用通道与三字段白名单，WSL 侧离线 4 组及临时容器合成正反例通过。生产部署与验收按 P2 history 核实。
+  pending: Dozzle 需独立窗口、锁及保护复核后联验。Beszel 尚待独立节点授权入口、恢复点和最小指标复核。
   evidence: [docs/development/HS-09-PROD.md]
 home_server_storage:
   id: HS-STORAGE-01

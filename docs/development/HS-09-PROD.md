@@ -27,3 +27,14 @@
 2. 再核对主线、审批、已回归交付、独立恢复点及离线正反例。由 Mac 取得新 P2 发布锁，绑定本轮交付、目标和基线，回执起止时间、试次及可只读核对的持锁标记。Windows 监控侧再取得来宾锁并复核。WSL 按需独占对应的 deploy.lock。未获明确放行或锁失效立即停止新增动作。
 3. 验收只使用主机指标及合成事件正反例，确认拒绝越权来源、额外字段、业务正文和控制命令，保留原入口。核对业务实例、采集器启动和挂载不变、重启次数无新增。失败只撤本项新通道、接收和注册，恢复对应配置，保留现有监控和业务。
 4. 分别记录准备、部署、验收和回退结果。仅在现场核实后核销。当前无发布窗口、无发布锁号，未修改生产或 WSL 在跑配置。
+
+## HS-09-EVENTS · 仅 Dozzle 状态事件
+
+20:36 抖音授权和轮询已恢复，交付 24 已核销。该快照不能替代监控窗口内的独立核验。Windows 监控会话负责来宾和宿主的专用认证内通道，Mac 仅协调及部署 WSL 本地接收器。Beszel 需另验身份、恢复点和数据范围，当前不接入。
+
+2026-12-30 以 ContainerLogs、allowlist_key 搜索 GitHub。[Dozzle 固定版本输出](https://github.com/amir20/dozzle/blob/b72f9d62c82c27fb6a70fe447e19f5f2eb273976/internal/web/container_logs.go#L268-L282)和[复制用例](https://github.com/amir20/dozzle/blob/b72f9d62c82c27fb6a70fe447e19f5f2eb273976/assets/composable/logs/containerLogs.spec.ts#L76-L88)表明选中的事件正文能直接复制。[Fluent Bit v4.0.0](https://github.com/fluent/fluent-bit/blob/v4.0.0/plugins/filter_record_modifier/filter_modifier.c#L224-L275)和[字段筛选测试](https://github.com/fluent/fluent-bit/blob/v4.0.0/tests/runtime/filter_record_modifier.c#L188-L236)按键保留，不能验证枚举和重复字段。本次沿用 Dozzle 及现有只读代理，源端禁止读取业务日志，WSL 以标准库逐行解析、重新构造并在独立无网络的本机容器内再验，只有后者可输出。未复制外部源码，无新增依赖或第三方制品。
+
+
+双方确认通道为宿主固定 VM ID 的 Hyper-V Socket 49092 和独立双向 TLS 1.3。来宾只读本地状态枚举，30 秒查一次，只发变更。固定命令为 wsl.exe -d Ubuntu-24.04 -u hsdev --exec /usr/bin/python3 -I -B /home/hsdev/.local/share/hs09-prod/receive.py events。无返回正文，UTF-8 仅 ASCII 子集，每条 LF 结束，含换行最多 256 字节，仅 ts、service、status。时间为 UTC 整秒且与接收时间相差不超过 120 秒。枚举见上。拒绝重复键、额外字段、转义和倒序，同状态去重，突发上限 20 条、每秒补回 2 条。只输出新状态，容器重启后在内存重建去重表。现有 Dozzle 只读代理只需看到 WSL 本地 hs-prod-events，拒绝新建网络及管理接口。
+
+scripts/hs09_events/receiver.sh smoke 使用隔离临时容器，校验合成 gateway unknown、重复事件及额外 message 拒绝并只删除本次临时对象。生产模式 events 仅在协调锁、WSL 专属 deploy.lock 和来宾核验就绪后执行，Docker Rootless、无网络、只读根、非 root、禁额外能力，专属目录及 2 × 1 MiB 日志上限。本次无数据库迁移。回退先停新增转送，核对容器 ID、挂载和归属，仅撤销该接收器及新增目录，保持其他服务不变。实际部署、合成正反例和来宾验收按 P2 history HS-09-EVENTS 分开核销。
