@@ -17,18 +17,18 @@ def run(monkeypatch):
         run_no=1,
         state="INTERRUPTED",
         ended_at=True,
-        process_info=dict(
-            stop_error_stage="CAPTURE",
-            stop_error_errno=1,
-            stop_error_type="PermissionError",
-            continuous=True,
-            synthetic=False,
-            start_ms=0,
-            tail_unverified=True,
-            media_validation_state="PARTIAL",
-            independent_video_recovery={"x": 1},
-            hls_tail=[[1, 2, 3, "digest"]] * 4,
-        ),
+        process_info={
+            "stop_error_stage": "CAPTURE",
+            "stop_error_errno": 1,
+            "stop_error_type": "PermissionError",
+            "continuous": True,
+            "synthetic": False,
+            "start_ms": 0,
+            "tail_unverified": True,
+            "media_validation_state": "PARTIAL",
+            "independent_video_recovery": {"x": 1},
+            "hls_tail": [[1, 2, 3, "digest"]] * 4,
+        },
     )
 
 
@@ -72,3 +72,20 @@ def test_exclusive_publish(tmp_path):
     with pytest.raises(ValueError, match="symlink"):
         tool.publish(tmp_path, "alias", {"x": 1})
     assert (tmp_path / "manifest.json").read_bytes() == b'{"x":1}'
+
+
+def test_sealed_windows_and_split_dispatch():
+    records = [(i * 6000, (i + 1) * 6000, 100, "digest") for i in range(59)]
+    records[-1] = (348000, 349561, 100, "digest")
+    with pytest.raises(ValueError, match="boundary"):
+        tool.check_boundaries(records)
+    records[41] = (246004, 252000, 100, "digest")
+    tool.check_boundaries(records)
+    assert len(tool._batches(records)) == 13
+    for i, offset in ((41, 3), (41, 5), (42, 1), (40, -1)):
+        bad = records.copy()
+        bad[i] = (i * 6000 + offset, (i + 1) * 6000, 100, "digest")
+        with pytest.raises(ValueError, match="boundary"):
+            tool.check_boundaries(bad)
+    with pytest.raises(ValueError, match="extent"):
+        tool.check_boundaries(records[:-1])
