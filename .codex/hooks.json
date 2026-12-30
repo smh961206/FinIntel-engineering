@@ -1,0 +1,17 @@
+{
+  "description": "FinIntel 新会话只读检查本机协调库，仅报告登记数和待合入数",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --path-format=absolute --git-common-dir) && root=$(dirname \"$root\") && test -x \"$root/backend/.venv/bin/python\" && \"$root/backend/.venv/bin/python\" -I -B \"$root/scripts/coord_observe.py\" session",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
