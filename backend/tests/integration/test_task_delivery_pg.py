@@ -848,6 +848,66 @@ async def _check_receipts(
             select(classifications.c.kind).where(classifications.c.task_id == owner.id)
         )
 
+    from finintel.runtime.exception_receipts import archive_marker
+
+    for side in ("not_sent", "confirmed"):
+        reason = (
+            "PROMPT_REVIEW_INCOMPLETE"
+            if side == "confirmed"
+            else "PROMPT_REVIEW_SOURCE_UNAVAILABLE"
+        )
+        failed = record(
+            "prompt.test.summary", {"failure": {"code": reason, "side_effect_state": side}}
+        )
+        failed.state, failed.control_reason = "FAILED", reason
+        db.add(failed)
+        await db.flush()
+        if side == "confirmed":
+            assert not await read_reviews(db, [failed], set(), set())
+            run = AgentRun(
+                agent_kind="PT-010",
+                model_snapshot={},
+                input_manifest={},
+                state="FAILED",
+                finished_at=now,
+            )
+            await charge(failed, run, Decimal("0.01"), {})
+        entry = (await read_reviews(db, [failed], set(), set()))[failed.id]
+        assert entry.tag
+        assert not entry.archived
+        assert not (await read_reviews(db, [failed], {failed.id}, set()))[failed.id].tag
+        await change_review(db, failed.id, True, entry.tag)
+        await db.flush()
+        archived = (await read_reviews(db, [failed], set(), set()))[failed.id]
+        assert archived.archived
+        assert archived.tag
+        assert archived.tag != entry.tag
+        assert await db.scalar(select(Task.id).where(Task.id == failed.id, archive_marker()))
+        with pytest.raises(HTTPException) as stale:
+            await change_review(db, failed.id, False, entry.tag)
+        assert stale.value.status_code == 412
+        await change_review(db, failed.id, False, archived.tag)
+        await db.flush()
+        assert failed.state == "FAILED"
+        assert not await db.scalar(select(Task.id).where(Task.id == failed.id, archive_marker()))
+        if side == "confirmed":
+            estimated = record("prompt.test.summary", deepcopy(failed.result_manifest))
+            estimated.state, estimated.control_reason = "FAILED", reason
+            attempt_run = AgentRun(
+                agent_kind="PT-010",
+                model_snapshot={},
+                input_manifest={},
+                state="FAILED",
+                finished_at=now,
+            )
+            await charge(estimated, attempt_run, Decimal("0.01"), {"basis": "reserved_upper_bound"})
+            assert not await read_reviews(db, [estimated], set(), set())
+        failed.result_manifest = {"failure": {"code": reason, "side_effect_state": "unknown"}}
+        await db.flush()
+        with pytest.raises(HTTPException) as denied:
+            await change_review(db, failed.id, True, entry.tag)
+        assert denied.value.status_code == 409
+
     source = {"failure": {"side_effect_state": "unknown"}}
     old = record("live.summary", source)
     old.state = "FAILED"

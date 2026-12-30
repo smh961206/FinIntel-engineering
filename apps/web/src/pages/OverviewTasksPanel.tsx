@@ -13,7 +13,14 @@ import { RefreshLine } from "../components/ui/skeleton";
 import { cn, formatBeijingTime } from "../lib/utils";
 import { TaskIcon } from "./TaskRow";
 import { taskGuidance } from "./taskGuidance";
-import { taskKindTitle, taskProgressLabel, taskSource, taskStatusInfo } from "./taskPresentation";
+import {
+  isPromptReviewKind,
+  taskKindsForFilter,
+  taskKindTitle,
+  taskProgressLabel,
+  taskSource,
+  taskStatusInfo,
+} from "./taskPresentation";
 
 const previewLimit = 5;
 
@@ -109,8 +116,36 @@ export function OverviewTasksPanel() {
       listTasks({ focus: "attention", include_summary: true, limit: previewLimit, signal }),
     refetchInterval: 60000,
   });
-  const tasks = query.data?.items ?? [];
-  const total = query.data?.total_count ?? tasks.length;
+  const first = query.data?.items ?? [];
+  const total = query.data?.total_count ?? first.length;
+  const reviews = first.filter((t) => isPromptReviewKind(t.kind));
+  // 评测挤占首页时单独取直播处理和辅助任务，保留全局统计与原始详情链接。
+  const supplement = total > first.length && reviews.length > 0;
+  const business = useQuery({
+    queryKey: [...queryKeys.tasks, "list", "overview", "business"],
+    enabled: supplement,
+    queryFn: ({ signal }) =>
+      listTasks({
+        focus: "attention",
+        limit: previewLimit,
+        signal,
+        kinds: [...taskKindsForFilter("live"), ...taskKindsForFilter("support")].join(","),
+      }),
+    refetchInterval: 60000,
+  });
+  const regular = [
+    ...new Map(
+      [...first, ...(supplement && business.isSuccess ? business.data.items : [])]
+        .filter((t) => !isPromptReviewKind(t.kind))
+        .map((t) => [t.id, t]),
+    ).values(),
+  ].slice(0, previewLimit);
+  const shownReviews = reviews.slice(0, previewLimit - regular.length);
+  const groups = [
+    { title: "业务任务", items: regular },
+    { title: "提示词评测", items: shownReviews },
+  ];
+  const tasks = [...regular, ...shownReviews];
   const active = query.data?.summary?.active;
   const remaining = Math.max(0, total - tasks.length);
 
@@ -151,13 +186,28 @@ export function OverviewTasksPanel() {
               />
             </div>
           )}
-          {tasks.length ? (
-            <ul aria-label="需要处理的任务" className="divide-y divide-border">
-              {tasks.map((task) => (
-                <OverviewTaskRow key={task.id} task={task} />
-              ))}
-            </ul>
-          ) : null}
+          {supplement && business.isError && (
+            <ReadFailure
+              name="业务任务"
+              retrying={business.isFetching}
+              retry={() => void business.refetch()}
+            />
+          )}
+          {groups.map(
+            (group) =>
+              group.items.length > 0 && (
+                <div key={group.title}>
+                  <h3 className="border-y border-border bg-surface-muted/50 px-4 py-1.5 text-xs font-medium text-secondary">
+                    {group.title}
+                  </h3>
+                  <ul aria-label={group.title} className="divide-y divide-border">
+                    {group.items.map((task) => (
+                      <OverviewTaskRow key={task.id} task={task} />
+                    ))}
+                  </ul>
+                </div>
+              ),
+          )}
           {remaining > 0 && (
             <p className="border-t border-border px-4 py-2 text-xs text-muted">
               显示前 {tasks.length} 项，另有 {remaining} 项可在任务中心查看。

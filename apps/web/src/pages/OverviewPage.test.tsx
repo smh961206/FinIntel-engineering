@@ -655,3 +655,42 @@ it("直播范围恢复失败保留已读取的场次，手动重试沿用平台�
       from: "2026-12-23T16:00:00.000Z",
     });
 });
+
+it("评测占满待处理预览时优先展示正式业务，保留全局计数", async () => {
+  const rows = Array.from({ length: 5 }, (_, i) => ({
+    ...taskFixture,
+    id: "review" + String(i),
+    state: "FAILED",
+    kind: "prompt.test.reading",
+  }));
+  server.use(
+    http.get("*/api/v1/tasks", ({ request }) => {
+      const kinds = new URL(request.url).searchParams.get("kinds");
+      return HttpResponse.json(
+        kinds?.includes("live.summary")
+          ? {
+              items: [{ ...taskFixture, id: "business", state: "FAILED", kind: "live.summary" }],
+              total_count: 1,
+              next_cursor: null,
+            }
+          : {
+              items: rows,
+              summary: { active: 0, attention: 6 },
+              total_count: 6,
+              next_cursor: "more",
+            },
+      );
+    }),
+  );
+  const page = await overview();
+  const region = within(await page.findByRole("region", { name: "任务动态" }));
+  expect(await region.findByRole("heading", { name: "业务任务" })).toBeVisible();
+  expect(region.getByText("需要处理 · 6")).toBeVisible();
+  expect(
+    within(region.getByRole("list", { name: "提示词评测" })).getAllByRole("link"),
+  ).toHaveLength(4);
+  expect(within(region.getByRole("list", { name: "业务任务" })).getByRole("link")).toHaveAttribute(
+    "href",
+    "/tasks/business",
+  );
+});

@@ -39,6 +39,7 @@ import { Button } from "../components/ui/button";
 import { Dialog } from "../components/ui/dialog";
 import { Select } from "../components/ui/select";
 import { useSession } from "../session/SessionProvider";
+import { TaskArchiveSelection } from "./TaskArchiveSelection";
 import { TaskColumns, TaskIcon, TaskRows } from "./TaskRow";
 import { TaskIdentifier, TaskMoreDetailsButton, TaskPanels } from "./TaskDetails";
 import { canTraceSlice, sliceReturn, reopenSlice } from "./taskSliceNavigation";
@@ -758,6 +759,7 @@ function TaskListPage() {
         ) : (
           <>
             <RefreshWarning query={tasksQuery} label="任务" />
+            {!tasksQuery.isError && <TaskArchiveSelection tasks={matches} />}
             {stateGroup === "failed" && (
               <p className="px-4 py-2 text-xs text-secondary">
                 {unrecovered
