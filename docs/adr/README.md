@@ -339,5 +339,6 @@
 | [ADR-335](ADR-335.md) | 直播续录时保留可回看区间 | accepted_scope_only |
 | [ADR-336](ADR-336.md) | 系统设置八分区与运行规则生效范围 | accepted_scope_only |
 | [ADR-337](ADR-337.md) | 本机多对话任务认领与资源排队 | accepted_scope_only |
+| [ADR-338](ADR-338.md) | 同机开发验收、集成、发布核对与交接 | accepted_scope_only |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

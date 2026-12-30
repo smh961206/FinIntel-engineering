@@ -14,6 +14,8 @@
 
 ## 对话实际操作
 
+已启用 [P2 验收、集成与交接](coord-p2.md)。新任务以 P2 的 submit、regress、integrate 和发布核对规则为准，以下独立 merge 命令入口只描述旧版。
+
 [ADR-337](../adr/ADR-337.md) 适用同一 Mac、本机文件系统、普通主仓库及其 Git 工作树。用 Python 3.12 标准库。在主目录一次性执行 `python3 -B scripts/coord.py init`，启用后不再执行。状态位于主工作区的 `.finintel-coord/`，已排除 Git 与 Docker 上下文。禁止复制、删除或重建运行中的状态。不同仓库、不同主机之间没有互斥。不要在其他副本自行初始化。
 
 ### 开工

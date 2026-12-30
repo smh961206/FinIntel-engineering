@@ -1,4 +1,6 @@
-"""COORD-P1 同一台主机、同一 Git 仓库的开发任务和前台命令协调。"""
+"""COORD-P1/P2 同一台主机、同一 Git 仓库的开发任务和前台命令协调。"""
+
+from __future__ import annotations
 
 import argparse
 import fcntl
@@ -15,6 +17,9 @@ import unicodedata
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+
+import coord_delivery as delivery
+from coord_delivery import Blocked
 
 # 名称不同的重负载也共用一个名额。集成、发布仅提供互斥，不授予操作权限。
 POOLS = {
@@ -48,10 +53,6 @@ CREATE TABLE jobs(
 );
 PRAGMA user_version=1;
 """
-
-
-class Blocked(Exception):
-    """需要先处理冲突或恢复现场。"""
 
 
 def git(*args: str) -> str:
@@ -171,6 +172,7 @@ class Registry:
                         continue
                     db.execute("DELETE FROM jobs WHERE ticket=?", (ticket,))
                     dead.append(lock)
+            delivery.setup(db)
             yield db
         for lock in dead:
             lock.unlink(missing_ok=True)
@@ -230,6 +232,7 @@ class Registry:
         ).fetchone()
         if not isinstance(row, sqlite3.Row) or git("branch", "--show-current") != row["branch"]:
             raise Blocked("当前对话、工作树或分支不匹配，请先查 status")
+        delivery.guard(db, row)
         db.execute("UPDATE tasks SET updated=? WHERE task=?", (int(time.time()), row["task"]))
         return row
 
@@ -242,7 +245,9 @@ class Registry:
         )
         if not result.rowcount:
             raise Blocked("任务或代次已变化，重新核对")
-        print("已接管原工作树，未改动文件。请查 status")
+        row = db.execute("SELECT * FROM tasks WHERE task=?", (args.task,)).fetchone()
+        delivery.event(db, row, owner(), "recover", row["tree"])
+        print("已接管原工作树，未改动文件。请查 status 和 history")
 
     @staticmethod
     def idle(db: sqlite3.Connection, task: str) -> None:
@@ -287,6 +292,7 @@ class Registry:
                 self.verify(row)
                 if git("status", "--porcelain", "--untracked-files=normal"):
                     raise Blocked("有未提交文件，保留认领和工作树")
+                delivery.release(db, row, git("rev-parse", "HEAD"))
                 db.execute("DELETE FROM tasks WHERE task=?", (task,))
             else:
                 self.verify(row)
@@ -296,7 +302,11 @@ class Registry:
         cmd = args.command
         if cmd and cmd[0] == "--":
             cmd = cmd[1:]
-        if not cmd or not 0 <= args.wait <= 3600 or os.environ.get("FININTEL_COORD_RUN"):
+        if (
+            (not cmd and args.action != "integrate")
+            or not 0 <= args.wait <= 3600
+            or os.environ.get("FININTEL_COORD_RUN")
+        ):
             raise Blocked("请提供前台命令，等待限 0～3600 秒，禁止嵌套排队")
         pool, limit = POOLS[args.resource]
         with self.transaction() as db:
@@ -334,12 +344,26 @@ class Registry:
                 if remaining <= 0:
                     raise Blocked("资源忙，等待超时，未执行命令")
                 time.sleep(min(remaining, 0.5))
+            if args.action in ("validate", "regress"):
+                return delivery.validate(self, row, args, cmd, stream.fileno())
+            if args.action == "integrate":
+                return delivery.integrate(self, row, args.confirm, stream.fileno())
+            if args.resource == "merge":
+                raise Blocked("主线合入请使用 submit、regress、integrate")
+            env = {**os.environ, "FININTEL_COORD_RUN": "1"}
+            if args.resource == "deploy":
+                delivery.reserve(self, row, args)
+                env.update(
+                    COORD_REVISION=args.revision,
+                    COORD_TARGET=args.target,
+                    COORD_BASELINE=args.baseline,
+                )
             # 父进程意外退出时，继承描述符的前台子进程继续持锁。
             code = subprocess.run(
                 cmd,
                 check=False,
                 pass_fds=(stream.fileno(),),
-                env={**os.environ, "FININTEL_COORD_RUN": "1"},
+                env=env,
             ).returncode
             return code if code >= 0 else 128 - code
 
@@ -363,7 +387,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     p = sub.add_parser("run")
     p.add_argument("--resource", choices=sorted(POOLS), required=True)
     p.add_argument("--wait", type=int, default=120)
+    p.add_argument("--delivery", type=int)
+    p.add_argument("--target", type=delivery.label)
+    p.add_argument("--baseline", type=delivery.label)
     p.add_argument("command", nargs=argparse.REMAINDER)
+    delivery.options(sub)
     args = parser.parse_args(argv)
     try:
         repo = Registry()
@@ -373,10 +401,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             repo.claim(args)
         elif args.action == "resume":
             repo.resume(args.task)
-        elif args.action == "run":
+        elif args.action in ("run", "validate", "regress", "integrate"):
             return repo.run(args)
-        else:
+        elif args.action in ("status", "verify", "extend", "release", "recover"):
             repo.manage(args)
+        else:
+            delivery.manage(
+                repo, args, "" if args.action in ("queue", "history", "evidence") else owner()
+            )
         return 0
     except (Blocked, sqlite3.Error, OSError, subprocess.CalledProcessError) as exc:
         print("协调停止，保留现场。", exc, file=sys.stderr)
