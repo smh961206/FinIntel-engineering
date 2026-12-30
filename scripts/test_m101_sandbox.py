@@ -31,7 +31,10 @@ def test_sandbox(proc: Path) -> None:
     [
         (b"", BASE + RENDERER),
         (CMD + b" --no-sandbox", BASE + RENDERER),
-        (b"/bin/chrome\0--type=renderer\0--disable-seccomp-filter-sandbox", BASE + RENDERER),
+        (
+            b"/bin/chrome\0--type=renderer\0--disable-seccomp-filter-sandbox",
+            BASE + RENDERER,
+        ),
         (CMD, BASE + RENDERER.replace("9 2 1", "9")),
         (CMD, BASE + RENDERER.replace("filters: 2", "filters: 1")),
         (CMD, BASE.replace("CapEff: 0", "CapEff: 1") + RENDERER),
@@ -55,7 +58,9 @@ def test_restricted_namespace_rules() -> None:
         if rule["action"] != "SCMP_ACT_ALLOW":
             continue
         names = set(rule["names"])
-        assert not names.intersection({"mount", "setns", "ptrace", "bpf", "clone3", "pivot_root"})
+        assert not names.intersection(
+            {"mount", "setns", "ptrace", "bpf", "clone3", "pivot_root"}
+        )
         for call in names & {"clone", "unshare"}:
             (arg,) = rule["args"]
             assert arg["index"] == 0
@@ -67,3 +72,34 @@ def test_restricted_namespace_rules() -> None:
         ("clone", "SCMP_CMP_EQ", 0x70000011, None),
         ("unshare", "SCMP_CMP_EQ", 0x10000000, None),
     }
+
+
+def test_amd64_only_changes_equivalent_calls() -> None:
+    directory = Path(__file__).resolve().parents[1] / "deploy/ci"
+    expected = json.loads((directory / "m101-seccomp.json").read_text())
+    actual = json.loads((directory / "m101-seccomp-amd64.json").read_text())
+    expected["architectures"] = ["SCMP_ARCH_X86_64"]
+    additions = [
+        "access",
+        "arch_prctl",
+        "chmod",
+        "dup2",
+        "epoll_wait",
+        "getpgrp",
+        "lstat",
+        "mkdir",
+        "open",
+        "pipe",
+        "poll",
+        "readlink",
+        "rename",
+        "rmdir",
+        "select",
+        "stat",
+        "symlink",
+        "time",
+        "unlink",
+    ]
+    rule = expected["syscalls"][0]
+    rule["names"] = sorted(set(rule["names"] + additions))
+    assert actual == expected

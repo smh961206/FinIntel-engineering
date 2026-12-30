@@ -12,8 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize("local", [False, True])
-def test_current_boundary(tmp_path: Path, local: bool) -> None:
+@pytest.mark.parametrize("amd64", [False, True])
+def test_current_boundary(tmp_path: Path, local: bool, amd64: bool) -> None:
     files = ["compose.yaml", "deploy/auth.compose.yaml"]
+    if amd64:
+        files.append("deploy/auth-amd64.compose.yaml")
     if local:
         files.append("deploy/auth-local.compose.yaml")
     args = ["docker", "compose", "--env-file", ".env.example"]
@@ -37,13 +40,18 @@ def test_current_boundary(tmp_path: Path, local: bool) -> None:
     assert collector["user"] == "10001:10001"
     assert collector["read_only"]
     assert collector["cap_drop"] == ["ALL"]
+    assert collector["platform"] == ("linux/amd64" if amd64 else "linux/arm64")
+    suffix = "-amd64" if amd64 else ""
     assert set(collector["security_opt"]) == {
         "no-new-privileges:true",
-        "seccomp=./deploy/ci/m101-seccomp.json",
+        f"seccomp=./deploy/ci/m101-seccomp{suffix}.json",
     }
     for name in ("devices", "privileged", "ports", "cap_add", "pid", "volumes_from"):
         assert not collector.get(name), name
-    assert not {"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"} & collector["environment"].keys()
+    assert (
+        not {"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"}
+        & collector["environment"].keys()
+    )
     mounts = {v["target"]: v for v in collector["volumes"]}
     expected = {"/run/finintel-auth", "/run/finintel-egress", "/data/media"}
     if local:
