@@ -7,15 +7,15 @@ home_server_delivery:
   id: HS-01-12
   status: in_progress
   scope: 双端增量恢复、Linux 音频和分页回归、TEST 保护与生产准入。合入和实际运行分别核验。
-  production_restore: 用户已停 Mac 业务。HS-Prod 真实逻辑库离线恢复一致，AMD64 沙箱、全栈合成验证和受限通道已验。
-  pending: 72 小时并行观察。无人值守、网络及权限验收、来宾媒体全量复核、生产上线与 Mac 退出独立核验。正式切换前复查全部保护，禁止双录。
+  production_restore: HS-12-GATEWAY，交付 19 已部署。PG 299 项统计一致，媒体 15867 个文件和 7853 条 ready 均已回读验证。生产 10 项运行。
+  pending: 8446 入口独立验收按 HS-12-GATEWAY 的 P2 记录核销。Mac 退出另核，未验前不删除。无人登录、自然实播、权限及长稳并行观察，禁止双录。
   evidence: [docs/development/HS-01-12.md, docs/development/HS-07-08.md, docs/adr/ADR-342.md, docs/adr/ADR-343.md, docs/development/HS-12-PROD.md, docs/adr/ADR-344.md]
   handoff: 交付 13 的 0c224638 三端对齐，CI 15 步通过，后端跳过 465 项。独立 Fake TEST 迁移、重启、Web 回退和测试库加密机外恢复通过。HS-Prod 基础环境可用。交付 15 的 c4479e05 将开发主线和唯一协调库交接至 home-dev，Mac 保留旧树及生产，首个远端交付见 HS-08-VERIFY。
 home_server_storage:
   id: HS-STORAGE-01
   status: in_progress
   scope: 家庭服务器 V4 前两章已确认。Mac 迁移源、Windows 物理盘和备份首轮盘点完成。无服务切换。
-  pending: 源端完整文件摘要和 ready 摘要尺寸已核。待来宾完整媒体恢复、全部写入口缺盘保护及后续备份演练。M1-05 真实回收关闭，M5-01 前置不变。
+  pending: 来宾完整媒体回读通过。全部写入口缺盘保护及后续备份演练待验。M1-05 真实回收关闭，M5-01 前置不变。
   evidence: [docs/development/HS-STORAGE-01.md, docs/development/HS-12-PROD.md]
 coord_attach:
   id: COORD-ATTACH
