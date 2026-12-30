@@ -27,6 +27,9 @@ class Blocked(Exception):
 
 # 保留 P1 的表和版本，旧工作树仍能结束自己的作业。禁止 executescript 隐式提交。
 TABLES = (
+    """CREATE TABLE IF NOT EXISTS contacts(
+    thread TEXT PRIMARY KEY, state TEXT NOT NULL, receipt TEXT NOT NULL,
+    updated INTEGER NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS evidence(
     id INTEGER PRIMARY KEY, task TEXT, tree_id TEXT, suite TEXT, fingerprint TEXT,
     tests INTEGER, result TEXT, created INTEGER)""",
@@ -193,7 +196,10 @@ def recycle(
 ) -> None:
     path = Path(item["path"])
     if (
-        actor != item["released_by"]
+        db.execute(
+            "SELECT 1 FROM events WHERE branch=? AND action='attach'", (item["branch"],)
+        ).fetchone()
+        or actor != item["released_by"]
         or item["recycled"]
         or path == repo.main
         or path.name != "work"

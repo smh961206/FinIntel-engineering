@@ -341,5 +341,6 @@
 | [ADR-337](ADR-337.md) | 本机多对话任务认领与资源排队 | accepted_scope_only |
 | [ADR-338](ADR-338.md) | 同机开发验收、集成、发布核对与交接 | accepted_scope_only |
 | [ADR-339](ADR-339.md) | 本机开发开工提示、遗留改动与只读看板 | accepted_scope_only |
+| [ADR-340](ADR-340.md) | 已有对话接入和旧工作树保护 | accepted_scope_only |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

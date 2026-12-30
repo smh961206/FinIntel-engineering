@@ -58,7 +58,7 @@ PRAGMA user_version=1;
 
 
 def git(*args: str) -> str:
-    return subprocess.check_output(["git", *args], text=True).rstrip("\n")
+    return subprocess.check_output(["git", "--no-optional-locks", *args], text=True).rstrip("\n")
 
 
 def owner() -> str:
@@ -231,6 +231,115 @@ class Registry:
         print(f"{args.task} {branch} {tree} 代次 {gen}", flush=True)
         git("worktree", "add", "-b", branch, str(tree), base)
 
+    def attach(self, args: argparse.Namespace) -> None:
+        """原执行者仅登记当前已存在的独立 Git 工作树，不创建或切换目录。"""
+        who = owner()
+        branch = git("branch", "--show-current")
+        if (
+            not branch
+            or branch != args.branch
+            or branch == "master"
+            or self.root == self.main
+            or self.main / "data" in self.root.parents
+            or not (self.root / ".git").is_file()
+            or (self.root / ".git").is_symlink()
+        ):
+            raise Blocked("仅原负责人可从已核对的独立分支工作树接入")
+        paths = sorted({scope(self.root, p) for p in args.write})
+        observe.warn(self.main, paths, exclude=self.root)
+        base = (
+            git("merge-base", "--all", "refs/heads/master", args.confirm_head)
+            if (args.confirm_head == git("rev-parse", "HEAD"))
+            else ""
+        )
+        if not base or len(base.splitlines()) != 1:
+            raise Blocked("提交已变化或共同基线不唯一，请核对完整 HEAD")
+        self.check_existing(branch, args.confirm_head)
+        with self.transaction() as db:
+            exists = db.execute(
+                "SELECT * FROM tasks WHERE branch=? OR tree=?", (branch, str(self.root))
+            ).fetchone()
+            if exists:
+                if (
+                    exists["owner"] == who
+                    and exists["task"] == args.task
+                    and exists["tree"] == str(self.root)
+                    and exists["branch"] == branch
+                    and exists["goal"] == args.goal
+                    and exists["issue"] == args.issue
+                    and json.loads(exists["paths"]) == paths
+                ):
+                    delivery.guard(db, exists)
+                    self.verify(exists)
+                    print("已登记", args.task, branch)
+                    return
+                raise Blocked("分支或工作树已有负责人，不接管")
+            if db.execute(
+                "SELECT 1 FROM deliveries WHERE branch=? OR path=?", (branch, str(self.root))
+            ).fetchone():
+                raise Blocked("已有交付记录，请沿用原流程")
+            conflicts(db, args.task, args.goal, args.issue, paths)
+            db.execute(
+                "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    args.task,
+                    who,
+                    secrets.token_hex(8),
+                    args.goal,
+                    args.issue,
+                    json.dumps(paths),
+                    str(self.root),
+                    branch,
+                    base,
+                    int(time.time()),
+                ),
+            )
+            row = db.execute("SELECT * FROM tasks WHERE task=?", (args.task,)).fetchone()
+            self.verify(row)
+            self.check_existing(branch, args.confirm_head)
+            delivery.event(db, row, who, "attach", args.confirm_head)
+            db.execute("DELETE FROM contacts WHERE thread=?", (who,))
+        print("已原地登记", args.task, branch, self.root)
+
+    def check_existing(self, branch: str, head: str) -> None:
+        info = git("worktree", "list", "--porcelain", "-z").split("\0\0")
+        entry = next((e.split("\0") for e in info if e.startswith(f"worktree {self.root}\0")), [])
+        if (
+            f"HEAD {head}" not in entry
+            or f"branch refs/heads/{branch}" not in entry
+            or any(v.startswith(("locked", "prunable")) for v in entry)
+            or git("ls-files", "--unmerged", "-z")
+        ):
+            raise Blocked("工作树已锁定、版本改变或有未解决冲突")
+        meta = Path(git("rev-parse", "--absolute-git-dir"))
+        if meta.parent != self.main / ".git/worktrees" or any(
+            (meta / f).exists()
+            for f in (
+                "index.lock",
+                "rebase-apply",
+                "rebase-merge",
+                "MERGE_HEAD",
+                "CHERRY_PICK_HEAD",
+                "REVERT_HEAD",
+                "sequencer",
+                "BISECT_START",
+            )
+        ):
+            raise Blocked("Git 正在操作或工作树来源不明，保留现场")
+
+    def contact(self, thread: str, state: str, receipt: str) -> None:
+        self.primary()
+        if not all(re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", s) for s in (thread, receipt)):
+            raise Blocked("仅登记脱敏对话和回执编号")
+        with self.transaction() as db:
+            if db.execute("SELECT 1 FROM tasks WHERE owner=?", (thread,)).fetchone():
+                raise Blocked("已有登记，按任务事实展示")
+            db.execute(
+                "INSERT OR REPLACE INTO contacts VALUES(?,?,?,?)",
+                (thread, state, receipt, int(time.time())),
+            )
+        print("已记录联系状态", thread[-8:], state)
+
     def resume(self, task: str) -> None:
         """仅补建因 Git 权限等原因未创建的工作树。"""
         self.primary()
@@ -240,6 +349,10 @@ class Registry:
             ).fetchone()
             if not row or os.path.lexists(row["tree"]):
                 raise Blocked("认领不匹配或已有工作现场，禁止覆盖")
+            if db.execute(
+                "SELECT 1 FROM events WHERE branch=? AND action='attach'", (row["branch"],)
+            ).fetchone():
+                raise Blocked("原地接入的目录不能通过补建恢复")
             branch = row["branch"]
             args = ["-b", branch, row["tree"], row["base"]]
             if git("branch", "--list", branch):
@@ -281,6 +394,7 @@ class Registry:
         changes = git("diff", "--name-only", "--no-renames", "-z", row["base"], "HEAD", "--")
         changes += git("diff", "--name-only", "--no-renames", "-z", row["base"], "--")
         changes += git("diff", "--cached", "--name-only", "--no-renames", "-z", row["base"], "--")
+        changes += git("diff", "--name-only", "--no-renames", "-z", "--")
         changes += git("ls-files", "--others", "--exclude-standard", "-z")
         for name in filter(None, changes.split("\0")):
             if not any(covers(p, scope(self.root, name)) for p in paths):
@@ -317,6 +431,7 @@ class Registry:
                 if git("status", "--porcelain", "--untracked-files=normal"):
                     raise Blocked("有未提交文件，保留认领和工作树")
                 delivery.release(db, row, git("rev-parse", "HEAD"))
+                db.execute("DELETE FROM contacts WHERE thread=?", (row["owner"],))
                 db.execute("DELETE FROM tasks WHERE task=?", (task,))
             else:
                 self.verify(row)
@@ -407,6 +522,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             p.add_argument("--goal", required=True)
             p.add_argument("--issue", default="")
         p.add_argument("--write", nargs="+", required=True)
+    p = sub.add_parser("attach")
+    p.add_argument("task", type=str.upper)
+    p.add_argument("--confirm-head", required=True)
+    p.add_argument("--branch", required=True)
+    p.add_argument("--goal", required=True)
+    p.add_argument("--issue", default="")
+    p.add_argument("--write", nargs="+", required=True)
+    p = sub.add_parser("contact")
+    p.add_argument("thread")
+    p.add_argument("--state", required=True, choices=("notified", "readonly", "conflict", "ended"))
+    p.add_argument("--receipt", required=True)
     sub.add_parser("resume").add_argument("task", type=str.upper)
     p = sub.add_parser("recover")
     p.add_argument("task", type=str.upper)
@@ -432,6 +558,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "LOCAL-" + hashlib.sha256(key(args.goal).encode()).hexdigest()[:10].upper()
                 )
             repo.claim(args)
+        elif args.action == "attach":
+            repo.attach(args)
+        elif args.action == "contact":
+            repo.contact(args.thread, args.state, args.receipt)
         elif args.action == "resume":
             repo.resume(args.task)
         elif args.action in ("run", "validate", "regress", "integrate"):
