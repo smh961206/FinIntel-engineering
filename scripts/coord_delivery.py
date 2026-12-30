@@ -86,7 +86,8 @@ def release(db: sqlite3.Connection, row: sqlite3.Row, head: str) -> None:
         if item["state"] != "merged" or head != item["head"]:
             raise Blocked("交付未合入或提交已改变，先核对队列")
         if db.execute(
-            "SELECT 1 FROM deployments WHERE delivery=? AND state='pending'", (item["id"],)
+            "SELECT 1 FROM deployments WHERE delivery=? AND state='pending'",
+            (item["id"],),
         ).fetchone():
             raise Blocked("发布结果未核对")
         db.execute("UPDATE deliveries SET released_by=? WHERE id=?", (row["owner"], item["id"]))
@@ -135,7 +136,8 @@ def manage(repo: Registry, args: argparse.Namespace, actor: str) -> None:
         if action in ("record", "recycle"):
             repo.primary()
             item = db.execute(
-                "SELECT * FROM deliveries WHERE id=? AND state='merged'", (args.delivery,)
+                "SELECT * FROM deliveries WHERE id=? AND state='merged'",
+                (args.delivery,),
             ).fetchone()
             if not item:
                 raise Blocked("没有对应的已合入版本")
@@ -192,7 +194,11 @@ def ancestor(root: Path, head: str, base: str) -> bool:
 
 
 def recycle(
-    repo: Registry, db: sqlite3.Connection, item: sqlite3.Row, actor: str, confirm: str | None
+    repo: Registry,
+    db: sqlite3.Connection,
+    item: sqlite3.Row,
+    actor: str,
+    confirm: str | None,
 ) -> None:
     path = Path(item["path"])
     if (
@@ -279,7 +285,9 @@ def report_count(path: Path) -> int:
     return len(cases)
 
 
-def snapshot(repo: Registry, tree: str, cmd: list[str], fd: int) -> tuple[int, int]:
+def snapshot(
+    repo: Registry, tree: str, cmd: list[str], fd: int, extra: tuple[int, ...] = ()
+) -> tuple[int, int]:
     with tempfile.TemporaryDirectory(prefix="coord-test-") as folder:
         temp = Path(folder)
         root = temp / "source"
@@ -297,7 +305,7 @@ def snapshot(repo: Registry, tree: str, cmd: list[str], fd: int) -> tuple[int, i
         rc = subprocess.run(
             argv,
             cwd=root,
-            pass_fds=(fd,),
+            pass_fds=(fd, *extra),
             check=False,
             env={**os.environ, "FININTEL_COORD_RUN": "1"},
         ).returncode
@@ -312,7 +320,12 @@ def snapshot(repo: Registry, tree: str, cmd: list[str], fd: int) -> tuple[int, i
 
 
 def validate(
-    repo: Registry, row: sqlite3.Row, args: argparse.Namespace, cmd: list[str], fd: int
+    repo: Registry,
+    row: sqlite3.Row,
+    args: argparse.Namespace,
+    cmd: list[str],
+    fd: int,
+    extra: tuple[int, ...] = (),
 ) -> int:
     if not any("{junit}" in a for a in cmd):
         raise Blocked("需通过 {junit} 生成当次 JUnit XML，未执行")
@@ -339,7 +352,8 @@ def validate(
     fingerprint = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
     with repo.transaction() as db:
         last = db.execute(
-            "SELECT * FROM evidence WHERE fingerprint=? ORDER BY id DESC LIMIT 1", (fingerprint,)
+            "SELECT * FROM evidence WHERE fingerprint=? ORDER BY id DESC LIMIT 1",
+            (fingerprint,),
         ).fetchone()
         if not regression and not args.fresh and last and last["result"] == "passed":
             if clean(repo.root) != head:
@@ -352,7 +366,7 @@ def validate(
             "VALUES(?,?,?,?,'pending',?)",
             (row["task"], tree, args.suite, fingerprint, int(time.time())),
         ).lastrowid
-    rc, count = snapshot(repo, tree, cmd, fd)
+    rc, count = snapshot(repo, tree, cmd, fd, extra)
     if clean(repo.root) != head or (
         regression and git(repo.main, "rev-parse", "refs/heads/master") != base
     ):
@@ -393,6 +407,9 @@ def integrate(repo: Registry, row: sqlite3.Row, confirm: int, fd: int) -> int:
         raise Blocked("主工作区存在在途修改或分支改变")
     current = git(main, "rev-parse", "HEAD")
     if current == base:
+        import coord_ci
+
+        coord_ci.merge_gate(repo, row, base)
         if ancestor(main, head, base):
             raise Blocked("候选已在主线，禁止重复合并")
         if git(main, "merge-tree", "--write-tree", base, head).splitlines()[0] != tree:
@@ -467,7 +484,11 @@ def reserve(repo: Registry, row: sqlite3.Row, args: argparse.Namespace) -> None:
 
 
 def record(
-    repo: Registry, db: sqlite3.Connection, item: sqlite3.Row, actor: str, args: argparse.Namespace
+    repo: Registry,
+    db: sqlite3.Connection,
+    item: sqlite3.Row,
+    actor: str,
+    args: argparse.Namespace,
 ) -> None:
     active = db.execute("SELECT * FROM tasks WHERE branch=?", (item["branch"],)).fetchone()
     if active:
@@ -488,7 +509,8 @@ def record(
     elif (
         args.stage == "accepted"
         and not db.execute(
-            "SELECT 1 FROM deployments WHERE delivery=? AND state='deployed'", (item["id"],)
+            "SELECT 1 FROM deployments WHERE delivery=? AND state='deployed'",
+            (item["id"],),
         ).fetchone()
     ):
         raise Blocked("未核实部署版本")
@@ -517,7 +539,9 @@ def options(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p = sub.add_parser("record")
     p.add_argument("delivery", type=int)
     p.add_argument(
-        "--stage", choices=("ci", "test", "deployed", "aborted", "accepted"), required=True
+        "--stage",
+        choices=("ci", "test", "deployed", "aborted", "accepted"),
+        required=True,
     )
     p.add_argument("--revision", required=True)
     p.add_argument("--proof", type=label, required=True)

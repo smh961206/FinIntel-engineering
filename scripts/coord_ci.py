@@ -1,0 +1,253 @@
+"""home-dev 协作。只使用与 CI 约定的状态和文件锁。"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import stat
+import subprocess
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import coord_delivery as delivery
+from coord_delivery import Blocked
+
+if TYPE_CHECKING:
+    import sqlite3
+    from collections.abc import Iterator
+
+    from coord import Registry
+
+STEPS = frozenset(
+    [
+        "isolation",
+        "uv",
+        "pnpm",
+        "ruff",
+        "format",
+        "mypy",
+        "scripts",
+        "backend",
+        "web-lint",
+        "web-format-check",
+        "web-typecheck",
+        "web-api-check",
+        "web-test",
+        "build",
+        "contracts",
+    ]
+)
+
+
+def enabled(repo: Registry) -> bool:
+    marker = repo.directory / "primary-home-dev"
+    if marker.is_symlink():
+        raise Blocked("主线标记异常")
+    return marker.is_file()
+
+
+def protected(branch: str) -> list[str]:
+    return ["--lock", "--reason", f"coord:{branch}"] if branch.startswith("task/") else []
+
+
+def check_file(path: Path, fd: int) -> None:
+    meta = os.fstat(fd)
+    if (
+        path.resolve() != path
+        or not stat.S_ISREG(meta.st_mode)
+        or meta.st_nlink != 1
+        or meta.st_uid != os.getuid()
+        or stat.S_IMODE(meta.st_mode) != 0o600
+        or not os.path.samestat(meta, path.lstat())
+    ):
+        raise Blocked("CI 文件归属、权限或位置异常")
+
+
+@contextmanager
+def worker_lock(repo: Registry, heavy: bool, deadline: float) -> Iterator[tuple[int, ...]]:
+    if not heavy or not enabled(repo):
+        yield ()
+        return
+    path = Path.home() / ".local/share/hs-ci/worker.lock"
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        fd = stream.fileno()
+        check_file(path, fd)
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise Blocked("完整 CI 占用重任务锁，超时未执行") from None
+                time.sleep(min(0.25, left))
+        check_file(path, fd)
+        yield (fd,)
+
+
+def last_ci() -> tuple[str, bool]:
+    path = Path.home() / ".local/share/hs-ci/last.json"
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
+        check_file(path, src.fileno())
+        try:
+            result = json.load(src)
+        except ValueError:
+            raise Blocked("CI 结果无法解析") from None
+    if not isinstance(result, dict) or not re.fullmatch(
+        "[0-9a-f]{40}", str(result.get("commit", ""))
+    ):
+        raise Blocked("缺少有效的 CI 版本")
+    steps = result.get("steps")
+    passed = (
+        result.get("state") == "PASS"
+        and isinstance(steps, dict)
+        and STEPS <= steps.keys()
+        and all(type(value) is int and value == 0 for value in steps.values())
+    )
+    return result["commit"], passed
+
+
+def merge_gate(repo: Registry, row: sqlite3.Row, base: str) -> None:
+    if not enabled(repo):
+        return
+    revision, passed = last_ci()
+    if not delivery.ancestor(repo.main, revision, base):
+        raise Blocked("CI 结果不属于当前主线")
+    if passed:
+        return
+    if not row["task"].startswith("CI-FIX-"):
+        raise Blocked("完整 CI 未通过，暂停普通合入")
+    # 只统计本次连续故障区间中已实际合入的修复。每次等待上次修复完整结果。
+    if base != revision:
+        raise Blocked("上一轮修复尚无结果")
+    with repo.transaction() as db:
+        recent = db.execute(
+            "SELECT task FROM deliveries WHERE state='merged' ORDER BY id DESC LIMIT 3"
+        ).fetchall()
+        if len(recent) == 3 and all(item["task"].startswith("CI-FIX-") for item in recent):
+            raise Blocked("已连续合入三次修复，需人工处理")
+
+
+def initial(item) -> bool:
+    # 仅兼容创建自动化本身的这一项已审核交付，不扩大历史树范围。
+    return (
+        item["task"] == "HS-07-08-CI1" and item["branch"] == "codex/hs-07-08-ci1-3d2a9838db16e482"
+    )
+
+
+def finish(repo: Registry, actor: str, number: int) -> None:
+    """从主目录定向回收已释放任务，不从同 SHA 或目录名推断归属。"""
+    repo.primary()
+    with repo.transaction() as db:
+        item = db.execute(
+            "SELECT * FROM deliveries WHERE id=? AND state='merged'", (number,)
+        ).fetchone()
+        if (
+            not item
+            or item["released_by"] != actor
+            or item["recycled"]
+            or not (item["branch"].startswith("task/") or initial(item))
+            or not enabled(repo)
+        ):
+            raise Blocked("仅限已释放的新任务，旧分支保留")
+        branch = item["branch"]
+        tree = Path(item["path"])
+        if (
+            tree.parent.parent != repo.directory / "worktrees"
+            or tree.resolve() != tree
+            or not initial(item)
+            and not re.fullmatch(
+                "task/" + re.escape(item["task"].lower()) + "-[a-f0-9]{16}", branch
+            )
+            or db.execute(
+                "SELECT 1 FROM tasks WHERE branch=? OR tree=?", (branch, str(tree))
+            ).fetchone()
+        ):
+            raise Blocked("仍有登记或目录来源异常")
+        try:
+            check_tree(repo, item, tree)
+            delivery.git(repo.main, "worktree", "unlock", str(tree))
+            try:
+                delivery.recycle(repo, db, item, actor, item["head"])
+            finally:
+                if tree.exists():
+                    delivery.git(
+                        repo.main,
+                        "worktree",
+                        "lock",
+                        "--reason",
+                        "coord:" + branch,
+                        str(tree),
+                    )
+            if delivery.git(repo.main, "rev-parse", "refs/heads/" + branch) != item["head"]:
+                raise Blocked("分支更新，保留分支")
+            delivery.git(repo.main, "branch", "-d", "--", branch)
+        except (Blocked, subprocess.SubprocessError, OSError) as e:
+            reason = str(e) if isinstance(e, Blocked) else "Git 或文件检查失败"
+            delivery.event(db, item, actor, "cleanup-deferred", reason)
+        else:
+            delivery.event(db, item, actor, "cleanup", item["head"] + " " + item["merged"])
+            print("已回收本次工作树及本地分支", item["head"], item["merged"])
+            return
+    raise Blocked(reason)
+
+
+def check_tree(repo: Registry, item: sqlite3.Row, tree: Path) -> None:
+    git = delivery.git
+    gd = Path(git(tree, "rev-parse", "--absolute-git-dir"))
+    expected = (
+        "HS-07-08-CI1 active 3d2a9838db16e482" if initial(item) else "coord:" + item["branch"]
+    )
+    if (
+        (gd / "locked").read_text().strip() != expected
+        or any(
+            (gd / name).exists()
+            for name in (
+                "index.lock",
+                "MERGE_HEAD",
+                "rebase-merge",
+                "rebase-apply",
+                "CHERRY_PICK_HEAD",
+                "REVERT_HEAD",
+                "sequencer",
+                "BISECT_START",
+            )
+        )
+        or not delivery.ancestor(repo.main, item["head"], item["merged"])
+        or not delivery.ancestor(repo.main, item["merged"], "master")
+        or git(
+            repo.main,
+            "for-each-ref",
+            "--format=%(upstream)",
+            "refs/heads/" + item["branch"],
+        )
+        or git(repo.main, "branch", "-r", "--list", "*/" + item["branch"])
+    ):
+        raise Blocked("外部锁、在途 Git 操作、远端引用或版本漂移，需人工核实")
+    for path in (tree, gd):
+        probe = subprocess.run(
+            ["lsof", "-t", "+D", str(path)], capture_output=True, timeout=5, check=False
+        )
+        if probe.returncode != 1 or probe.stdout or probe.stderr:
+            raise Blocked("占用或占用状态不明")
+
+
+@contextmanager
+def serial(repo: Registry) -> Iterator[None]:
+    """让合入和 GitHub 收尾共享同一把短期排他锁。"""
+    if not enabled(repo):
+        yield
+        return
+    fd = os.open(repo.directory, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise Blocked("主线正在合并或同步，请稍后重试") from error
+        yield
+    finally:
+        os.close(fd)

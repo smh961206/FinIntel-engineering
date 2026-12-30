@@ -23,6 +23,14 @@
 - **合入 master 后必须删除分支。** home-dev 开发库的所有非 `master` 分支均适用。负责人在交付收尾、解除占用后立即按[合入后删除分支](docs/development/coord-p2.md#合入后删除分支)逐个删除并核验，无需再次申请删分支。仍在使用或无法确认安全时，保留现场并报告分支、阻塞和解除条件，由负责人解除阻塞后补删。禁止强删，删除分支不授权删除工作树。
 - 发布仍须单独授权。run 的 deploy 入口须绑定交付号、服务和实际基线，使用原门禁及发布锁，实际结果按尝试号 record，结果不明先核对。handoff 冻结归属，确认停止后才能 recover。recycle 默认预览，仅在用户明确批准清理、原负责人确认安全且已合入并释放时逐个回收，不批量处理旧树。
 
+### home-dev 新任务与 CI（HS-07/08-CI1）
+
+- 仅 master 永久保留。新任务经 start 创建 task/* 和 Git 保护锁，每个任务一个工作树，登记文件单写，禁止按提交相同或已包含批量清理。旧树与外部 attach 保留原流程。使用主目录解释器与主目录 scripts/coord.py，见[非生产操作说明](docs/development/HS-07-08-CI1.md)。
+- 普通交付在授权范围内由 Codex 自动执行 verify、validate、submit、最新合并树 regress 和队首 integrate --confirm，核对两个 SHA。录制核心、权限、安全、数据或迁移等高风险项先取得对应明确批准。主线完整 CI 失败暂停普通合入和晋级。只用 CI-FIX- 前缀处理对应失败，每次等结果，连续失败三轮停止并报告，禁止改名放行。
+- 仅本次新建且已合入、无发布待核销、干净、无占用的 task/*，原负责人完成 release 后通过收尾工具调用 finish，仅在公开阻塞时单独执行本地 finish。本条仅授权该范围定向收尾。异常记录并保留，禁止强删。远端须另核归属、权限和完整 SHA 条件，不因本地成功删除远端。
+- 定时 CI 合并普通等待版本，按固定提交验证。重任务、构建与 Fake TEST 均复用现有 worker.lock。仅完整通过的当前主线可进入独立 Fake。已锁定、忙碌、实际版本未知或依赖不符均保留 TEST。保留原验收版本和回退点。禁止 CI 自动访问或发布生产。
+- 按[GitHub 收尾说明](docs/development/HS-07-08-CI1.md)审查全部未公开提交，包含中间版本和作者信息。未解决的敏感风险、真实凭据、个人敏感信息均阻止外发。范围确认后由 Mac 责任 Codex 在 release 后立即运行已核验的 coord_publish.py，串行执行 finish、仅快进指定 GitHub master、双端回读和记账。不推任务分支、标签，不强推。只执行本地 finish 时仍须记待推。推送不授权任何生产操作。
+
 ## macOS 本机浏览器测试
 
 - 在 macOS 上使用 Codex 时，凡需启动本机 Chrome 或 Chromium 的测试，首次执行就为该条浏览器命令申请沙箱外运行（`sandbox_permissions="require_escalated"`）。包括无头 Playwright、临时脚本、`apps/web/scripts/check_ui.sh`、单页验收及间接启动浏览器的 pytest 用例。普通构建、静态检查和不启动浏览器的测试仍在默认环境执行。
