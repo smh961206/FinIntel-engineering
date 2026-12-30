@@ -8,7 +8,8 @@ home_server_delivery:
   status: in_progress
   scope: 双端增量恢复、Linux 音频和分页回归、TEST 保护与生产准入。合入和实际运行分别核验。
   pending: 核对最新远端全套 CI、候选 TEST、主线交接、恢复和生产切换证据。
-  evidence: [docs/development/HS-01-12.md, docs/adr/ADR-HS-01-12.md]
+  evidence: [docs/development/HS-01-12.md, docs/adr/ADR-342.md]
+  handoff: 5e39bb5e 三端树已对齐，Fake TEST 加密机外备份和临时 PG17 恢复通过。开发及生产切换仍待验。
 home_server_storage:
   id: HS-STORAGE-01
   status: in_progress
