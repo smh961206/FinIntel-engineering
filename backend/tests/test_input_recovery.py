@@ -16,8 +16,48 @@ import pytest
 from finintel.db.models import RecordingRun
 from finintel.recording.lease import Ticket
 from finintel.recording.session import Session
-from finintel.recording.supervisor import RecorderSupervisor, TrialStream
+from finintel.recording.supervisor import RecorderSupervisor, TrialStream, _identity
 from finintel.recording.tail import verify_tail
+
+
+@pytest.mark.parametrize(
+    ("target", "failure"),
+    [
+        (42, ProcessLookupError),
+        (42, FileNotFoundError),
+        (42, PermissionError),
+        (1, ProcessLookupError),
+        (1, FileNotFoundError),
+        (42, None),
+    ],
+)
+def test_process_identity_stat(
+    monkeypatch: pytest.MonkeyPatch, target: int, failure: type[OSError] | None
+) -> None:
+    def read_stat(path: Path) -> str:
+        if path == Path(f"/proc/{target}/stat") and failure is not None:
+            raise failure
+        return f"{path.parent.name} (ffmpeg) S " + "0 " * 18 + "123"
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "exists", lambda path: path == Path("/proc/self/ns/pid"))
+        patch.setattr("os.readlink", lambda _: "pid:[fixture]")
+        patch.setattr(Path, "read_text", read_stat)
+        if failure is not None and (target == 1 or failure is PermissionError):
+            with pytest.raises(failure):
+                _identity(42, "capture")
+            return
+        info = _identity(42, "capture")
+    expected: dict[str, int | str] = {
+        "pid": 42,
+        "pgid": 42,
+        "marker": "capture",
+        "pid_namespace": "pid:[fixture]",
+        "pid1_start_ticks": 123,
+    }
+    if failure is None:
+        expected["start_ticks"] = 123
+    assert info == expected
 
 
 class Store:
