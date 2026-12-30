@@ -38,3 +38,13 @@
 双方确认通道为宿主固定 VM ID 的 Hyper-V Socket 49092 和独立双向 TLS 1.3。来宾只读本地状态枚举，30 秒查一次，只发变更。固定命令为 wsl.exe -d Ubuntu-24.04 -u hsdev --exec /usr/bin/python3 -I -B /home/hsdev/.local/share/hs09-prod/receive.py events。无返回正文，UTF-8 仅 ASCII 子集，每条 LF 结束，含换行最多 256 字节，仅 ts、service、status。时间为 UTC 整秒且与接收时间相差不超过 120 秒。枚举见上。拒绝重复键、额外字段、转义和倒序，同状态去重，突发上限 20 条、每秒补回 2 条。只输出新状态，容器重启后在内存重建去重表。现有 Dozzle 只读代理只需看到 WSL 本地 hs-prod-events，拒绝新建网络及管理接口。
 
 scripts/hs09_events/receiver.sh smoke 使用隔离临时容器，校验合成 gateway unknown、重复事件及额外 message 拒绝并只删除本次临时对象。生产模式 events 仅在协调锁、WSL 专属 deploy.lock 和来宾核验就绪后执行，Docker Rootless、无网络、只读根、非 root、禁额外能力，专属目录及 2 × 1 MiB 日志上限。本次无数据库迁移。回退先停新增转送，核对容器 ID、挂载和归属，仅撤销该接收器及新增目录，保持其他服务不变。实际部署、合成正反例和来宾验收按 P2 history HS-09-EVENTS 分开核销。
+
+## HS-09-BESZEL · 主机指标
+
+2026-12-30。Dozzle 状态事件已独立验收接收链路，未实测登录后界面。指标使用独立交付和专用通道。用户已确认持有 Hub 机外备份，未读取内容或试还原。允许主机名、系统与内核版本、CPU 型号与容量，以及 CPU、内存、磁盘和网络指标。禁止查看业务、凭据、容器、日志和探测网络。
+
+本轮搜索 GitHub agent-connect、Sec-Websocket-Accept。对照 [Beszel 0.21.2 连接校验](https://github.com/henrygd/beszel/blob/c97759f0ca4badc824ab0ff43f1571cc3c8f3a72/internal/hub/agent_connect.go#L139-L149)及[集成测试](https://github.com/henrygd/beszel/blob/c97759f0ca4badc824ab0ff43f1571cc3c8f3a72/internal/hub/agent_connect_test.go#L770)、[Gorilla v1.5.3 握手](https://github.com/gorilla/websocket/blob/v1.5.3/client.go#L390-L417)及[压缩测试](https://github.com/gorilla/websocket/blob/v1.5.3/client_server_test.go#L753)。通用客户端可协商扩展，现有事件接收器只允许枚举文本。保留两端官方 WebSocket 实现，独立标准流适配只用 Python 标准库，不复制第三方实现或添加依赖。
+
+- 须由用户在已登录的 Hub 创建单个系统。专属注册材料仅进入本机受保护的配对程序，禁止通用令牌、数据库直写和命令行传密。不得复制安装命令到对话。
+- 独立受限通道只启动固定的 receive.py metrics，无 TCP 监听。WSL 先检查完整握手，仅重建固定 Agent 路径，不转发 Cookie、授权头、代理头、附加请求或压缩。校验升级回执后透传标准流。WSL 不解析二进制帧，来宾侧必须独立限制请求为主机采样、指纹绑定与必要心跳关闭，限制出站和访问权限，禁止 SSH 和 Docker。
+- 合成回归使用 scripts/test_hs09_metrics.py。部署须重新核对独立恢复点、保护和在途状态、协调及来宾锁。仅新增受限指标接收及配套设施，禁止触碰原事件和业务服务。失败时先停新增转送和 Agent，校验归属与摘要后仅撤本轮增量。单节点由原管理员在界面核实后处理，不恢复整库，不改现有系统。离线结果、接通和真实指标可见性在 P2 分开核销。

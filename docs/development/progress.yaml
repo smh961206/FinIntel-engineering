@@ -21,7 +21,7 @@ home_server_monitoring:
   id: HS-09-PROD
   status: in_progress
   scope: HS-09-EVENTS 已确认专用通道与三字段白名单，WSL 侧离线 4 组及临时容器合成正反例通过。生产部署与验收按 P2 history 核实。
-  pending: Dozzle 需独立窗口、锁及保护复核后联验。Beszel 尚待独立节点授权入口、恢复点和最小指标复核。
+  pending: 事件接收链路已验，登录后界面待验。HS-09-BESZEL 指标接收器通过 6 组合成测试，专用配对、实际接通和指标展示须独立验收。
   evidence: [docs/development/HS-09-PROD.md]
 home_server_storage:
   id: HS-STORAGE-01
