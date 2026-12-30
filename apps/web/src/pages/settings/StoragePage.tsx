@@ -124,7 +124,7 @@ function Disk({ data }: { data: ApiSchemas["SystemOverview"] }) {
     <div className="surface-panel divide-y divide-border">
       <div className="space-y-3 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[15px] font-semibold">录制盘</h3>
+          <h3 className="text-sm font-semibold">录制盘</h3>
           {space && (
             <span className="text-xs text-secondary">总容量 {formatBytes(space.total)}</span>
           )}

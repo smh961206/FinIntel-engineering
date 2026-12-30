@@ -12,9 +12,9 @@ export function SectionTitle({
   children?: ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+    <header className="flex min-h-8 flex-wrap items-center justify-between gap-x-2 gap-y-1">
       <div className="min-w-0">
-        <h2 className="text-xl font-semibold tracking-tight text-ink">{title}</h2>
+        <h2 className="text-sm font-semibold text-ink">{title}</h2>
         {sub && <p className="mt-1 text-xs leading-5 text-secondary">{sub}</p>}
       </div>
       {children}
@@ -34,7 +34,7 @@ export function SettingGroup({
     <section className="min-w-0">
       {title && (
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[15px] font-semibold">{title}</h3>
+          <h3 className="text-sm font-semibold">{title}</h3>
           {action}
         </div>
       )}
@@ -58,10 +58,10 @@ export function SettingRow({
   leading?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-14 min-w-0 items-center gap-3 px-3 py-3.5 @md:px-4">
+    <div className="flex min-h-14 min-w-0 items-center gap-3 px-3 py-3 @md:px-4">
       {Icon && (
         <span className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent @sm:flex">
-          <Icon className="size-[18px]" aria-hidden />
+          <Icon className="size-4" aria-hidden />
         </span>
       )}
       {leading}
@@ -158,7 +158,7 @@ export function StatusMessage({
       )}
     >
       <Icon
-        className={cn("mt-0.5 size-[18px] shrink-0", ok ? "text-success" : "text-warning")}
+        className={cn("mt-0.5 size-4 shrink-0", ok ? "text-success" : "text-warning")}
         aria-hidden
       />
       <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">

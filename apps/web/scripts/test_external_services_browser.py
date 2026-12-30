@@ -511,13 +511,31 @@ def verify(browser: Browser, width: int, height: int) -> None:
     live = nav.get_by_role("link", name="直播自动处理")
     toggle = nav.get_by_role("button")
     expect(page.get_by_role("region", name="服务与密钥")).to_be_visible()
+    title = page.get_by_role("heading", name="系统设置", level=1)
+    # 与同一视口下未受设置布局影响的公共页头比较，避免本页单独覆盖字号。
+    assert title.evaluate("""heading => {
+      const header = heading.closest('.page-header');
+      const reference = header.cloneNode(true);
+      document.body.append(reference);
+      const size = getComputedStyle(reference.querySelector('h1')).fontSize;
+      reference.remove();
+      return getComputedStyle(heading).fontSize === size;
+    }""")
+    expect(title.locator("svg")).to_have_css("width", "20px")
+    assert title.evaluate("el => !el.closest('.surface-panel')")
     compact = toggle.is_visible()
     if width >= 1200:
         assert not compact
+        expect(title).to_have_css("font-size", "24px")
     if width <= 390:
         assert compact
     if compact:
         expect(toggle).to_have_attribute("aria-expanded", "false")
+        heading = title.bounding_box()
+        button = toggle.bounding_box()
+        assert heading is not None and button is not None
+        assert heading["x"] + heading["width"] <= button["x"]
+        assert button["y"] <= heading["y"] < button["y"] + button["height"]
         expect(live).not_to_be_visible()
         toggle.click()
         external.focus()
@@ -535,8 +553,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
         panel = page.get_by_role("region", name="服务与密钥").bounding_box()
         assert menu is not None
         assert panel is not None
-        assert 180 <= menu["width"] <= 208
-        assert menu["x"] + menu["width"] < panel["x"]
+        assert menu["width"] == 192
+        assert menu["x"] + menu["width"] + 16 == panel["x"]
+        header = page.locator(".page-header").bounding_box()
+        assert header is not None
+        assert header["x"] == menu["x"]
+        assert header["x"] + header["width"] == panel["x"] + panel["width"]
+        assert header["y"] + header["height"] + 20 == panel["y"]
+        assert menu["y"] == panel["y"]
     expect(external).to_have_attribute("aria-current", "page")
     expect(status).to_be_visible()
     expect(nav.get_by_role("link")).to_have_text(
@@ -654,11 +678,17 @@ def verify(browser: Browser, width: int, height: int) -> None:
         assert dialog.evaluate("""el => [...el.querySelectorAll('[data-dialog-section]')]
           .every(section => section.scrollWidth <= section.clientWidth + 1)"""), actual
         assert actual == [
-            width if width < 640 else min(width, desktop_width),
+            width - 16 if width < 640 else min(width - 16, desktop_width),
             height,
         ], actual
 
     check_size(672)
+    if width < 640:
+        # 右侧抽屉保留 16px 蒙层，点按后还焦，再次打开仍可用 Esc 退出。
+        page.mouse.click(8, height // 2)
+        expect(asr).to_be_focused()
+        asr.click()
+        expect(rate).to_have_value(previous_rate)
     page.keyboard.press("Escape")
     page.get_by_role("button", name="DeepSeek 管理密钥", exact=True).click()
     expect(page.get_by_label("DeepSeek API Key")).to_have_attribute("type", "password")
@@ -845,6 +875,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(
         page.get_by_text("已登记媒体", exact=False)
     ).to_contain_text("420.0 GiB")
+    for label, level in (("存储与备份", 2), ("录制盘", 3), ("备份", 3)):
+        expect(page.get_by_role("heading", name=label, exact=True, level=level)).to_have_css(
+            "font-size", "14px"
+        )
     capture("storage")
     page.get_by_text("保留规则", exact=True).click()
     expect(page.get_by_text("音视频保留 7 天", exact=False)).to_be_visible()
