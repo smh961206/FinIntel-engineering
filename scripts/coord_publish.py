@@ -64,6 +64,12 @@ def read_master(git, url):
     return remote[0]
 
 
+def fetch_base(git, url, base):
+    # 并行分支可能从更早的公开提交分出，完整导入指定基线的可达历史。
+    git("fetch", "--no-tags", url, base)
+    require(git("rev-parse", "FETCH_HEAD") == base, "基线不一致")
+
+
 def send(git, url, base, head, confirm):
     git("merge-base", "--is-ancestor", base, head)
     git("fsck", "--connectivity-only", "--no-dangling", head)
@@ -198,8 +204,7 @@ def relay(number, base, head):
 
         git("init", "--bare", "--initial-branch=master")
         require(read_master(git, TARGET) in (base, head), "目标版本已变化")
-        git("fetch", "--no-tags", "--depth=1", TARGET, base)
-        require(git("rev-parse", "FETCH_HEAD") == base, "基线不一致")
+        fetch_base(git, TARGET, base)
         cmd = (
             'cd ~/src/FinIntel-engineering && test "$(git rev-parse HEAD)" = '
             + head
