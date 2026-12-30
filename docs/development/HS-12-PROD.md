@@ -49,3 +49,11 @@
 - 两份 Git 历史副本保留基线 c4479e05 和 109 个分支主线外提交。旧指针仅作归档。Mac 用户库下的 `Application Support/HomeServer-FinIntel/` 中，`backups/MAC-FINAL-20261230` 保存独立回退资料，`HS12-20261230/Mac-worktrees-removed.jsonl` 记录本次清理。恢复须先保护在途和录制、核对增量与费用，禁止双录。
 - Docker Desktop 官方卸载器退出 0，已按用户决定删除旧虚拟磁盘及其中 3 个卷，清理应用、用户配置与缓存。保留 OrbStack 独立提供的命令和上下文。
 - 退役后正式 HTTPS 首页证书验证通过、HTTP 200，TEST 首页 200，home-dev 可达。Windows 20:18 记录为 10 项运行、采集器未重启。抖音会话待验证，直播监控 UNKNOWN 继续按保护处理。未操作生产服务。密码登录、自然实播及长稳仍单列验收。
+
+## HS-12-SSE · 8446 验证画面流
+
+交付 21 已恢复首页和匿名会话，未覆盖本人验证流。应用 3cc87729 的 `apps/web/src/api/handoffStream.ts` 在读取事件前校验 MIME 和精确的 `Cache-Control: no-store`。后端 `main.py` 对授权响应提供该值。Windows 8446 中转把值统一改为 `private, no-store`，离线重现客户端拒绝。此差异能解释连接建立后立即退出，不能替代实际本人验证。
+
+用户单独授权 Windows 原运维侧只修复 8446 的授权交接流。仅成功的 GET /api/v1/auth-sessions/{UUID}/handoff 且响应为 text/event-stream 时，保留单一 no-store 和实时逐帧刷新。其他 SSE、普通 JSON、错误响应保持原策略。继续校验本人、Host、Origin、租约和独立 Cookie，不缓存、记录、重复触发或重放授权内容。
+
+离线验证真实合成事件在结束前可见、取消释放、同路径非流和其他路径保持原策略。独立锁内复查现场、旧版回退点、全部保护、无在途交接和入口空闲。仅独立中转可切换，若不能排除影响采集或续租则停止。不得重启业务容器。核销按 P2 history HS-12-SSE，匿名与离线验收不代替本人验证。HS-09-PROD 仍有独立门禁。

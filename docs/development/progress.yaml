@@ -8,7 +8,7 @@ home_server_delivery:
   status: in_progress
   scope: 双端增量恢复、Linux 音频和分页回归、TEST 保护与生产准入。合入和实际运行分别核验。
   production_restore: HS-12-GATEWAY，交付 19 已部署。PG 299 项统计一致，媒体 15867 个文件和 7853 条 ready 均已回读验证。生产 10 项运行。
-  pending: 8446 入口独立验收按 HS-12-GATEWAY 的 P2 记录核销。Mac 退出另核，未验前不删除。无人登录、自然实播、权限及长稳并行观察，禁止双录。
+  pending: 交付 21 入口已验，22 核销 Mac 退出。HS-12-SSE 验证流协议与本人实际验证分别核销。无人登录、自然实播及长稳另验，禁止双录。
   evidence: [docs/development/HS-01-12.md, docs/development/HS-07-08.md, docs/adr/ADR-342.md, docs/adr/ADR-343.md, docs/development/HS-12-PROD.md, docs/adr/ADR-344.md]
   handoff: 交付 13 的 0c224638 三端对齐，CI 15 步通过，后端跳过 465 项。独立 Fake TEST 迁移、重启、Web 回退和测试库加密机外恢复通过。HS-Prod 基础环境可用。交付 15 的 c4479e05 将开发主线和唯一协调库交接至 home-dev，Mac 保留旧树及生产，首个远端交付见 HS-08-VERIFY。
 home_server_monitoring:
