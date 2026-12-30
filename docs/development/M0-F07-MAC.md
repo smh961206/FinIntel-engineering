@@ -17,3 +17,11 @@
 3. 分别验收 HTTPS 证书、页面、匿名会话和跨设备访问。入口使用 Mac 的完整 MagicDNS 名，客户端需属于同一 Tailscale 用户且策略允许 TCP 443。每个浏览器单独用 FinIntel 密码登录。停用按 ADR-341，先核实目标再使用 tailscale serve --https=443 off，保留原服务、数据和全局证书设置。
 
 2026-12-30 独立树经 coord.py run --resource unit 运行 python -B -m pytest -q -x scripts/test_mac_tailnet.py，使用本机 Web 镜像 2f765eba52e4 的 NGINX 和假后端，13 项通过，退出 0。包含拒绝错误身份、来源、主机与公网标识，转发 CSRF 和 Range，移除代理头及 Cookie 属性。Ruff、mypy 通过。合并回归与实际发布分别查 coord.py evidence 和 queue M0-F07-MAC。离线结果不覆盖真实证书、跨设备登录、SSE 和回放。
+
+## M0-F07-SERVE · 2026-12-30 访问核验
+
+交付 4（e93aad0d）合并树 13 项通过。第一次发布仅上线回环网关。网关使用模拟 Serve 请求头访问实际 Web，设置页和静态脚本 200，匿名会话要求登录，Cookie 同时有 Secure、HttpOnly、SameSite=Strict，未登录读取博主返回 401，其他来源及缺身份 403，错误主机 421。两次发布前的 Web 录制门禁均未见受保护对象，两次操作前后原九服务摘要相同。未切换生产、录制器或原 Web。
+
+第二次发布时客户端报告未启用 Serve，等待管理员确认超时。随后核实 Serve 配置为空，按 aborted 登记。Mac 的完整主机名经 MagicDNS 解析成功，但 curl 直连 443 失败，原回环地址仍为 200。网关已运行不能证明 HTTPS 可用。
+
+管理员须在[组网 DNS 页](https://login.tailscale.com/admin/dns)启用 HTTPS Certificates，确认设备域名进入证书透明度日志。也可使用本机 Serve 提示的官方启用页。无需 Funnel。签发前后分别核对 tailscale status --json 中的 CertDomains、tailscale serve status 和原入口。账号批准只解除证书前置，仍须在当前合入版本执行第二步发布。验证时保留系统证书校验，核对登录页和受保护 API、跨设备登录及回放。禁止将应用密码或其他设备会话转入检查脚本。不同设备的 TEST 访问另见[家庭服务器验收](M0-03/home-test.md)。

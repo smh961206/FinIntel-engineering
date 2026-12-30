@@ -1134,7 +1134,16 @@ tasks:
   M0-F07:
     status: passed
     history: docs/history/progress/M0-F07.yaml
+    personal_tailnet:
+      status: blocked
+      scope: M0-F07-SERVE，2026-12-30。原本机验收保留。Mac 网关交付 4 回环通过，组网 443 未启用。家庭服务器 TEST 原隧道可用。
+      pending: 管理员启用 HTTPS 后分别发布 Serve，再实测受限设备访问、鉴权及流式请求。
     evidence:
+      - docs/adr/ADR-341.md
+      - docs/development/M0-F07-MAC.md
+      - docs/development/M0-03/home-test.md
+      - deploy/tailnet/nginx.conf
+      - scripts/test_mac_tailnet.py
       - docs/adr/ADR-035.md
       - docs/development/M0-hardening/report.md
       - compose.yaml
