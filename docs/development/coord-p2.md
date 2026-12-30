@@ -2,6 +2,10 @@
 
 2026-12-30 用户授权第二阶段。验收目标是避免重复离线验证，基于当前主线协调集成与发布，断点可追溯且回收不触碰未交付现场。沿用 [P1 操作边界](coord.md)，不把工具任务记作产品 73 项的进度。
 
+## home-dev 增量
+
+[HS-07/08-CI1](HS-07-08-CI1.md) 适用于后续新建 task/*。按原流程 release 后，由 GitHub 收尾工具调用 finish，仅处理本人新建且满足保护条件的任务。新旧目录禁止按分支祖先关系批删。Fake 版本锁、重任务锁和失败阻断见该说明。其他仓库和历史树保持原流程。
+
 ## 定案前 GitHub 调查
 
 2026-12-30 以 `cache in:name org:actions`、`git in:name org:git`、`merge queue bors` 搜索。选取直接覆盖缓存匹配、合并冲突和安全移除的官方实现，未选择依赖托管平台事件和远端权限的机器人。
@@ -39,7 +43,7 @@ V=/Users/shenminghui/FinIntel-engineering/backend/.venv/bin/python
 ### 集成与发布
 
 1. 在任务树执行 `submit`，以交付号排队。只有队首可 regress，必须使用同样的四项标签及 JUnit 参数。始终重跑合并树。主线推进后重新 regress。候选提交改变时先 withdraw，再 submit。未完成的队首由原负责人撤回或交接，不抢占。
-2. 确认已有对应合入权限，在任务树执行 `integrate --confirm 交付号`。复查主线、工作区、队首和回归结果，使用 Git merge-tree 生成的树及两个父提交创建本地合并提交，以 ff-only 更新 master。冲突、主线漂移、已有跟踪文件修改时停止，不做清理或覆盖。Git 成功但登记前中断时，原样核对两个父提交和树才可补登记。Git 主线合入单独排队，P2 禁止将任意命令作为 run 的 merge 入口。不推送。
+2. 确认已有对应合入权限，在任务树执行 `integrate --confirm 交付号`。复查主线、工作区、队首和回归结果，使用 Git merge-tree 生成的树及两个父提交创建本地合并提交，以 ff-only 更新 master。冲突、主线漂移、已有跟踪文件修改时停止，不做清理或覆盖。Git 成功但登记前中断时，原样核对两个父提交和树才可补登记。Git 主线合入单独排队，P2 禁止将任意命令作为 run 的 merge 入口。integrate 只更新本地主线，公开推送由审核后的独立收尾步骤执行。
 3. CI、隔离 TEST 和真实验收各自核对后从主目录执行 `record 交付号 --revision 完整合入提交 --stage ci|test|accepted --proof 脱敏证据标识`（阶段三选一）。登记仅代表负责人提供了该证据，工具不访问外部系统判断内容。未登记部署不能登记真实验收。
 4. 仅已单独获准的发布使用任务树的 `run --resource deploy --delivery 交付号 --target 环境及服务 --baseline 现场版本摘要 -- 已审核发布入口及其参数`。执行前写入 pending，只准最新合入版本。入口须使用 COORD_REVISION、COORD_TARGET、COORD_BASELINE 核查实际目标，不直接发布任务树内容。工具无法代替[发布锁](R1.md#并行开发与本轮交付核对)、逐服务录制门禁、Worker 交接及真实基线比较，入口不能保证这些要求时停止。即便命令失败，也需先核查现场，禁止盲重试。
 5. 原负责人在主目录以 record 的相同版本、证据参数和 `--stage deployed --attempt 尝试号` 核销实际切换，确认完全未生效时用 aborted。结果未知保留 pending，阻止下一次发布和该任务释放。已登记的同版本同目标拒绝重复发布。无需发布的开发交付合入后直接 release，保留目录和分支。

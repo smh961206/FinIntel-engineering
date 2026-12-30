@@ -19,7 +19,9 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
+import coord_ci as ci
 import coord_delivery as delivery
+import coord_fake as fake
 import coord_observe as observe
 from coord_delivery import Blocked
 
@@ -212,7 +214,8 @@ class Registry:
                 return
             who = owner()
             gen = secrets.token_hex(8)
-            branch = f"codex/{args.task.lower()}-{gen}"
+            prefix = "task" if ci.enabled(self) else "codex"
+            branch = f"{prefix}/{args.task.lower()}-{gen}"
             # WSL 临时目录可能在关机后清空。交接后任务树与主仓库同盘持久化。
             parent = None
             if (self.directory / "primary-home-dev").is_file():
@@ -238,7 +241,7 @@ class Registry:
             )
         # Git 失败也保留认领和潜在文件。禁止自动清理或重复建树。
         print(f"{args.task} {branch} {tree} 代次 {gen}", flush=True)
-        git("worktree", "add", "-b", branch, str(tree), base)
+        git("worktree", "add", *ci.protected(branch), "-b", branch, str(tree), base)
 
     def attach(self, args: argparse.Namespace) -> None:
         """原执行者仅登记当前已存在的独立 Git 工作树，不创建或切换目录。"""
@@ -284,7 +287,8 @@ class Registry:
                     return
                 raise Blocked("分支或工作树已有负责人，不接管")
             if db.execute(
-                "SELECT 1 FROM deliveries WHERE branch=? OR path=?", (branch, str(self.root))
+                "SELECT 1 FROM deliveries WHERE branch=? OR path=?",
+                (branch, str(self.root)),
             ).fetchone():
                 raise Blocked("已有交付记录，请沿用原流程")
             conflicts(db, args.task, args.goal, args.issue, paths)
@@ -359,7 +363,8 @@ class Registry:
             if not row or os.path.lexists(row["tree"]):
                 raise Blocked("认领不匹配或已有工作现场，禁止覆盖")
             if db.execute(
-                "SELECT 1 FROM events WHERE branch=? AND action='attach'", (row["branch"],)
+                "SELECT 1 FROM events WHERE branch=? AND action='attach'",
+                (row["branch"],),
             ).fetchone():
                 raise Blocked("原地接入的目录不能通过补建恢复")
             branch = row["branch"]
@@ -368,7 +373,7 @@ class Registry:
                 if git("rev-parse", "refs/heads/" + branch) != row["base"]:
                     raise Blocked("已有分支改变，保留现场")
                 args = [row["tree"], branch]
-        git("worktree", "add", *args)
+        git("worktree", "add", *ci.protected(branch), *args)
 
     def mine(self, db: sqlite3.Connection) -> sqlite3.Row:
         row = db.execute(
@@ -477,12 +482,14 @@ class Registry:
                     if (
                         current["generation"] != row["generation"]
                         or not db.execute(
-                            "SELECT 1 FROM jobs WHERE task=? AND ticket=?", (row["task"], ticket)
+                            "SELECT 1 FROM jobs WHERE task=? AND ticket=?",
+                            (row["task"], ticket),
                         ).fetchone()
                     ):
                         raise Blocked("归属或排队记录变化")
                     ahead = db.execute(
-                        "SELECT count(*) FROM jobs WHERE pool=? AND ticket<?", (pool, ticket)
+                        "SELECT count(*) FROM jobs WHERE pool=? AND ticket<?",
+                        (pool, ticket),
                     ).fetchone()[0]
                     if ahead < limit:
                         self.verify(current)
@@ -492,28 +499,35 @@ class Registry:
                 if remaining <= 0:
                     raise Blocked("资源忙，等待超时，未执行命令")
                 time.sleep(min(remaining, 0.5))
-            if args.action in ("validate", "regress"):
-                return delivery.validate(self, row, args, cmd, stream.fileno())
-            if args.action == "integrate":
-                return delivery.integrate(self, row, args.confirm, stream.fileno())
-            if args.resource == "merge":
-                raise Blocked("主线合入请使用 submit、regress、integrate")
-            env = {**os.environ, "FININTEL_COORD_RUN": "1"}
-            if args.resource == "deploy":
-                delivery.reserve(self, row, args)
-                env.update(
-                    COORD_REVISION=args.revision,
-                    COORD_TARGET=args.target,
-                    COORD_BASELINE=args.baseline,
-                )
-            # 父进程意外退出时，继承描述符的前台子进程继续持锁。
-            code = subprocess.run(
-                cmd,
-                check=False,
-                pass_fds=(stream.fileno(),),
-                env=env,
-            ).returncode
-            return code if code >= 0 else 128 - code
+            with ci.worker_lock(self, pool == "heavy", deadline) as extra:
+                with self.transaction() as db:
+                    current = self.mine(db)
+                    if current["generation"] != row["generation"]:
+                        raise Blocked("等待期间任务归属变化")
+                    self.verify(current)
+                if args.action in ("validate", "regress"):
+                    return delivery.validate(self, row, args, cmd, stream.fileno(), extra)
+                if args.action == "integrate":
+                    with ci.serial(self):
+                        return delivery.integrate(self, row, args.confirm, stream.fileno())
+                if args.resource == "merge":
+                    raise Blocked("主线合入请使用 submit、regress、integrate")
+                env = {**os.environ, "FININTEL_COORD_RUN": "1"}
+                if args.resource == "deploy":
+                    delivery.reserve(self, row, args)
+                    env.update(
+                        COORD_REVISION=args.revision,
+                        COORD_TARGET=args.target,
+                        COORD_BASELINE=args.baseline,
+                    )
+                # 父进程意外退出时，继承描述符的前台子进程继续持锁。
+                code = subprocess.run(
+                    cmd,
+                    check=False,
+                    pass_fds=(stream.fileno(), *extra),
+                    env=env,
+                ).returncode
+                return code if code >= 0 else 128 - code
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -553,12 +567,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--target", type=delivery.label)
     p.add_argument("--baseline", type=delivery.label)
     p.add_argument("command", nargs=argparse.REMAINDER)
+    sub.add_parser("finish").add_argument("delivery", type=int)
+    for label in ("test-pin", "test-unpin", "fake-stage"):
+        sub.add_parser(label).add_argument("revision")
     delivery.options(sub)
     args = parser.parse_args(argv)
     try:
         repo = Registry()
         if args.action == "init":
             repo.init()
+        elif args.action in ("test-pin", "test-unpin", "fake-stage"):
+            fake.stage(repo, owner(), args.action, args.revision)
+        elif args.action == "finish":
+            with ci.serial(repo):
+                ci.finish(repo, owner(), args.delivery)
         elif args.action == "board":
             print(observe.board(repo.main))
         elif args.action in ("check", "claim", "start"):
@@ -579,7 +601,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             repo.manage(args)
         else:
             delivery.manage(
-                repo, args, "" if args.action in ("queue", "history", "evidence") else owner()
+                repo,
+                args,
+                "" if args.action in ("queue", "history", "evidence") else owner(),
             )
         return 0
     except (Blocked, sqlite3.Error, OSError, subprocess.CalledProcessError) as exc:

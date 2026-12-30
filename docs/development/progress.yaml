@@ -3,6 +3,12 @@ version: '2.65'
 # 当前状态看 tasks.<ID>。history 保存移出的逐项记录，cross_module_history 收录跨模块和历次发布记录。
 # 从仓库根目录运行 backend/.venv/bin/python scripts/task_context.py M1-02 可只看一个任务。
 cross_module_history: docs/history/progress/cross-module.yaml
+home_server_ci:
+  id: HS-07-08-CI1
+  status: in_progress
+  scope: 任务树保护、重任务与完整 CI 互斥、失败阻断、指定交付收尾、Fake 验收版本锁及独立镜像校验。合入、CI、测试结果分开见 P2。
+  pending: GitHub 同步须独立核实完整范围和双端回读。共享 TEST 保留原在验版本，未启用自动覆盖或生产晋级。
+  evidence: [docs/development/HS-07-08-CI1.md]
 home_server_delivery:
   id: HS-01-12
   status: in_progress
