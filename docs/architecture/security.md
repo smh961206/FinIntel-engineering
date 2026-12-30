@@ -14,7 +14,7 @@ ADR-021 要求正式 Collector 先复用有效加密凭证，只在缺失、过�
 
 | 边界 | 控制 | 验收 |
 |---|---|---|
-| 浏览器→Gateway | 默认仅 loopback，ADR-035 允许显式指定私有 IPv4 并强制密码；Host allowlist；同源无通配 CORS | SEC-01 |
+| 浏览器→Gateway | 默认仅 loopback，ADR-035 允许显式指定私有 IPv4 并强制密码；[ADR-341](../adr/ADR-341.md) 允许 Mac 个人组网独立 HTTPS 入口，强制密码及同账号；Host allowlist；同源无通配 CORS | SEC-01 |
 | Gateway→API | 仅信任内部 gateway；不接受伪造转发头；session + CSRF | SEC-02 |
 | API→媒体 | 按ID授权、Range/路径检查、reader hold，不直接暴露目录 | SEC-03 |
 | Collector→平台 | 独立 context、用户授权、限频、仅可读请求 | SEC-04 |
