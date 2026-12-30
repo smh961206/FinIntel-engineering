@@ -3,6 +3,12 @@ version: '2.65'
 # 当前状态看 tasks.<ID>。history 保存移出的逐项记录，cross_module_history 收录跨模块和历次发布记录。
 # 从仓库根目录运行 backend/.venv/bin/python scripts/task_context.py M1-02 可只看一个任务。
 cross_module_history: docs/history/progress/cross-module.yaml
+home_server_ops24:
+  id: HS-OPS-24
+  status: in_progress
+  scope: 家庭服务器 24 个专题索引及本轮独立验收顺序。
+  pending: 生产数据定时备份、系统映像、两项监控、CI4 接续及自然冷启动按实际交付回执逐项核对。
+  evidence: [docs/development/HS-OPS-24.md]
 home_server_manifest:
   id: HS-PROD-LIVE-4013
   status: in_progress
