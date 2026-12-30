@@ -161,7 +161,13 @@ def _identity(pid: int, marker: str) -> dict[str, str | int]:
     if Path("/proc/self/ns/pid").exists():
         info["pid_namespace"] = os.readlink("/proc/self/ns/pid")
         for current, key in ((1, "pid1_start_ticks"), (pid, "start_ticks")):
-            stat = Path(f"/proc/{current}/stat").read_text()
+            try:
+                stat = Path(f"/proc/{current}/stat").read_text()
+            except (FileNotFoundError, ProcessLookupError):
+                # 子进程可能在打开或读取 stat 时退出，仅缺省它的启动时间。
+                if current == 1:
+                    raise
+                continue
             info[key] = int(stat.rsplit(")", 1)[1].split()[19])
     return info
 
