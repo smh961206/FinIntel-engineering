@@ -29,6 +29,12 @@ home_server_monitoring:
   scope: HS-09-EVENTS 已验收白名单事件链路，HS-09-BESZEL 已验收两轮主机指标。HS-09-BOOT 独立协调 Windows 无交互启动和两条监控通道恢复。
   pending: 无交互运行与实际冷启动按 P2 分开核验。登录后界面及备份试还原未验。
   evidence: [docs/development/HS-09-PROD.md]
+home_server_core_backup:
+  id: HS-PROD-BACKUP-01
+  status: in_progress
+  scope: 独立加密接收、核心数据备份、安全归档校验和隔离数据库恢复。无敏感样本双端摘要一致。
+  pending: 首包实测、恢复、自动接收和运行状态按交付核对。实际媒体、独立密钥和系统映像不在核心包内。
+  evidence: [docs/development/HS-PROD-BACKUP-01.md]
 home_server_storage:
   id: HS-STORAGE-01
   status: in_progress
