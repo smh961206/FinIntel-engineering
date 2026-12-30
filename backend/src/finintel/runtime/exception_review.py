@@ -29,6 +29,7 @@ from finintel.runtime.exception_receipts import REVIEW_KEY, receipts
 from finintel.runtime.ledger_usage import reservation_runs
 from finintel.runtime.models import ExceptionStatus
 from finintel.runtime.task_delivery import recovered_failure_clause
+from finintel.runtime.task_reconciliation import CLOSURE_KEY, classifications
 from finintel.task_stages import STAGE_LABELS, task_stage
 
 
@@ -213,9 +214,50 @@ async def read_reviews(
     return result
 
 
-async def review_exception(database: Database, key: UUID, archived: bool, match: str) -> None:
+async def review_exception(
+    database: Database, key: UUID, archived: bool, match: str, *, manual: bool = False
+) -> None:
     async with database.session() as db, db.begin():
-        await change_review(db, key, archived, match)
+        if manual:
+            await change_closure(db, key, archived, match)
+        else:
+            await change_review(db, key, archived, match)
+
+
+async def change_closure(db: AsyncSession, key: UUID, closed: bool, match: str) -> None:
+    """仅改变关注状态。沿用任务行锁并在取得锁后重新核对账本和版本。"""
+    revision = await db.scalar(
+        select(Task.revision).where(Task.id == key, visible("task", Task.id)).with_for_update()
+    )
+    if revision is None:
+        raise HTTPException(404, "任务不存在")
+    case = (
+        await db.execute(select(classifications).where(classifications.c.task_id == key))
+    ).one_or_none()
+    if case is None or not case.tag or case.kind not in ("DELIVERY", "CLOSED"):
+        raise HTTPException(409, "当前记录不支持人工结案，请刷新后核对费用和交付")
+    if case.tag != match:
+        raise HTTPException(412, "任务、账单或结案状态已变化，请刷新后再操作")
+    before = case.kind == "CLOSED"
+    if before == closed:
+        return
+    name = CLOSURE_KEY + str(key)
+    marker = await db.scalar(select(Setting).where(Setting.key == name))
+    value = {"closed": closed, "revision": revision, "ledger": case.ledger, "token": str(uuid4())}
+    if marker:
+        marker.value = value
+        marker.updated_at = datetime.now(UTC)
+    else:
+        db.add(Setting(key=name, value=value))
+    db.add(
+        AuditLog(
+            actor="local",
+            operation="task.exception.manual_closure",
+            object_id=key,
+            changes={**value, "before": before, "status": case.kind},
+        )
+    )
+    await db.flush()
 
 
 async def change_review(db: AsyncSession, key: UUID, archived: bool, match: str) -> None:

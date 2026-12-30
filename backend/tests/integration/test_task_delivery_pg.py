@@ -917,6 +917,89 @@ async def _check_receipts(
     )
     await charge(old, unknown, Decimal("0.02"), {"basis": "reserved_upper_bound"})
     assert await category(old) == "DELIVERY"
+    from finintel.runtime.exception_review import change_closure
+    from finintel.runtime.service import task_search_filter
+
+    async def check_closed(closed: bool) -> str:
+        ctx = (await read_task_contexts(db, [old]))[old.id]
+        assert ctx.reconciliation_kind == ("CLOSED" if closed else "DELIVERY")
+        assert ctx.closure_tag
+        assert not ctx.review_tag
+        assert not ctx.archived
+        _, total, counts = await scope_counts(
+            db,
+            select(Task).where(Task.id == old.id),
+            TaskFilters(include_summary=True, focus="attention"),
+        )
+        assert counts
+        assert counts.manually_closed == int(closed)
+        assert counts.delivery_pending == counts.reconciling == total == int(not closed)
+        assert old.state == "FAILED"
+        assert unknown.state == "UNKNOWN_EXTERNAL"
+        for label in ("已人工结案", "待对账", "待核总数", "交付待核"):
+            clause = task_search_filter(label)
+            assert clause is not None
+            actual = await db.scalar(select(Task.id).where(Task.id == old.id, clause))
+            assert (actual is not None) == (closed if label == "已人工结案" else not closed)
+        return ctx.closure_tag
+
+    with pytest.raises(HTTPException) as unfinished:
+        await change_closure(db, old.id, True, "new")
+    assert unfinished.value.status_code == 409
+    unknown.finished_at = now
+    await db.flush()
+    first = await check_closed(False)
+    with pytest.raises(HTTPException) as ordinary:
+        await change_review(db, old.id, True, first)
+    assert ordinary.value.status_code == 409
+    await change_closure(db, old.id, True, first)
+    second = await check_closed(True)
+    with pytest.raises(HTTPException) as stale:
+        await change_closure(db, old.id, False, first)
+    assert stale.value.status_code == 412
+    await change_closure(db, old.id, False, second)
+    third = await check_closed(False)
+    assert third != first
+    await change_closure(db, old.id, True, third)
+    await check_closed(True)
+
+    prompt = record("prompt.test.reading", source)
+    prompt.state = "FAILED"
+    other = AgentRun(
+        agent_kind="PT-026",
+        model_snapshot={},
+        input_manifest={},
+        state="UNKNOWN_EXTERNAL",
+        finished_at=now,
+    )
+    await charge(prompt, other, Decimal("0.01"), {"basis": "reserved_upper_bound"})
+    tag = (await read_task_contexts(db, [prompt]))[prompt.id].closure_tag
+    assert tag
+    await change_closure(db, prompt.id, True, tag)
+    assert await category(prompt) == "CLOSED"
+    db.add(
+        UsageReservation(
+            agent_run_id=other.id,
+            request_key=str(uuid4()),
+            day_budget_id=periods[0].id,
+            month_budget_id=periods[1].id,
+            estimated_amount=Decimal("0.01"),
+            state="submitted",
+        )
+    )
+    assert await category(prompt) == "BILLING"
+    assert not (await read_task_contexts(db, [prompt]))[prompt.id].closure_tag
+    with pytest.raises(HTTPException) as pending:
+        await change_closure(db, prompt.id, True, tag)
+    assert pending.value.status_code == 409
+    _, total, counts = await scope_counts(
+        db,
+        select(Task).where(Task.id == prompt.id),
+        TaskFilters(include_summary=True, focus="attention"),
+    )
+    assert counts
+    assert counts.billing_pending == total == 1
+    assert not counts.manually_closed
     db.add(
         AuditLog(
             actor="operator",

@@ -221,7 +221,10 @@ function TaskStatus({ task, latest }: ExecutionProps) {
           </span>
         )}
       </div>
-      {task.context?.review_tag && <TaskExceptionReview key={task.id} task={task} />}
+      <TaskExceptionReview
+        key={task.context?.closure_tag ?? task.context?.review_tag ?? task.id}
+        task={task}
+      />
       {historical && impact && <p className="text-secondary">{impact}</p>}
       {successor && <TaskSuccessor successor={successor} />}
       {showProgress && (

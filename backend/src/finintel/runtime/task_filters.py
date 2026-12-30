@@ -288,6 +288,7 @@ def focus_clauses(now: datetime) -> dict[TaskFocus, ColumnElement[bool]]:
         ),
         "attention": and_(
             ~pending_kind("DELIVERED"),
+            ~pending_kind("CLOSED"),
             or_(
                 and_(Task.state == "FAILED", ~recovered_failure_clause(), ~archive_marker()),
                 reconciliation_clause(),
@@ -333,7 +334,8 @@ class TaskScope:
             "cancelled": and_(Task.state == "CANCELLED", ~replaced),
             "unresolved": unresolved,
             "archived": and_(unresolved, archive_marker()),
-            "reconciling": reconciling,
+            "reconciling": and_(reconciling, ~pending_kind("CLOSED")),
+            "manually_closed": pending_kind("CLOSED"),
             **{f"{kind.lower()}_pending": pending_kind(kind) for kind in TERMS.values()},
         }
         metrics.update(self.clauses.items())

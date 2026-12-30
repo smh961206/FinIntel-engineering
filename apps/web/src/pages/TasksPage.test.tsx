@@ -2198,3 +2198,59 @@ it.each([true, false])(
     );
   },
 );
+
+it.each([true, false])(
+  "批量人工结案限当前页可处理项，逐项带校验版本，冲突后停止 %s",
+  async (conflict) => {
+    const user = userEvent.setup();
+    const sent: string[] = [];
+    const rows = Array.from({ length: 5 }, (_, i) => ({
+      ...taskFixture,
+      id: String(i + 1).repeat(8) + "-0000-4000-8000-000000000001",
+      kind: "prompt.test.summary",
+      state: "FAILED",
+      reason: "PROMPT_REVIEW_UNKNOWN_USAGE",
+      context: {
+        closure_tag: "tag" + String(i),
+        historical_state: "RECONCILING",
+        reconciliation_kind: i === 3 ? "BILLING" : i === 4 ? "CLOSED" : "DELIVERY",
+        content_title: "评测样本" + String(i),
+      },
+    }));
+    server.use(
+      http.get("*/api/v1/tasks", () =>
+        HttpResponse.json({ items: rows, next_cursor: null, total_count: 5 }),
+      ),
+      http.put("*/api/v1/tasks/:id/exception-review", async ({ params, request }) => {
+        const body = (await request.json()) as { archived: boolean };
+        expect(body).toEqual({ archived: true, mode: "manual_closure" });
+        sent.push(
+          [
+            params.id,
+            request.headers.get("if-match"),
+            request.headers.get("x-csrf-token"),
+            body.archived,
+          ].join("|"),
+        );
+        return new HttpResponse(null, { status: conflict && sent.length === 2 ? 412 : 204 });
+      }),
+    );
+    window.history.replaceState({}, "", "/tasks");
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "批量人工结案" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getAllByRole("checkbox")).toHaveLength(4);
+    expect(dialog.getByRole("button", { name: "确认人工结案 0 项" })).toBeDisabled();
+    await user.click(dialog.getByRole("checkbox", { name: /全选本页/ }));
+    expect(sent).toHaveLength(0);
+    await user.click(dialog.getByRole("button", { name: "确认人工结案 3 项" }));
+    expect(
+      await dialog.findByText(conflict ? /已确认人工结案 1 项/ : /已人工结案 3 \/ 3 项/),
+    ).toBeVisible();
+    expect(sent).toEqual(
+      rows
+        .slice(0, conflict ? 2 : 3)
+        .map((r, i) => [r.id, "tag" + String(i), "test-csrf-token", "true"].join("|")),
+    );
+  },
+);

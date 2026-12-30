@@ -14,6 +14,7 @@ export function TaskCenterBadge({ task }: { task: Task }) {
   const state = taskDisplayState(task);
   if (
     state === "DELIVERED_PENDING" ||
+    state === "MANUALLY_CLOSED" ||
     state === "ARCHIVED" ||
     state === "RECOVERED" ||
     state === "REPLACED"

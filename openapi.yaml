@@ -6441,8 +6441,8 @@ paths:
     put:
       operationId: reviewTaskException
       tags: [tasks]
-      summary: 确认归档或重新关注已结束的直播任务异常
-      description: 只调整任务中心待处理范围，保留失败、费用和材料缺口。未决外部结果不得归档。
+      summary: 归档、人工结案或重新关注已结束的直播任务异常
+      description: 只调整任务中心待处理范围，保留失败、费用和材料缺口。普通归档拒绝未知响应。人工结案仅限符合条件且已按上限核账的交付待核，使用独立校验标记。
       parameters:
       - name: id
         in: path
@@ -11695,6 +11695,9 @@ components:
       additionalProperties: false
       required: [archived]
       properties:
+        mode:
+          enum: [archive, manual_closure]
+          description: 缺省为普通归档。人工结案须显式指定 manual_closure，archived 为 false 表示重新关注。
         archived:
           type: boolean
     TaskFailureGroup:
@@ -11740,11 +11743,14 @@ components:
           format: uuid
           description: 同场同范围输入更新后，经核实已交付的可见后继任务。仅用于展示。
         reconciliation_kind:
-          enum: [BILLING, DELIVERED, DELIVERY, OTHER, null]
+          enum: [BILLING, DELIVERED, DELIVERY, OTHER, CLOSED, null]
           description: 待核对细分。费用未决优先，其次区分已补交但原响应待核、交付待核和其他待核。仅供展示。
         exception_status:
           enum: [SOURCE_LOST, REVIEW_REQUIRED, REPROCESS, DELIVERED_PENDING, RECOVERED, null]
           description: 材料已释放、待核对、尚未恢复、已补齐但旧响应待核或已核实交付。REPROCESS 是兼容旧版的异常分类，不表示可手动触发重做。
+        closure_tag:
+          type: [string, 'null']
+          description: 人工结案和重新关注专用。CLOSED 只表示停止提醒，交付仍未确认。
         review_tag:
           type: [string, 'null']
           description: 仅允许操作的异常提供并发校验标记。归档或撤销时原样传回。
@@ -13171,6 +13177,10 @@ components:
           type: integer
           minimum: 0
           description: 业务已补交，原调用响应待核。仍可查阅，不再计入需要处理。
+        manually_closed:
+          type: integer
+          minimum: 0
+          description: 已人工结案，不计入待核总数。
         delivery_pending:
           type: integer
           minimum: 0

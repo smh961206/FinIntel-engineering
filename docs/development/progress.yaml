@@ -1525,6 +1525,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-328.md, docs/adr/ADR-316.md, docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/adr/ADR-261.md, docs/adr/ADR-306.md, docs/product/PRD.md]
     evidence: [docs/development/M1-live-reading-quality.md, docs/development/M1-07-finance-focus.md, docs/development/M1-unattended-20261229.md, docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-07-gap-20261228.md, docs/development/M1-07-delivery-316.md, docs/development/M1-02/douyin-live-20261227-1108.md, docs/development/M1-07.md, docs/development/M1-02/live-recovery-311.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
   M1-08:
+    manual_closure_20261230: UI-037 支持单项与本页批量人工结案、重新关注和新费用异常恢复提醒。发布与正式结案以协调器回执和独立回读为准。
     web_ui_332: 取消更多详情加宽，保留三区定位与长文放大。已随 1554c6ce 发布本机 Web，发布记录见 docs/development/web-precision-20261229.md。见 docs/development/web-ui-332.md。
     list_performance_20261228: 0bae7c11 已独立发布本机 API 和 Web。18,537 条任务，含统计首页 HTTP 五次中位数从 4645 降至 924 ms，同库交替实测从 1421 降至 719 ms。默认页、第二页及不含统计的对照组结果一致。
     task_drawer_20261228: UI-037 更多详情导航随宽度及滚动更新，调用结算状态单行，窄屏全屏。7d408704 已于 21:32 独立部署本机 Web，六种宽度合成回归、49 项资源摘要及五个入口通过，其他八个实例不变。登录态与真机待验。见 docs/development/M1-08/task-center.md。
@@ -1542,6 +1543,7 @@ tasks:
     remaining: ADR-326 P0-03、06 已上线，真实已恢复任务跨三入口一致。费用、交付待核真实样本待验，完整统计仍有波动，列表未达 NFR-04 的 500 ms 目标。后续核对筛选、详情和处理建议。ADR-321 手选场次、提示词使用入口、同片追溯、校对版本对照、异常恢复历史、三区定位、原行还焦及经费用返回原任务和直播已在本机部署，待登录后真实验证。其余分类证据按已有结果与调用逐项补齐，暂缓复杂关系图。原 UI-037 的 P0～P2 已有部署及部分实测记录；待补直接依赖、等待授权、重试后成功、历史缺失及只读导航的真实样本。UI-038 直播分析只读按 ADR-330 验收。
     requirement_documents: [docs/development/M1-08.md, docs/adr/ADR-070.md, docs/development/M1-08/task-center.md, docs/adr/ADR-321.md, docs/adr/ADR-326.md, docs/product/simplification.md]
     evidence:
+      - docs/development/M1-08/manual-closure.md
       - docs/development/ADR-326.md
       - docs/development/M1-08/list-performance.md
       - docs/development/M1-08/task-center.md

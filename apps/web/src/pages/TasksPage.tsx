@@ -759,7 +759,12 @@ function TaskListPage() {
         ) : (
           <>
             <RefreshWarning query={tasksQuery} label="任务" />
-            {!tasksQuery.isError && <TaskArchiveSelection tasks={matches} />}
+            {!tasksQuery.isError && (
+              <>
+                <TaskArchiveSelection tasks={matches} />
+                <TaskArchiveSelection tasks={matches} manual />
+              </>
+            )}
             {stateGroup === "failed" && (
               <p className="px-4 py-2 text-xs text-secondary">
                 {unrecovered

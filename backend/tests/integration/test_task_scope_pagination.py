@@ -234,6 +234,7 @@ async def _check_tasks(
             "reconciling": len(unsettled),
             "billing_pending": len(unsettled),
             "delivered_pending": 0,
+            "manually_closed": 0,
             "delivery_pending": 0,
             "other_pending": 0,
             "waiting": 1,

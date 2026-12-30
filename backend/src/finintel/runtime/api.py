@@ -164,7 +164,9 @@ def build_task_router(
     ) -> None:
         from finintel.runtime.exception_review import review_exception
 
-        await review_exception(runtime.database, id, body.archived, if_match)
+        await review_exception(
+            runtime.database, id, body.archived, if_match, manual=body.mode == "manual_closure"
+        )
 
     @router.delete(
         "/live-sessions/{session_id}",

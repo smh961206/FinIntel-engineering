@@ -1,9 +1,18 @@
 """任务中心待核分类。只读投影不参与费用结算、重试准入或任务调度。"""
 
-from sqlalchemy import ColumnElement, and_, case, func, select
+from sqlalchemy import ColumnElement, Text, and_, case, cast, func, select
 
-from finintel.db.models import AgentRun, Task, TaskAttempt, UsageLedger, UsageReservation
+from finintel.db.models import (
+    AgentRun,
+    LiveSession,
+    Setting,
+    Task,
+    TaskAttempt,
+    UsageLedger,
+    UsageReservation,
+)
 from finintel.live_health import reconciliation_clause
+from finintel.live_policy import LIVE_REVIEW_KINDS
 from finintel.runtime.ledger_usage import ledger_source, reservation_runs
 from finintel.runtime.task_delivery import _pending, verified_exception
 
@@ -45,7 +54,7 @@ _manual = and_(
     Task.control_reason.is_distinct_from("ANALYSIS_PRIOR_USAGE"),
 )
 # 一次查询只分类一次，列表、详情、筛选、计数使用相同优先级。
-classifications = (
+_base = (
     select(
         Task.id.label("task_id"),
         case(
@@ -56,6 +65,84 @@ classifications = (
         ).label("kind"),
     )
     .where(reconciliation_clause())
+    .cte()
+)
+
+
+CLOSURE_KEY = "task.manual_closure."
+
+# 限单次、单调用、单账单。沿直接和工具归属检查全部预留，额外预留或调整使旧确认失效。
+_sole = (
+    select(TaskAttempt.task_id, func.min(cast(UsageLedger.id, Text)).label("ledger"))
+    .select_from(reservation_runs())
+    .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+    .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+    .where(TaskAttempt.task_id.in_(select(_base.c.task_id).where(_base.c.kind == "DELIVERY")))
+    .group_by(TaskAttempt.task_id)
+    .having(
+        func.count() == 1,
+        func.bool_and(
+            and_(
+                TaskAttempt.ended_at.is_not(None),
+                AgentRun.finished_at.is_not(None),
+                UsageLedger.budget_amount == UsageReservation.estimated_amount,
+            )
+        ),
+    )
+    .cte()
+)
+_single_run = (
+    select(TaskAttempt.task_id)
+    .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
+    .where(TaskAttempt.task_id.in_(select(_sole.c.task_id)))
+    .group_by(TaskAttempt.task_id)
+    .having(func.count() == 1)
+)
+_marker = Setting.value
+_cases = (
+    select(
+        Task.id.label("task_id"),
+        _sole.c.ledger,
+        func.coalesce(
+            and_(
+                _marker["closed"].as_boolean().is_(True),
+                _marker["revision"].astext == cast(Task.revision, Text),
+                _marker["ledger"].astext == _sole.c.ledger,
+                _marker["token"].astext.is_not(None),
+            ),
+            False,
+        ).label("closed"),
+        func.concat(
+            '"closure-',
+            cast(Task.id, Text),
+            "-",
+            cast(Task.revision, Text),
+            "-",
+            _sole.c.ledger,
+            "-",
+            func.coalesce(_marker["token"].astext, "new"),
+            '"',
+        ).label("tag"),
+    )
+    .join(_sole, _sole.c.task_id == Task.id)
+    .outerjoin(Setting, Setting.key == CLOSURE_KEY + cast(Task.id, Text))
+    .where(
+        Task.kind.in_(("live.summary", *LIVE_REVIEW_KINDS.values())),
+        Task.id.in_(_single_run),
+        Task.content_id.in_(
+            select(LiveSession.content_id).where(LiveSession.state.in_(("CLOSED", "INTERRUPTED")))
+        ),
+    )
+    .cte()
+)
+classifications = (
+    select(
+        _base.c.task_id,
+        case((_cases.c.closed, "CLOSED"), else_=_base.c.kind).label("kind"),
+        _cases.c.tag,
+        _cases.c.ledger,
+    )
+    .outerjoin(_cases, _cases.c.task_id == _base.c.task_id)
     .cte()
 )
 

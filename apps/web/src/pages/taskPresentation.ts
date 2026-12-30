@@ -33,6 +33,7 @@ export const taskCenterLabels = {
   DELIVERED_PENDING: "已补交待核",
   OTHER_PENDING: "其他待核",
   RECOVERED: "已恢复",
+  MANUALLY_CLOSED: "已人工结案",
   ARCHIVED: "已归档",
   SOURCE_LOST: "源文件已删除",
   REPLACED: "已替代",
@@ -564,22 +565,28 @@ export function taskStatusInfo(task: Task, error?: string | null) {
   const terminal = terminalTaskStates.includes(task.state);
   const display = taskDisplayState(task, error);
   const completed = display === "SUCCESS";
-  const historical = display === "RECOVERED" || display === "REPLACED" || display === "ARCHIVED";
+  const historical =
+    display === "RECOVERED" ||
+    display === "REPLACED" ||
+    display === "ARCHIVED" ||
+    display === "MANUALLY_CLOSED";
   const retryDelivered = completed && task.context?.issue_history?.retry_succeeded === true;
   const impact =
-    display === "RECOVERED"
-      ? "原任务仍记为失败，后续已核实交付，无需重复提交。"
-      : display === "REPLACED"
-        ? "输入版本已变化，请查看新任务的结果。"
-        : display === "ARCHIVED"
-          ? "归档只改变关注状态，原有产出和费用记录保持不变。"
-          : retryDelivered
-            ? "重试后已交付"
-            : null;
+    display === "MANUALLY_CLOSED"
+      ? "已停止提醒。原调用结果未确认，费用按上限估算，原始失败与调用记录已保留。"
+      : display === "RECOVERED"
+        ? "原任务仍记为失败，后续已核实交付，无需重复提交。"
+        : display === "REPLACED"
+          ? "输入版本已变化，请查看新任务的结果。"
+          : display === "ARCHIVED"
+            ? "归档只改变关注状态，原有产出和费用记录保持不变。"
+            : retryDelivered
+              ? "重试后已交付"
+              : null;
   const partialCoverage = task.outcome?.coverage_state === "PARTIAL";
   const failed = display === "FAILED" || display === "UNDELIVERED";
   const retry = task.state === "RETRY_WAITING" && task.control === "none";
-  const reconcile = needsReconciliation(task, error);
+  const reconcile = display !== "MANUALLY_CLOSED" && needsReconciliation(task, error);
   const controlled =
     !terminal && task.control !== "none" ? controlDescriptions[task.control] : null;
   const redundant =
@@ -594,31 +601,33 @@ export function taskStatusInfo(task: Task, error?: string | null) {
       ? null
       : taskReasonLabel(task.reason);
   const title =
-    display === "BILLING_PENDING"
-      ? "费用待核，尚有未结清的调用"
-      : display === "DELIVERY_PENDING"
-        ? "交付待核，尚未确认本次发布"
-        : display === "OTHER_PENDING"
-          ? "其他待核，需核实原调用结果"
-          : display === "ARCHIVED"
-            ? "异常已归档，原任务仍为失败"
-            : display === "SOURCE_LOST"
-              ? "转写失败，登记的源文件已删除"
-              : display === "DELIVERED_PENDING" ||
-                  (display === "RECONCILE" &&
-                    task.context?.exception_status === "DELIVERED_PENDING")
-                ? "后续任务已交付，原调用结果仍待核对"
-                : display === "REPLACED"
-                  ? "新任务已交付，旧任务已取消"
-                  : display === "RECOVERED"
-                    ? "历史失败已恢复"
-                    : reconcile && (retry || terminal)
-                      ? "外部调用结果尚未确认，需先人工核对。"
-                      : completed
-                        ? "材料覆盖说明"
-                        : display === "UNDELIVERED"
-                          ? "任务未交付"
-                          : (controlled ?? taskStateDescription(task));
+    display === "MANUALLY_CLOSED"
+      ? "已人工结案，交付未确认"
+      : display === "BILLING_PENDING"
+        ? "费用待核，尚有未结清的调用"
+        : display === "DELIVERY_PENDING"
+          ? "交付待核，尚未确认本次发布"
+          : display === "OTHER_PENDING"
+            ? "其他待核，需核实原调用结果"
+            : display === "ARCHIVED"
+              ? "异常已归档，原任务仍为失败"
+              : display === "SOURCE_LOST"
+                ? "转写失败，登记的源文件已删除"
+                : display === "DELIVERED_PENDING" ||
+                    (display === "RECONCILE" &&
+                      task.context?.exception_status === "DELIVERED_PENDING")
+                  ? "后续任务已交付，原调用结果仍待核对"
+                  : display === "REPLACED"
+                    ? "新任务已交付，旧任务已取消"
+                    : display === "RECOVERED"
+                      ? "历史失败已恢复"
+                      : reconcile && (retry || terminal)
+                        ? "外部调用结果尚未确认，需先人工核对。"
+                        : completed
+                          ? "材料覆盖说明"
+                          : display === "UNDELIVERED"
+                            ? "任务未交付"
+                            : (controlled ?? taskStateDescription(task));
   return {
     display,
     historical,

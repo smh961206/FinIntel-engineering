@@ -139,9 +139,10 @@ export async function reviewTaskException(
   archived: boolean,
   tag: string,
   csrfToken: string,
+  manual = false,
 ) {
   await api.PUT("/tasks/{id}/exception-review", {
     params: { path: { id }, header: { "If-Match": tag, "X-CSRF-Token": csrfToken } },
-    body: { archived },
+    body: manual ? { archived, mode: "manual_closure" } : { archived },
   });
 }
