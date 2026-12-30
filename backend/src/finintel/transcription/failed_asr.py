@@ -29,9 +29,7 @@ if TYPE_CHECKING:
     from finintel.runtime.service import TaskRuntime, TaskView
 
 
-FAILED_ASR_DELETE_BLOCKER = (
-    "本场有转写失败，部分音频未生成逐字稿。删除前须确认放弃未转写内容。"
-)
+FAILED_ASR_DELETE_BLOCKER = "本场有转写失败，部分音频未生成逐字稿。删除前须确认放弃未转写内容。"
 
 
 @dataclass(frozen=True, slots=True)

@@ -3,6 +3,12 @@ version: '2.65'
 # 当前状态看 tasks.<ID>。history 保存移出的逐项记录，cross_module_history 收录跨模块和历次发布记录。
 # 从仓库根目录运行 backend/.venv/bin/python scripts/task_context.py M1-02 可只看一个任务。
 cross_module_history: docs/history/progress/cross-module.yaml
+home_server_delivery:
+  id: HS-01-12
+  status: in_progress
+  scope: 双端增量恢复、Linux 音频和分页回归、TEST 保护与生产准入。合入和实际运行分别核验。
+  pending: 核对最新远端全套 CI、候选 TEST、主线交接、恢复和生产切换证据。
+  evidence: [docs/development/HS-01-12.md, docs/adr/ADR-HS-01-12.md]
 home_server_storage:
   id: HS-STORAGE-01
   status: in_progress
