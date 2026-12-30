@@ -2,7 +2,7 @@
 
 ## 现行拓扑
 
-[基础 Compose](../../compose.yaml) 默认关闭真实采集、付费和公网访问。只发布 Web 回环端口，API、数据库、浏览器调试和指标均无宿主机端口。指定私网 IPv4 的访问见 [ADR-035](../adr/ADR-035.md) 与[局域网叠加配置](../../deploy/lan.compose.yaml)。
+[基础 Compose](../../compose.yaml) 默认关闭真实采集、付费和公网访问。只发布 Web 回环端口，API、数据库、浏览器调试和指标均无宿主机端口。指定私网 IPv4 的访问见 [ADR-035](../adr/ADR-035.md) 与[局域网叠加配置](../../deploy/lan.compose.yaml)。Mac 个人组网使用[独立 HTTPS 入口](../development/M0-F07-MAC.md)，启用期间必须保持强制密码。
 
 | 范围 | 服务与职责 |
 |---|---|
