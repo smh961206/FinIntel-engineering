@@ -111,9 +111,47 @@ def last_ci() -> tuple[str, bool]:
     return result["commit"], passed
 
 
+def require_published(repo: Registry, base: str) -> None:
+    """在主线串行锁内核对前一个合入点，不能用清理或旧回执代替公开确认。"""
+    with repo.connect("ro") as db:
+        pending = db.execute(
+            "SELECT delivery FROM deployments WHERE state='pending' ORDER BY id LIMIT 1"
+        ).fetchone()
+        if pending:
+            raise Blocked(f"交付 {pending['delivery']} 发布尚未核销，等待原负责人核查")
+        item = db.execute(
+            "SELECT * FROM deliveries WHERE state='merged' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        if item is None:
+            return  # 首次交付
+        if item["merged"] != base:
+            raise Blocked("主线与最近合入记录不一致，先核对现场")
+        number = item["id"]
+        actor = item["released_by"]
+        if not actor or not item["recycled"]:
+            raise Blocked(f"交付 {number} 尚未收尾，等待原负责人核销")
+        receipt = db.execute(
+            "SELECT actor,action,detail FROM events WHERE branch=? AND action LIKE 'push-%' "
+            "ORDER BY id DESC LIMIT 1",
+            (item["branch"],),
+        ).fetchone()
+        if (
+            not receipt
+            or receipt["actor"] != actor
+            or receipt["action"] != "push-confirmed"
+            or receipt["detail"] != item["base"] + " " + base
+            or not db.execute(
+                "SELECT 1 FROM events WHERE branch=? AND actor=? AND action='cleanup' AND detail=?",
+                (item["branch"], actor, item["head"] + " " + base),
+            ).fetchone()
+        ):
+            raise Blocked(f"交付 {number} 缺少清理或公开确认，请原负责人核对 history 后收尾")
+
+
 def merge_gate(repo: Registry, row: sqlite3.Row, base: str) -> None:
     if not enabled(repo):
         return
+    require_published(repo, base)
     revision, passed = last_ci()
     if not delivery.ancestor(repo.main, revision, base):
         raise Blocked("CI 结果不属于当前主线")
@@ -139,7 +177,7 @@ def initial(item) -> bool:
     )
 
 
-def finish(repo: Registry, actor: str, number: int) -> None:
+def finish(repo: Registry, actor: str, number: int, *, local_only: bool = False) -> None:
     """从主目录定向回收已释放任务，不从同 SHA 或目录名推断归属。"""
     repo.primary()
     with repo.transaction() as db:
@@ -168,6 +206,8 @@ def finish(repo: Registry, actor: str, number: int) -> None:
             ).fetchone()
         ):
             raise Blocked("仍有登记或目录来源异常")
+        if local_only:
+            delivery.event(db, item, actor, "push-deferred", item["base"] + " " + item["merged"])
         try:
             check_tree(repo, item, tree)
             delivery.git(repo.main, "worktree", "unlock", str(tree))

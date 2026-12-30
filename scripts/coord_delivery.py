@@ -406,9 +406,9 @@ def integrate(repo: Registry, row: sqlite3.Row, confirm: int, fd: int) -> int:
     ):
         raise Blocked("主工作区存在在途修改或分支改变")
     current = git(main, "rev-parse", "HEAD")
-    if current == base:
-        import coord_ci
+    import coord_ci
 
+    if current == base:
         coord_ci.merge_gate(repo, row, base)
         if ancestor(main, head, base):
             raise Blocked("候选已在主线，禁止重复合并")
@@ -450,6 +450,8 @@ def integrate(repo: Registry, row: sqlite3.Row, confirm: int, fd: int) -> int:
     with repo.transaction() as db:
         db.execute("UPDATE deliveries SET state='merged',merged=? WHERE id=?", (merged, confirm))
         event(db, row, row["owner"], "merged", merged)
+        if coord_ci.enabled(repo):
+            event(db, row, row["owner"], "push-pending", base + " " + merged)
     print("已合入本机", merged)
     return 0
 
