@@ -580,7 +580,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             fake.stage(repo, owner(), args.action, args.revision)
         elif args.action == "finish":
             with ci.serial(repo):
-                ci.finish(repo, owner(), args.delivery)
+                ci.finish(repo, owner(), args.delivery, local_only=True)
         elif args.action == "board":
             print(observe.board(repo.main))
         elif args.action in ("check", "claim", "start"):

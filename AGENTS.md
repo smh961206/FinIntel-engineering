@@ -31,6 +31,7 @@
 - 定时 CI 合并普通等待版本，按固定提交验证。重任务、构建与 Fake TEST 均复用现有 worker.lock。仅完整通过的当前主线可进入独立 Fake。已锁定、忙碌、实际版本未知或依赖不符均保留 TEST。保留原验收版本和回退点。禁止 CI 自动访问或发布生产。
 - 按[GitHub 收尾说明](docs/development/HS-07-08-CI1.md)审查全部未公开提交，包含中间版本和作者信息。未解决的敏感风险、真实凭据、个人敏感信息均阻止外发。范围确认后由 Mac 责任 Codex 在 release 后立即运行已核验的 coord_publish.py，串行执行 finish、仅快进指定 GitHub master、双端回读和记账。不推任务分支、标签，不强推。只执行本地 finish 时仍须记待推。推送不授权任何生产操作。
 
+- 按 [CI3](docs/development/HS-07-08-CI3.md) 核对前序交付。home-dev 合入即登记 push-pending，独立 finish 记 push-deferred。审批未通过、连接中断或回执缺失时，报告交付号、版本和阻塞，保留待推。仅原负责人按已审范围核实或续推。全库仍有待核销发布，或上一项未释放、未清理、缺少同版 push-confirmed 时，后项可独立开发、验证、排队，不得合入。禁止借 CI-FIX、旧脚本或人工改库绕过。
 - [CI2](docs/development/HS-07-08-CI2.md) 在收尾工具双端确认后自动衔接完整 CI 和共享 Fake TEST。仅允许已审当前主线按该流程登记 TEST 尝试、按服务更新和恢复。锁定保留版本，原持有人解锁后自动复核追平。负责人核对 ready 后在对话通知用户，结果不明保留 pending。生产与其他发布仍按原流程独立授权。
 
 ## macOS 本机浏览器测试
