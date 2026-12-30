@@ -2,6 +2,8 @@
 
 ## FinIntel 与家庭服务器协作
 
+**先核对 [HS-07/08 主线角色](docs/development/HS-07-08.md)**。用 Git 公共目录定位主工作区。存在 `.finintel-coord/home-dev-only` 时，Mac 是保留副本，禁止在此认领、开发、合入或向 CI 发送。新建及恢复对话都须从已配对的 home-dev 读取最新规则，在 `~/src/FinIntel-engineering` 核对 `.finintel-coord/primary-home-dev`、版本和调度库。下文协作步骤和主工程解释器路径均以该主机为准。旧树保留待原负责人核对，禁止跨机 attach。失联、角色不明或矛盾时停止写入，不重新初始化。Mac 正式服务仍在实际目标上单独执行发布门禁。
+
 - 用户在 Mac 桌面端提出目标和关键决策。应用侧 Codex 统一协调、复核和汇报，负责需求、业务源码、Git、镜像与 Compose、测试内容、应用发布。Windows 端 Codex 维护 HomeServer-Deployment，负责主机、网络、磁盘、WSL、Rootless Docker、CI 运行环境、Hyper-V 和备份恢复保障。运行位置改变不改变职责。
 - 在用户授权的任务内，双方可直接交换必要信息、派发配套任务和核对结果。交接写明任务 ID、目标、执行方、依赖、允许与禁止范围、验收、回退和停止条件。返回实际版本、状态、脱敏证据、阻塞与待验项。只读同步不授权实施，委派不能扩大授权。对方不可达时保留现场，继续能独立完成的工作。
 - 先确认唯一主线和并行修改。交接前以 Mac 的 master 为准，home-dev 的 CI 接收库、测试部署目录和交互副本各自独立。经用户批准交接后，确认未合入工作、版本、CI 来源和回退点，再使用 WSL 的 ~/src/FinIntel-engineering 为唯一主线。禁止用 pull/reset 覆盖在途工作。同一文件仅一方写，生产发布仅一方持锁执行。

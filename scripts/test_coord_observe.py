@@ -92,3 +92,41 @@ def test_no_db_recreation(repo: Path) -> None:
     cli(repo, "reader", "board", code=2)
     assert not file.exists()
     assert not (file.parent / "board.html").exists()
+
+
+def test_retired_main_and_old_tree_refuse_local_commands(repo: Path) -> None:
+    legacy = repo.parent / "legacy"
+    git(repo, "worktree", "add", "-b", "legacy", str(legacy))
+    folder = repo / ".finintel-coord"
+    (folder / "home-dev-only").touch()
+    before = (folder / "state.sqlite3").read_bytes()
+    for root in (repo, legacy):
+        for args in (
+            ("init",),
+            ("status",),
+            ("start", "A", "--goal", "样本", "--write", "a"),
+        ):
+            assert "home-dev" in cli(root, "a", *args, code=2)
+    assert (folder / "state.sqlite3").read_bytes() == before
+    script = repo / "scripts"
+    script.mkdir()
+    shutil.copy(ROOT / "scripts/coord_observe.py", script)
+    output = subprocess.check_output(
+        [sys.executable, "-IB", script / "coord_observe.py", "session"],
+        cwd=legacy,
+        text=True,
+    )
+    assert "home-dev" in json.loads(output)["hookSpecificOutput"]["additionalContext"]
+
+
+def test_persistent_home_tasks(repo: Path) -> None:
+    folder = repo / ".finintel-coord"
+    (folder / "primary-home-dev").touch()
+    cli(repo, "a", "start", "A", "--goal", "样本", "--write", "feature")
+    tree = Path(tasks(repo)["A"]["tree"])
+    assert tree.parent.parent == folder / "worktrees"
+    assert "冲突" in cli(repo, "b", "start", "B", "--goal", "另一个", "--write", "feature", code=2)
+    cli(tree, "a", "verify")
+    cli(tree, "a", "release")
+    assert not tasks(repo)
+    assert tree.is_dir()

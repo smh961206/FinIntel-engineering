@@ -18,6 +18,13 @@ from typing import Any
 Row = dict[str, Any]
 
 
+RETIRED = "Mac 已交接。请连接 home-dev 的 ~/src/FinIntel-engineering，失联时停止写入。"
+
+
+def retired(main: Path) -> bool:
+    return os.path.lexists(main / ".finintel-coord" / "home-dev-only")
+
+
 def read(main: Path) -> Row:
     folder = main / ".finintel-coord"
     file = folder / "state.sqlite3"
@@ -210,11 +217,16 @@ def session() -> None:
         common = git(Path.cwd(), "rev-parse", "--path-format=absolute", "--git-common-dir")
         if not common or Path(common[0].rstrip("\n")).resolve() != main / ".git":
             return
-        data = read(main)
-        n = len(data["tasks"])
-        q = sum(d["state"] == "queued" for d in data["deliveries"])
-        text = f"FinIntel 开工检查：已登记 {n} 项，排队合入 {q} 项。未登记的旧任务不在计数内。"
-        text += "新任务用 start，已有独立树由原对话在安全时用主工程 coord.py attach。只读不认领。"
+        if retired(main):
+            text = RETIRED
+        else:
+            data = read(main)
+            n = len(data["tasks"])
+            q = sum(d["state"] == "queued" for d in data["deliveries"])
+            text = f"FinIntel 开工检查：已登记 {n} 项，排队合入 {q} 项。未登记的旧任务不在计数内。"
+            text += (
+                "新任务用 start，已有独立树由原对话在安全时用主工程 coord.py attach。只读不认领。"
+            )
     except (OSError, sqlite3.Error, subprocess.SubprocessError):
         text = "FinIntel 协调状态未核实。只读问答可继续，新开发先核对主工作区和协调库。"
     print(

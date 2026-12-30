@@ -1,5 +1,7 @@
 # FinIntel 开发入口
 
+**先核对 [HS-07/08 主线角色](docs/development/HS-07-08.md)**。用 Git 公共目录定位主工作区。存在 `.finintel-coord/home-dev-only` 时，Mac 是保留副本，禁止在此认领、开发、合入或向 CI 发送。新建及恢复对话都须从已配对的 home-dev 读取最新规则，在 `~/src/FinIntel-engineering` 核对 `.finintel-coord/primary-home-dev`、版本和调度库。下文协作步骤和主工程解释器路径均以该主机为准。旧树保留待原负责人核对，禁止跨机 attach。失联、角色不明或矛盾时停止写入，不重新初始化。Mac 正式服务仍在实际目标上单独执行发布门禁。
+
 **当前唯一目标是[完成 M1 并过渡到 M2](docs/development/delivery-plan.md#完成-m1-并过渡到-m2)。** 先查[73 项对照表](docs/development/delivery-map.md)目标行，核对实际状态。优先复查[本轮核销与交接](docs/development/delivery-plan.md#本轮核销与交接)。M1-02、14 等待自然样本时推进 D09 音频评测和首次总结验收。首次交接已完成，见[本机主线发布与待验项](docs/development/release-20261229.md)。已有证据只补缺口，默认单任务，按计划控制 Token。文档排期不触发开发、定时或部署。
 
 先读 [AGENTS.md](AGENTS.md) 和[架构修订表](docs/architecture/decisions.md)，再按 ID 读取[任务](docs/development/backlog.yaml)及[进度](docs/development/progress.yaml)。在仓库根目录执行以下只读命令。省略 ID 会列出进行中的任务，追加 `--full` 可读该项全部要求。
