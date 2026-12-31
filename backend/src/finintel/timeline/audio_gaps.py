@@ -1,14 +1,16 @@
 """逐字稿只使用有音频影响的缺口。原始录制与视频回放仍保留全部缺口。"""
 
 from bisect import bisect_left, bisect_right
+from datetime import UTC, datetime
 from fractions import Fraction
+from hashlib import sha256
 from itertools import accumulate
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.db.models import MediaSegment, RecordingGap, RecordingRun
+from finintel.db.models import LiveSession, MediaSegment, RecordingGap, RecordingRun
 from finintel.recording.media_discontinuity import MAX_AUDIO_JOIN_MS
 
 MAX_AUDIO_HOLE_DRIFT_MS = 500
@@ -200,6 +202,22 @@ def adjacent_pcm_join(gap: RecordingGap, left: MediaSegment, right: MediaSegment
     return abs(measured) <= 5
 
 
+_EFFECTIVE = datetime(2026, 12, 31, 8, 30, 10, tzinfo=UTC)
+_REPAIR_SESSION = "dfa7927e6714656a06dd6acac6d0b9c137718bb1620ace063945e56b79ea732d"
+
+
+async def completion_enabled(db: AsyncSession, session: UUID) -> bool:
+    """不让旧场次在发布后批量进入付费处理。仅批准的历史场或切点后新发现并入库的场次。"""
+    if sha256(str(session).encode("ascii")).hexdigest() == _REPAIR_SESSION:
+        return True
+    future = select(LiveSession.id).where(
+        LiveSession.id == session,
+        LiveSession.created_at > _EFFECTIVE,
+        LiveSession.detected_at > _EFFECTIVE,
+    )
+    return (await db.scalar(select(future.exists()))) is True
+
+
 def continuous_video_join(
     gap: RecordingGap,
     videos: tuple[MediaSegment, MediaSegment],
@@ -313,6 +331,7 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
             max,
         )
     )
+    apply_join: bool | None = None
     ignored = set()
     projected = {}
     for gap in projectable:
@@ -327,10 +346,15 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
                 or (small and boundary and video_boundary(gap, *boundary, a))
                 or (small and audio_join_boundary(gap, joins, a))
                 or (small and b and adjacent_pcm_join(gap, a, b))
-                or (small and b and boundary and continuous_video_join(gap, boundary, a, b))
             ):
                 ignored.add(gap.id)
                 break
+            if small and b and boundary and continuous_video_join(gap, boundary, a, b):
+                if apply_join is None:
+                    apply_join = await completion_enabled(db, session)
+                if apply_join:
+                    ignored.add(gap.id)
+                    break
             if b and (packet_hole(gap, a, b) or audio_hole_boundary(gap, a, b)):
                 matches.append((a, b))
         if gap.id in ignored:

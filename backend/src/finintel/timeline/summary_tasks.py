@@ -37,6 +37,7 @@ from finintel.summary_phases import SYNTHESIS_POLICY
 
 from . import edition
 from .analysis import AnalysisHandler, Plan
+from .audio_gaps import completion_enabled
 from .chapter_receipts import chapter_receipts_match
 from .coverage import Coverage, Line
 from .excerpt_repair import has_excerpts, update_excerpts
@@ -1396,6 +1397,7 @@ class SummaryStage:
                     and semantic.get("summary_stage") != "regenerate"
                     and self.handler.pilot.session_id == "account"
                     and await has_excerpts(db, self.plan.content)
+                    and await completion_enabled(db, self.coverage.session_id)
                 ):
                     try:
                         async with db.begin_nested():

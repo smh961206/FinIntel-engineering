@@ -1,6 +1,7 @@
 """直播时间轴与关场覆盖的脱敏回归。"""
 
 import asyncio
+from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -10,7 +11,7 @@ import pytest
 from finintel.db.models import MediaSegment, RecordingGap
 from finintel.summary_phases import EXTRACTED_PREFIX, LIVE_EXCERPT_HEADING
 from finintel.timeline import excerpt_repair as repair
-from finintel.timeline.audio_gaps import audio_gaps
+from finintel.timeline.audio_gaps import audio_gaps, completion_enabled
 from finintel.timeline.coverage import Missing
 from finintel.timeline.delta import Entry, Evidence, reduce_delta
 from finintel.timeline.transcript_final import ReplayReport, windows
@@ -56,6 +57,7 @@ def boundary() -> tuple[RecordingGap, list[MediaSegment]]:
 
 def project(gap: RecordingGap, parts: list[MediaSegment]) -> list[RecordingGap]:
     db = AsyncMock()
+    db.scalar.return_value = True
     db.scalars.side_effect = [[gap], [], parts]
     return asyncio.run(audio_gaps(db, gap.session_id))
 
@@ -117,6 +119,7 @@ def test_unproven_interval_is_not_hidden(case: str) -> None:
     if case == "reason":
         gap.reason = "MEDIA_DISCONTINUITY"
     if case == "gap":
+        assert gap.end_ms is not None
         gap.start_ms = v.end_ms = gap.end_ms - 101
     if case == "boundary":
         v.end_ms -= 1
@@ -191,6 +194,7 @@ def test_closed_excerpts_preserve_citations_and_edits(monkeypatch: pytest.Monkey
     write.assert_not_called()
     inputs.corrected = {}
     assert asyncio.run(repair.update_excerpts(db, report)) == write.return_value
+    assert write.await_args is not None
     batch = write.await_args.args[1]
     evidence = {x.anchor_id: Evidence(x.raw_version_id, 1, x.start_ms, x.end_ms) for x in (a, b, c)}
     updated, mapping = reduce_delta(old, batch, evidence)
@@ -209,3 +213,22 @@ def test_unrelated_run_with_same_video_boundary_cannot_shadow_verified_join() ->
     _, other = boundary()
     assert project(gap, parts + other[:2]) == []
     assert project(gap, other[:2] + parts[2:]) == [gap]
+
+
+def test_release_boundary_excludes_unapproved_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    gap, parts = boundary()
+    db = AsyncMock()
+    db.scalar.return_value = False
+    db.scalars.side_effect = [[gap], [], parts]
+    assert asyncio.run(audio_gaps(db, gap.session_id)) == [gap]
+    approved = uuid4()
+    monkeypatch.setattr(
+        "finintel.timeline.audio_gaps._REPAIR_SESSION",
+        sha256(str(approved).encode("ascii")).hexdigest(),
+    )
+    assert asyncio.run(completion_enabled(db, approved))
+    assert not asyncio.run(completion_enabled(db, gap.session_id))
+    db.scalar.return_value = None
+    assert not asyncio.run(completion_enabled(db, gap.session_id))
+    db.scalar.return_value = True
+    assert asyncio.run(completion_enabled(db, gap.session_id))

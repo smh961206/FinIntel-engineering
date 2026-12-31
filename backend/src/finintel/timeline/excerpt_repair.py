@@ -33,7 +33,10 @@ def excerpt_title(entry: Entry, report: ReplayReport) -> str | None:
     for chapter in report.chapters:
         for section in chapter.get("sections", ()):
             cited = set(section["anchor_refs"])
-            title = section["heading"].strip()
+            raw_title = section.get("heading")
+            if not isinstance(raw_title, str):
+                continue
+            title = raw_title.strip()
             if (
                 cited == refs
                 and title != LIVE_EXCERPT_HEADING
