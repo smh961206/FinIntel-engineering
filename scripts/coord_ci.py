@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import coord_delivery as delivery
+import hs_resources
 from coord_delivery import Blocked
 
 if TYPE_CHECKING:
@@ -72,8 +73,12 @@ def check_file(path: Path, fd: int) -> None:
 
 
 @contextmanager
-def worker_lock(repo: Registry, heavy: bool, deadline: float) -> Iterator[tuple[int, ...]]:
+def worker_lock(
+    repo: Registry, heavy: bool, deadline: float, kind: str = "heavy"
+) -> Iterator[tuple[int, ...]]:
     if not heavy or not enabled(repo):
+        if kind != "heavy":
+            raise Blocked("AI 和 GPU 调度要求已接入的 home-dev")
         yield ()
         return
     path = Path.home() / ".local/share/hs-ci/worker.lock"
@@ -83,14 +88,25 @@ def worker_lock(repo: Registry, heavy: bool, deadline: float) -> Iterator[tuple[
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
             except BlockingIOError:
-                left = deadline - time.monotonic()
-                if left <= 0:
-                    raise Blocked("完整 CI 占用重任务锁，超时未执行") from None
-                time.sleep(min(0.25, left))
-        check_file(path, fd)
-        yield (fd,)
+                message = "完整 CI 占用重任务锁"
+            else:
+                check_file(path, fd)
+                reason = hs_resources.reason(kind, optional=True)
+                if not reason:
+                    # 由描述符的最后持有者释放，确保前台子进程可继承。
+                    yield (fd,)
+                    return
+                fcntl.flock(fd, fcntl.LOCK_UN)
+                if reason in {"invalid", "unavailable", "disabled", "kind"}:
+                    raise Blocked(f"资源准入不可用 {reason}，未执行")
+                message = f"资源准入等待 {reason}"
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise Blocked(f"{message}，超时未执行")
+            time.sleep(min(0.25, left))
+            if time.monotonic() >= deadline:
+                raise Blocked(f"{message}，超时未执行")
 
 
 def last_ci() -> tuple[str, bool]:
@@ -109,7 +125,7 @@ def last_ci() -> tuple[str, bool]:
     passed = (
         result.get("state") == "PASS"
         and isinstance(steps, dict)
-        and STEPS <= steps.keys()
+        and steps.keys() >= STEPS
         and all(type(value) is int and value == 0 for value in steps.values())
     )
     return result["commit"], passed
@@ -181,9 +197,9 @@ def merge_gate(repo: Registry, row: sqlite3.Row, base: str) -> None:
             raise Blocked("已连续合入三次修复，需人工处理")
 
 
-def initial(item) -> bool:
+def initial(item: sqlite3.Row) -> bool:
     # 仅兼容创建自动化本身的这一项已审核交付，不扩大历史树范围。
-    return (
+    return bool(
         item["task"] == "HS-07-08-CI1" and item["branch"] == "codex/hs-07-08-ci1-3d2a9838db16e482"
     )
 
@@ -208,9 +224,11 @@ def finish(repo: Registry, actor: str, number: int, *, local_only: bool = False)
         if (
             tree.parent.parent != repo.directory / "worktrees"
             or tree.resolve() != tree
-            or not initial(item)
-            and not re.fullmatch(
-                "task/" + re.escape(item["task"].lower()) + "-[a-f0-9]{16}", branch
+            or (
+                not initial(item)
+                and not re.fullmatch(
+                    "task/" + re.escape(item["task"].lower()) + "-[a-f0-9]{16}", branch
+                )
             )
             or db.execute(
                 "SELECT 1 FROM tasks WHERE branch=? OR tree=?", (branch, str(tree))

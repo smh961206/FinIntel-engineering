@@ -348,6 +348,7 @@
 | [ADR-344](ADR-344.md) | AMD64 采集器隔离与迁移期备份 | accepted_scope_only |
 | [ADR-345](ADR-345.md) | 共享 Fake TEST 自动更新 | accepted_scope_only |
 | [ADR-346](ADR-346.md) | AMD64 录制清单发布和单场恢复 | accepted_scope_only |
+| [ADR-349](ADR-349.md) | 家庭服务器跨端资源准入 | accepted_scope_only |
 | [ADR-347](ADR-347.md) | 前序交付公开确认与待推记录 | accepted_scope_only |
 | [ADR-348](ADR-348.md) | 已授权交付的限时自动恢复 | accepted_scope_only |
 
