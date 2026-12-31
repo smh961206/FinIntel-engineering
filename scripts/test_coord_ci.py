@@ -10,7 +10,7 @@ import coord
 import coord_ci
 import coord_publish
 import pytest
-from test_coord import claim, cli, tasks
+from test_coord import claim, cli, git, tasks
 from test_coord import repo as repo_fixture
 from test_coord_delivery import submit, validate, view
 
@@ -128,7 +128,10 @@ def test_previous_delivery_blocks_until_exact_receipt(
     )
     assert "公开确认" in cli(b, "B", *merge, code=2)
 
-    # 在连接 home-dev 前中断，尚无机会在 source() 里记账。
+    # home-dev 直推前回读中断，仍须保留前项阻塞。
+    (repo / ".git/info/exclude").write_text("/.finintel-coord/\n")
+    git(repo, "remote", "add", "origin", coord_publish.URL)
+
     def unavailable(*args: object) -> str:
         raise RuntimeError("离线夹具")
 
@@ -203,4 +206,7 @@ def test_pending_failure_recovers_same_merge(
         db.execute("DROP TRIGGER fail_pending")
     cli(tree, "A", *merge)
     assert view(repo, "queue")[0]["merged"] == head
-    assert [e["action"] for e in view(repo, "history")][-2:] == ["merged", "push-pending"]
+    assert [e["action"] for e in view(repo, "history")][-2:] == [
+        "merged",
+        "push-pending",
+    ]

@@ -39,43 +39,66 @@ def test_only_master(repo: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> 
         other = call("commit-tree", base + "^{tree}", "-p", base, "-m", "peer")
         git(repo, "push", target, other + ":" + pub.REF)
         with pytest.raises(RuntimeError):
-            pub.send(call, target, base, head, confirm)
+            pub.send(call, target, base, head, confirm, destination=target)
         assert pub.read_master(call, target) == other
     elif case == "drift":
         with pytest.raises(RuntimeError):
-            pub.send(call, target, base, head, confirm)
+            pub.send(call, target, base, head, confirm, destination=target)
         assert pub.read_master(call, target) == base
     else:
-        pub.send(call, target, base, head, confirm)
+        pub.send(call, target, base, head, confirm, destination=target)
         if case == "recheck":
-            pub.send(call, target, base, head, confirm)
+            pub.send(call, target, base, head, confirm, destination=target)
         assert call("ls-remote", "--refs", target) == head + "\t" + pub.REF
 
 
-def test_relay_keeps_parallel_fork(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_direct_parallel_fork(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
     remote = repo.parent / "public.git"
-    bare = repo.parent / "relay.git"
-    for path in (bare, remote):
-        git(repo, "init", "--bare", str(path))
+    git(repo, "init", "--bare", str(remote))
+    git(repo, "remote", "add", "origin", remote.as_uri())
 
-    def local(*args: str) -> bytes:
-        return subprocess.check_output(["git", *args], cwd=repo)
-
-    def relay(*args: str) -> str:
-        return subprocess.check_output(["git", *args], cwd=bare, text=True).strip()
+    def local(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
 
     git(repo, "checkout", "-b", "task/a")
     edit(repo, "a")
     git(repo, "checkout", "master")
     edit(repo, "b")
-    base = local("rev-parse", "HEAD").decode().strip()
+    base = local("rev-parse", "HEAD")
     git(repo, "push", remote.as_uri(), base + ":" + pub.REF)
     git(repo, "merge", "--no-ff", "-m", "merge", "task/a")
-    head = local("rev-parse", "HEAD").decode().strip()
-    pub.fetch_base(relay, remote.as_uri(), base)
-    objects = local("rev-list", "--objects", "--no-object-names", base + ".." + head)
-    pack = subprocess.check_output(["git", "pack-objects", "--stdout"], input=objects, cwd=repo)
-    subprocess.run(["git", "index-pack", "--stdin"], input=pack, cwd=bare, check=True)
-    pub.send(relay, remote.as_uri(), base, head, lambda: None)
-    assert pub.read_master(relay, remote.as_uri()) == head
+    head = local("rev-parse", "HEAD")
+    pub.send(local, remote.as_uri(), base, head, lambda: None, destination="origin")
+    pub.refresh_tracking(local, head)
+    assert pub.read_master(local, remote.as_uri()) == head
+    assert local("rev-parse", "origin/master") == head
+    assert not (repo / ".git/FETCH_HEAD").exists()
+
+
+def test_refresh_failure_only_warns(capsys):
+    def offline(*args):
+        raise pub.Temporary
+
+    pub.refresh_tracking(offline, "head")
+    assert "刷新未核实" in capsys.readouterr().err
+
+
+def test_test_runs_locally(repo, monkeypatch):
+    import sys
+
+    (repo / ".git/info/exclude").write_text("/.finintel-coord/\n")
+    monkeypatch.chdir(repo)
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    calls = []
+    original = subprocess.run
+
+    def local(command, **kw):
+        if command[0] == sys.executable:
+            calls.append(command)
+            return subprocess.CompletedProcess(command, 0)
+        return original(command, **kw)
+
+    monkeypatch.setattr(pub.sp, "run", local)
+    pub.follow_test(head)
+    assert calls == [[sys.executable, "-B", "scripts/coord_test.py", head]]

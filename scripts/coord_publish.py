@@ -1,4 +1,4 @@
-"""在 Mac 用已核验本地脚本收尾。home-dev 持锁并只输出指定范围的 Git 对象。"""
+"""由原负责人在 home-dev 主目录直接推送已审 master，并在本机衔接 TEST。"""
 
 from __future__ import annotations
 
@@ -7,48 +7,27 @@ import os
 import re
 import subprocess as sp
 import sys
-import tempfile
 import time
 
 URL = "https://github.com/smh961206/FinIntel-engineering.git"
 TARGET = "git@github.com:smh961206/FinIntel-engineering.git"
 REF = "refs/heads/master"
-SSH = [
-    "-o",
-    "BatchMode=yes",
-    "-o",
-    "PasswordAuthentication=no",
-    "-o",
-    "KbdInteractiveAuthentication=no",
-    "-o",
-    "StrictHostKeyChecking=yes",
-    "-o",
-    "UpdateHostKeys=no",
-    "-o",
-    "ConnectTimeout=10",
-    "-o",
-    "ServerAliveInterval=10",
-    "-o",
-    "ServerAliveCountMax=3",
-    "-o",
-    "ClearAllForwardings=yes",
-    "-o",
-    "ForwardAgent=no",
-    "-o",
-    "ControlMaster=no",
-    "-o",
-    "ControlPath=none",
-]
+SSH = (
+    "/usr/bin/ssh -F /dev/null -i ~/.ssh/finintel_deploy "
+    "-o UserKnownHostsFile=~/.ssh/finintel_known_hosts -o GlobalKnownHostsFile=/dev/null "
+    "-o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o IdentitiesOnly=yes "
+    "-o IdentityAgent=none -o BatchMode=yes -o ForwardAgent=no "
+    "-o ClearAllForwardings=yes -o ConnectTimeout=10 -o ServerAliveInterval=10 "
+    "-o ServerAliveCountMax=3"
+)
 
 
 class Temporary(RuntimeError):
     """仅表示可按原范围重新核实的短暂故障。"""
 
 
-def transient(stderr, *, receipt=False):
+def transient(stderr):
     text = stderr.lower()
-    if receipt and not text.strip():
-        return True  # 已回送目标 SHA，连接无诊断退出，须按原范围重新核实。
     if any(
         word in text
         for word in (
@@ -95,12 +74,12 @@ def require(valid, reason):
         raise RuntimeError(reason)
 
 
-def run(command, cwd, env, payload=None):
+def run(command, cwd, env):
     result = sp.run(
         command,
         cwd=cwd,
         env=env,
-        input=payload,
+        stdin=sp.DEVNULL,
         capture_output=True,
         timeout=120,
         check=False,
@@ -120,24 +99,34 @@ def read_master(git, url):
     return remote[0]
 
 
-def fetch_base(git, url, base):
-    # 并行分支可能从更早的公开提交分出，完整导入指定基线的可达历史。
-    git("fetch", "--no-tags", url, base)
-    require(git("rev-parse", "FETCH_HEAD") == base, "基线不一致")
+def refresh_tracking(git, head):
+    # 公开回执已生效。刷新不改工作区、标签或其他分支，也不进入重推循环。
+    try:
+        git(
+            "fetch",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "origin",
+            REF + ":refs/remotes/origin/master",
+        )
+        require(git("rev-parse", "refs/remotes/origin/master") == head, "跟踪版本不一致")
+    except (RuntimeError, sp.SubprocessError, OSError):
+        print("GitHub 已确认，origin/master 刷新未核实，请单独检查", file=sys.stderr)
 
 
-def send(git, url, base, head, confirm):
+def send(git, url, base, head, confirm, *, destination):
     git("merge-base", "--is-ancestor", base, head)
     git("fsck", "--connectivity-only", "--no-dangling", head)
     actual = read_master(git, url)
     require(actual in (base, head), "审查后远端已更新")
     confirm()
     if actual != head:
-        git("push", "--no-follow-tags", "--recurse-submodules=no", url, head + ":" + REF)
+        git("push", "--no-follow-tags", "--recurse-submodules=no", destination, head + ":" + REF)
     require(read_master(git, url) == head, "推送后回读不一致")
 
 
-def source(number, base, head):
+def sync_once(number, base, head):
     import contextlib
 
     import coord
@@ -150,15 +139,41 @@ def source(number, base, head):
     repo.primary()
     require(ci.enabled(repo), "仅限已交接主线")
 
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": os.environ["HOME"],
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_ASKPASS": "/bin/false",
+        "SSH_ASKPASS": "/bin/false",
+        "GIT_SSH_COMMAND": SSH,
+        "GIT_NO_REPLACE_OBJECTS": "1",
+        "GIT_ALLOW_PROTOCOL": "ssh:https",
+    }
+
+    def git(*args):
+        return run(
+            [
+                "git",
+                "-c",
+                "http.followRedirects=false",
+                "-c",
+                "remote.origin.pushurl=" + TARGET,
+                *args,
+            ],
+            repo.main,
+            env,
+        )
+
     def current():
         repo.primary()
         require(delivery.clean(repo.main) == head, "主线漂移")
+        require(git("remote", "get-url", "--all", "origin") == URL, "公开读取目标不符")
         require(
-            all(
-                delivery.git(repo.main, "remote", "get-url", *flags, "--all", "origin") == URL
-                for flags in [(), ("--push",)]
-            ),
-            "目标不符",
+            git("remote", "get-url", "--push", "--all", "origin") == TARGET
+            and git("ls-remote", "--get-url", TARGET) == TARGET,
+            "SSH 推送目标不符",
         )
         require(delivery.ancestor(repo.main, base, head), "未确认快进关系")
 
@@ -204,54 +219,32 @@ def source(number, base, head):
                 "清理未完成",
             )
             current()
-            objects = sp.check_output(
-                [
-                    "git",
-                    "--no-replace-objects",
-                    "rev-list",
-                    "--objects",
-                    "--no-object-names",
-                    base + ".." + head,
-                ]
-            )
-            pack = sp.check_output(
-                ["git", "--no-replace-objects", "pack-objects", "--stdout"], input=objects
-            )
-            sys.stdout.buffer.write(str(len(pack)).encode() + b"\n" + pack)
-            sys.stdout.buffer.flush()
-            require(sys.stdin.readline().strip() == "confirm", "未完成对象校验")
-            current()
-            print("ready", flush=True)
-            require(sys.stdin.readline().strip() == head, "未收到远端回执")
-            env = {
-                **os.environ,
-                "GIT_TERMINAL_PROMPT": "0",
-                "GIT_ASKPASS": "/bin/false",
-                "GCM_INTERACTIVE": "never",
-            }
-
-            def git(*args):
-                return run(["git", "-c", "http.followRedirects=false", *args], repo.main, env)
-
-            require(read_master(git, URL) == head, "home-dev 回读不一致")
+            send(git, TARGET, base, head, current, destination="origin")
+            require(read_master(git, URL) == head, "HTTPS 回读不一致")
             record("push-confirmed")
-            print("confirmed", flush=True)
-        except (Blocked, RuntimeError, sp.SubprocessError, OSError) as exc:
+        except (Blocked, RuntimeError, sp.SubprocessError, OSError):
             record("push-deferred")
-            if isinstance(exc, (Temporary, sp.TimeoutExpired)):
-                raise Temporary("源端暂未核实") from exc
-            raise RuntimeError("收尾未核实，保留主线并检查 history") from exc
+            raise
+        refresh_tracking(git, head)
 
 
 def relay(number, base, head, resume_seconds=300):
+    import coord_ci as ci
+
     require(0 <= resume_seconds <= 900, "恢复窗口须为 0～900 秒")
     deadline = time.monotonic() + resume_seconds
     delay = 1
     while True:
         try:
-            env, owner = sync_once(number, base, head)
+            sync_once(number, base, head)
             break
-        except (Temporary, sp.TimeoutExpired, BrokenPipeError, ConnectionResetError):
+        except (
+            ci.Waiting,
+            Temporary,
+            sp.TimeoutExpired,
+            BrokenPipeError,
+            ConnectionResetError,
+        ):
             if not resume_seconds or time.monotonic() + delay >= deadline:
                 raise RuntimeError("同步恢复超时，保留待核实记录") from None
             print("同步暂时中断，原范围复核等待秒数", delay, file=sys.stderr, flush=True)
@@ -259,114 +252,26 @@ def relay(number, base, head, resume_seconds=300):
             require(time.monotonic() < deadline, "同步恢复超时，保留待核实记录")
             delay = min(15, delay * 2)
     # 双端确认是不可逆的分界，TEST 失败不得重放收尾。
-    follow_test(head, env, owner)
+    print("SSH 与 HTTPS 已确认 master", head, flush=True)
+    follow_test(head)
 
 
-def sync_once(number, base, head):
-    owner = os.environ.get("CODEX_THREAD_ID", "")
-    require(re.fullmatch("[a-zA-Z0-9_.:-]{1,128}", owner), "缺少负责人")
-    env = {
-        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-        "HOME": os.environ["HOME"],
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_TERMINAL_PROMPT": "0",
-        "GIT_ASKPASS": "/usr/bin/false",
-        "SSH_ASKPASS": "/usr/bin/false",
-        "GIT_SSH_COMMAND": "/usr/bin/ssh -F /dev/null -o UseKeychain=no " + " ".join(SSH),
-    }
-    if "SSH_AUTH_SOCK" in os.environ:
-        env["SSH_AUTH_SOCK"] = os.environ["SSH_AUTH_SOCK"]
-    with tempfile.TemporaryDirectory(prefix="fi-reviewed-") as bare:
+def follow_test(head):
+    from pathlib import Path
 
-        def git(*args):
-            return run(["git", *args], bare, env)
+    import coord_delivery as delivery
 
-        git("init", "--bare", "--initial-branch=master")
-        require(read_master(git, TARGET) in (base, head), "目标版本已变化")
-        fetch_base(git, TARGET, base)
-        cmd = (
-            'cd ~/src/FinIntel-engineering && test "$(git rev-parse HEAD)" = '
-            + head
-            + " && git diff --quiet HEAD -- scripts && CODEX_THREAD_ID="
-            + owner
-            + " backend/.venv/bin/python -B scripts/coord_publish.py --source "
-            + str(number)
-            + " "
-            + base
-            + " "
-            + head
-        )
-        command = ["ssh", *SSH, "home-dev", cmd]
-        with tempfile.TemporaryFile() as errors:
-            proc = sp.Popen(command, stdin=sp.PIPE, stdout=sp.PIPE, stderr=errors, env=env)
-
-            def receive(limit, receipt=False):
-                line = proc.stdout.readline(limit).strip()
-                if not line:
-                    code = proc.wait(timeout=15)
-                    errors.seek(0)
-                    if code == 75 or (
-                        code == 255 and transient(errors.read(), receipt=receipt)
-                    ):
-                        raise Temporary("连接或回执中断")
-                return line
-
-            try:
-                raw = receive(24)
-                require(raw.strip().isdigit(), "未获得清理和交付凭据")
-                size = int(raw)
-                require(0 < size <= 256 * 1024 * 1024, "对象包大小异常")
-                data = proc.stdout.read(size)
-                require(len(data) == size and data.startswith(b"PACK"), "对象包不完整")
-                run(["git", "index-pack", "--stdin"], bare, env, data)
-
-                def confirm():
-                    proc.stdin.write(b"confirm\n")
-                    proc.stdin.flush()
-                    require(receive(32) == b"ready", "主线复核失败")
-
-                send(git, TARGET, base, head, confirm)
-                proc.stdin.write((head + "\n").encode())
-                proc.stdin.flush()
-                require(
-                    receive(32, receipt=True) == b"confirmed" and proc.wait(timeout=15) == 0,
-                    "源端尚未核实",
-                )
-            finally:
-                try:
-                    proc.stdin.close()
-                finally:
-                    try:
-                        proc.wait(timeout=135)
-                    except sp.TimeoutExpired:
-                        proc.kill()
-                        proc.wait()
-                        raise
-                    finally:
-                        proc.stdout.close()
-        print("双端确认 master", head, flush=True)
-        return env, owner
-
-
-def follow_test(head, env, owner):
-    follow = (
-        'cd ~/src/FinIntel-engineering && test "$(git rev-parse HEAD)" = '
-        + head
-        + " && git diff --quiet HEAD -- scripts && CODEX_THREAD_ID="
-        + owner
-        + " backend/.venv/bin/python -B scripts/coord_test.py "
-        + head
-    )
+    require(delivery.clean(Path.cwd()) == head, "GitHub 已确认，TEST 前主线漂移")
     require(
-        sp.run(["ssh", *SSH, "home-dev", follow], env=env, check=False).returncode == 0,
+        sp.run([sys.executable, "-B", "scripts/coord_test.py", head], check=False).returncode == 0,
         "GitHub 已确认，TEST 未通过，请查验交付记录",
     )
 
 
 if __name__ == "__main__":
+    from coord_delivery import Blocked
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--resume-seconds", type=int, default=300)
     parser.add_argument("delivery", type=int)
     parser.add_argument("reviewed_base")
@@ -380,23 +285,10 @@ if __name__ == "__main__":
             ),
             "要求已审核的完整提交范围",
         )
-        if args.source:
-            import coord_ci
-
-            try:
-                source(args.delivery, args.reviewed_base, args.reviewed_head)
-            except (coord_ci.Waiting, Temporary):
-                sys.exit(75)
-        else:
-            relay(
-                args.delivery,
-                args.reviewed_base,
-                args.reviewed_head,
-                args.resume_seconds,
-            )
-    except (RuntimeError, sp.SubprocessError, OSError) as error:
+        relay(args.delivery, args.reviewed_base, args.reviewed_head, args.resume_seconds)
+    except (Blocked, RuntimeError, sp.SubprocessError, OSError) as error:
         print(
-            str(error) if isinstance(error, RuntimeError) else "同步中断，请核对现场",
+            str(error) if isinstance(error, (Blocked, RuntimeError)) else "同步中断，请核对现场",
             file=sys.stderr,
         )
         sys.exit(2)
