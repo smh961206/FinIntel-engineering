@@ -1,6 +1,16 @@
 # HS-09-PROD · 独立监控接入交接
 
-2026-12-30 20:18（北京时间）· 已登记，未放行。此记录不构成生产操作指令。
+## HS-09-ALIGN · 2026-12-31 当前状态
+
+- 两类备份已永久停用。历史章节中的备份和恢复要求只记录当时的交付边界，不能用于恢复旧任务。生产保护、在途费用、实际维护与并发检查仍生效。
+- 首次无人登录启动时网关和 WSL 已运行，宿主采集器、事件与指标转送没有正常运行。已修复转发自检，并将三个进程改为按用途使用受限机钥。非交互会话运行和指标回传已验证。下次自然完整开机须在首次人工登录前取得持续就绪、两轮新样本及事件链路证据。本次不重启。
+- Beszel 主机指标已在用。容器和包视图的首次扩展因系统组设置失败撤回，原指标已恢复。新候选通过本地套接字校验双方身份，不添加附属组。生产验收须在切换后观察两次不同时间的十服务样本、更新计数、双卷与网络。出现缺项即按本轮清单撤回，保留原转送与业务。
+- Dozzle 沿用已认证的生产事件入口。在浏览器的书签管理器导入本机私有书签，登录后直接打开单项。每项在同一事件源精确搜索完整服务字段，清除搜索可返回全部事件。没有状态变化时列表可能为空，不能据此推断实时健康。接收容器重建后复核短标识并更新书签。
+- 本次核实了 [Dozzle 搜索参数](https://github.com/amir20/dozzle/blob/b72f9d62c82c27fb6a70fe447e19f5f2eb273976/assets/composable/logs/search.ts) 和 [搜索测试](https://github.com/amir20/dozzle/blob/b72f9d62c82c27fb6a70fe447e19f5f2eb273976/assets/components/search/Search.spec.ts)。60 条合成事件按十个服务精确分离，聚合与各服务共 11 个私网入口的证书及未登录跳转通过。登录后的筛选效果待验。书签只用于定位，不能授予或隔离权限。生产未开放容器管理、终端、原始业务日志或 Docker 套接字。
+
+## 原交接记录
+
+以下为 2026-12-30 的方案与当时的验收条件。
 
 ## 范围与现状
 
@@ -17,7 +27,7 @@
 - 现有 hs-beszel 的 hub 和 metrics、hs-dozzle 的 reader、portal、dozzle 均健康。Dozzle 主容器已有 17 次历史重启，其他 4 个为 0。验收比较增量，不把历史重启算成本次变更。Beszel 18090 首页为 200，Dozzle 使用 localhost:19000 的 /dozzle/ 返回 307。保留原私网入口及身份校验。
 - WSL 配置恢复目录为 `~/.local/share/hs09-prod-20261230/before`。两个 Compose 及三个代理配置已与原件校验一致，SHA256SUMS 文件摘要为 `d441dce6afbbeea04ca0023925bfd86b4fd7c6d14578fa6da3bd7f71a3576f28`。running 只记录实例、镜像、重启次数和健康状态。恢复点只覆盖这五份配置，不含 Hub 数据库、凭据、系统或来宾。涉及 Hub 持久数据时需先验证其独立备份及回退方法。
 - Beszel Hub 现已禁用 SSH。计划按[官方连接说明](https://beszel.dev/guide/environment-variables)使用来宾主动建立的已认证 WebSocket。只允许专用代理链路，不暴露 Hub 管理界面。仅主机 CPU、内存、磁盘、网络。来宾代理没有 Docker 套接字、日志、业务目录、执行或控制权限。先确认实际版本和最小权限，无法限定指标时阻断。禁止复用 WSL metrics 的容器接口去连接生产。
-- Dozzle 的 ACTIONS、SHELL 实际开关为 true，现有入口和读取代理只接受 GET、HEAD。不能依靠[容器过滤](https://dozzle.dev/guide/filters)充当脱敏，也不能让[容器操作](https://dozzle.dev/guide/actions)触达生产。方案为只接收生产监控自身重建的枚举事件，WSL 独立无特权接收容器只向自身标准输出写入二次校验后的安全事件。Dozzle 只通过既有本地 reader 查看此容器。不开生产 Docker API、套接字、管理命令或业务日志采集通道。禁止将业务日志内容送入 WSL 后再脱敏。
+- Dozzle 的 ACTIONS、SHELL 实际开关为 true，复核发现开发代理还接受写入和执行请求，不能用作生产只读边界。不能依靠[容器过滤](https://dozzle.dev/guide/filters)充当脱敏，也不能让[容器操作](https://dozzle.dev/guide/actions)触达生产。方案为只接收生产监控自身重建的枚举事件，WSL 独立无特权接收容器只向自身标准输出写入二次校验后的安全事件。Dozzle 只通过既有本地 reader 查看此容器。不开生产 Docker API、套接字、管理命令或业务日志采集通道。禁止将业务日志内容送入 WSL 后再脱敏。
 - 提议白名单为三个字段。时间戳为 UTC RFC3339 秒，服务仅限 db、api、auth-egress、scheduler、worker、batch-worker-1、batch-worker-2、collector、web、gateway，状态仅限 healthy、unhealthy、starting、running、stopped、unknown。仅状态变化产生事件。拒绝新字段、重复字段、自由文本、外部 ID、换行、无效时间及非枚举值，拒绝时只计数，不记录原文。采集端不得拉取业务日志。白名单须两端确认后方可使用。
 - 从来宾至 WSL 的转发须先核实独立身份、单向发起、精确端口与路径、双向认证、撤销和故障隔离。不得借用 8446 业务中转，不能开放局域网或公网。实际端口、证书交付、接收权限和来宾恢复点尚未确认。
 
