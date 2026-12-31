@@ -45,8 +45,10 @@ class Temporary(RuntimeError):
     """仅表示可按原范围重新核实的短暂故障。"""
 
 
-def transient(stderr):
+def transient(stderr, *, receipt=False):
     text = stderr.lower()
+    if receipt and not text.strip():
+        return True  # 已回送目标 SHA，连接无诊断退出，须按原范围重新核实。
     if any(
         word in text
         for word in (
@@ -72,6 +74,7 @@ def transient(stderr):
     return any(
         word in text
         for word in (
+            b"connection closed by",
             b"connection reset",
             b"connection timed out",
             b"connection refused",
@@ -303,7 +306,9 @@ def sync_once(number, base, head):
                 if not line:
                     code = proc.wait(timeout=15)
                     errors.seek(0)
-                    if code == 75 or (code == 255 and (transient(errors.read()) or receipt)):
+                    if code == 75 or (
+                        code == 255 and transient(errors.read(), receipt=receipt)
+                    ):
                         raise Temporary("连接或回执中断")
                 return line
 

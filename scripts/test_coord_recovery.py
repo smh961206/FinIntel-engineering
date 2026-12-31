@@ -22,7 +22,8 @@ repo = repo_fixture
 home = home_fixture
 
 
-def test_one_start_each(repo, home, monkeypatch):
+@pytest.mark.parametrize("case", ["recover", "approval", "timeout"])
+def test_one_start_each(repo, home, monkeypatch, case):
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
     (repo / ".git/info/exclude").write_text("/.finintel-coord/\n")
     target = repo.parent / "target.git"
@@ -75,6 +76,11 @@ def test_one_start_each(repo, home, monkeypatch):
         "  cat > ../received\n  echo 'temporarily unavailable' >&2\n  exit 1\nfi\n"
         "cat >> ../received\n"
     )
+    if case == "approval":
+        hook.write_text(
+            "#!/bin/sh\ncat >> ../received\n"
+            "echo 'approval required; temporarily unavailable' >&2\nexit 1\n"
+        )
     hook.chmod(0o700)
     monkeypatch.setattr(pub, "TARGET", str(target))
     source = "import sys,coord_publish as p;p.URL=sys.argv[1];p.source(1,sys.argv[2],sys.argv[3])"
@@ -116,6 +122,24 @@ def test_one_start_each(repo, home, monkeypatch):
             TimeoutExpired=sp.TimeoutExpired,
         ),
     )
+    if case != "recover":
+        approval = case == "approval"
+        with pytest.raises(RuntimeError, match="Git 命令失败" if approval else "同步恢复超时"):
+            pub.relay(1, base, head, resume_seconds=5 if approval else 1)
+        assert len(children) == 1
+        assert not follow
+        assert len(log.read_text().splitlines()) == 1
+        assert delivery.git(target, "rev-parse", "master") == base
+        assert delivery.git(repo, "rev-parse", "master") == head
+        assert view(repo, "queue")[1]["state"] == "queued"
+        last = view(repo, "history")[-1]
+        assert (last["task"], last["action"], last["detail"]) == (
+            a,
+            "push-deferred",
+            base + " " + head,
+        )
+        return
+
     send = pub.send
     lost = []
 
@@ -180,6 +204,10 @@ def test_stop(monkeypatch):
         b"authentication failed",
     ):
         assert not pub.transient(msg)
+        assert not pub.transient(msg, receipt=True)
+    assert not pub.transient(b"permission denied: connection reset", receipt=True)
+    assert pub.transient(b"", receipt=True)
+    assert not pub.transient(b"")
     attempts = []
 
     def busy(*args):
