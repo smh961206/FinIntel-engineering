@@ -25,7 +25,7 @@ from finintel.db.models import (
     VersionInput,
 )
 from finintel.history import visible
-from finintel.summary_phases import LIVE_EXCERPT_HEADING
+from finintel.summary_phases import EXTRACTED_PREFIX, LIVE_EXCERPT_HEADING
 from finintel.timeline.coverage import _duration, _merge, _subtract
 from finintel.transcription.reading_layout import WINDOW_SIZE, ReadingBreaks, SourceLine
 
@@ -306,7 +306,7 @@ async def timeline_results(
             or not all(isinstance(r, str) and r in current for r in refs)
         ):
             continue
-        if heading == LIVE_EXCERPT_HEADING:
+        if heading == LIVE_EXCERPT_HEADING or heading.startswith(EXTRACTED_PREFIX):
             excerpt_refs.update(refs)
             view.excerpts += 1
             continue

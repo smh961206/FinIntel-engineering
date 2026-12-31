@@ -200,6 +200,50 @@ def adjacent_pcm_join(gap: RecordingGap, left: MediaSegment, right: MediaSegment
     return abs(measured) <= 5
 
 
+def continuous_video_join(
+    gap: RecordingGap,
+    videos: tuple[MediaSegment, MediaSegment],
+    left: MediaSegment,
+    right: MediaSegment,
+) -> bool:
+    """视频分片不相接时，以两片 PCM 的完整包时钟和样本数证明音轨接续。"""
+    before, after = videos
+    if (
+        gap.reason != "MEDIA_GAP"
+        or gap.precision != "PTS"
+        or gap.end_ms is None
+        or not 0 < gap.end_ms - gap.start_ms <= MAX_AUDIO_JOIN_MS
+        or not (before.run_id == after.run_id == left.run_id == right.run_id)
+        or before.track != "video"
+        or after.track != "video"
+        or before.sequence_no + 1 != after.sequence_no
+        or before.end_ms != gap.start_ms
+        or after.start_ms != gap.end_ms
+        or left.sequence_no + 1 != right.sequence_no
+        or not left.start_ms <= gap.start_ms < left.end_ms == right.start_ms < gap.end_ms
+        or right.end_ms < gap.end_ms
+    ):
+        return False
+    prior_end = None
+    for piece in (left, right):
+        speech = piece.source_pts.get("speech")
+        if not isinstance(speech, dict) or any(
+            key in speech
+            for key in ("packet_jump", "packet_jumps", "resume_sample", "excluded_spool")
+        ):
+            return False
+        start, end = _packet_clock(piece, start=True), _packet_clock(piece)
+        if start is None or end is None or start >= end:
+            return False
+        if abs((end - start) * 16000 - piece.source_pts["sample_count"]) >= 1:
+            return False
+        # MPEG-TS 时基为 90 kHz。仅允许一个刻度的舍入误差，不填补音频空洞。
+        if prior_end is not None and abs(start - prior_end) > Fraction(1, 90000):
+            return False
+        prior_end = end
+    return True
+
+
 async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> list[RecordingGap]:
     query = (
         select(RecordingGap)
@@ -250,7 +294,7 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
         else:
             audio.append(part)
     boundaries = {
-        left.end_ms: (left, right)
+        (run, left.end_ms): (left, right)
         for (run, seq), left in video.items()
         if (right := video.get((run, seq + 1))) is not None
     }
@@ -274,15 +318,16 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
     for gap in projectable:
         assert gap.end_ms is not None
         small = gap.end_ms - gap.start_ms <= MAX_AUDIO_JOIN_MS
-        boundary = boundaries.get(gap.start_ms)
         matches = []
         for i in range(bisect_right(ends, gap.start_ms), bisect_left(starts, gap.end_ms)):
             a, b = audio[i], neighbors[i]
+            boundary = boundaries.get((a.run_id, gap.start_ms))
             if gap.reason == "MEDIA_GAP" and (
                 pcm_covered_gap(gap, a)
                 or (small and boundary and video_boundary(gap, *boundary, a))
                 or (small and audio_join_boundary(gap, joins, a))
                 or (small and b and adjacent_pcm_join(gap, a, b))
+                or (small and b and boundary and continuous_video_join(gap, boundary, a, b))
             ):
                 ignored.add(gap.id)
                 break

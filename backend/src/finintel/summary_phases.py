@@ -20,4 +20,5 @@ LOCAL_CHAPTER_NOTE = "分章模型结果未通过校验，部分分章使用冻�
 LOCAL_ASSEMBLY_NOTE = "概览或详述未完成，以下仅按已校验的分章和原文引用汇编。"
 
 # 时间轴降级使用固定标题，任务结果同时核对版本与当批警告。
+EXTRACTED_PREFIX = "摘录·"
 LIVE_EXCERPT_HEADING = "逐字稿摘录（主题待重建）"
