@@ -60,7 +60,20 @@ def excerpt_title(entry: Entry, report: ReplayReport) -> str | None:
         and re.search(r"[一-龥]{3}", part)
         and not numbers(part)
     ]
-    return f"{EXTRACTED_PREFIX}「{max(clauses, key=len)}」" if clauses else None
+    if clauses:
+        return f"{EXTRACTED_PREFIX}「{max(clauses, key=len)}」"
+    # 对极短发言保留完整原话，避免给单字强加主题、截断数字或拼接不同发言。
+    phrase = text.strip()
+    if (
+        len(refs) == len(entry.anchors) == 1
+        and 0 < len(phrase) <= limit - 2
+        and phrase.isprintable()
+        and re.search(r"[一-龥]", phrase)
+        and not any(ch in phrase for ch in "「」")
+        and not numbers(phrase)
+    ):
+        return f"{EXTRACTED_PREFIX}「{phrase}」"
+    return None
 
 
 async def update_excerpts(db: AsyncSession, report: ReplayReport) -> UUID | None:
