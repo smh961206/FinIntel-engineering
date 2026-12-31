@@ -3,6 +3,12 @@ version: '2.65'
 # 当前状态看 tasks.<ID>。history 保存移出的逐项记录，cross_module_history 收录跨模块和历次发布记录。
 # 从仓库根目录运行 backend/.venv/bin/python scripts/task_context.py M1-02 可只看一个任务。
 cross_module_history: docs/history/progress/cross-module.yaml
+live_excerpt_completion:
+  id: LIVE-77
+  status: in_progress
+  scope: 已验证相邻音频的短视频边界投影和关场同引用摘录补题，保留真实缺口及人工版本。隔离回归 95 项通过。
+  pending: 主线 CI、隔离 TEST、按组件发布和当场时间轴、报告及费用复核。
+  evidence: [docs/development/LIVE-77.md]
 home_server_resources:
   id: HS-13
   status: in_progress

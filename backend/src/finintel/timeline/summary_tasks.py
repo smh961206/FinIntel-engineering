@@ -37,8 +37,10 @@ from finintel.summary_phases import SYNTHESIS_POLICY
 
 from . import edition
 from .analysis import AnalysisHandler, Plan
+from .audio_gaps import completion_enabled
 from .chapter_receipts import chapter_receipts_match
 from .coverage import Coverage, Line
+from .excerpt_repair import has_excerpts, update_excerpts
 from .final_store import current, publish_report
 from .hierarchy import SummaryNode
 from .summary_plan import SUMMARY_WORKFLOW
@@ -1386,6 +1388,30 @@ class SummaryStage:
                 if not published.get("result_version_ids"):
                     raise ValueError("整场总结未取得本次发布版本")
                 result.update(published)
+                semantic = self.plan.draft.semantic_inputs
+                if (
+                    self.plan.base is None
+                    and not report.timeline
+                    and report.chapters
+                    and not {"quality_batch", "noon_source"}.intersection(semantic)
+                    and semantic.get("summary_stage") != "regenerate"
+                    and self.handler.pilot.session_id == "account"
+                    and await has_excerpts(db, self.plan.content)
+                    and await completion_enabled(db, self.coverage.session_id)
+                ):
+                    try:
+                        async with db.begin_nested():
+                            if (
+                                await self.handler.allowed(
+                                    db, self.coverage.session_id, True, lock=True
+                                )
+                                == self.plan.content
+                            ):
+                                repaired = await update_excerpts(db, report)
+                                if repaired:
+                                    result["excerpt_timeline_version"] = str(repaired)
+                    except (TaskSuperseded, ValueError):
+                        result["excerpt_repair"] = "stale_or_incompatible"
             else:
                 if self.chapter_plan is not None:
                     result["chapter_plan"] = self.chapter_plan
