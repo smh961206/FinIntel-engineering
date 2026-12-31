@@ -186,9 +186,9 @@ def merge_gate(repo: Registry, row: sqlite3.Row, base: str) -> None:
             raise Blocked("已连续合入三次修复，需人工处理")
 
 
-def initial(item) -> bool:
+def initial(item: sqlite3.Row) -> bool:
     # 仅兼容创建自动化本身的这一项已审核交付，不扩大历史树范围。
-    return (
+    return bool(
         item["task"] == "HS-07-08-CI1" and item["branch"] == "codex/hs-07-08-ci1-3d2a9838db16e482"
     )
 
@@ -213,10 +213,12 @@ def finish(repo: Registry, actor: str, number: int, *, local_only: bool = False)
         if (
             tree.parent.parent != repo.directory / "worktrees"
             or tree.resolve() != tree
-            or (not initial(item)
-            and not re.fullmatch(
-                "task/" + re.escape(item["task"].lower()) + "-[a-f0-9]{16}", branch
-            ))
+            or (
+                not initial(item)
+                and not re.fullmatch(
+                    "task/" + re.escape(item["task"].lower()) + "-[a-f0-9]{16}", branch
+                )
+            )
             or db.execute(
                 "SELECT 1 FROM tasks WHERE branch=? OR tree=?", (branch, str(tree))
             ).fetchone()
