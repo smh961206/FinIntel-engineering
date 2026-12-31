@@ -1,12 +1,8 @@
-"""只用临时 Git、独立调度库与本地管道，不连接 SSH 或 TEST。"""
+"""只用临时 Git、独立调度库与本地直推，不连接 SSH 或 TEST。"""
 
 import fcntl
 import os
 import sqlite3
-import subprocess as sp
-import sys
-from pathlib import Path
-from types import SimpleNamespace
 
 import coord
 import coord_delivery as delivery
@@ -83,50 +79,25 @@ def test_one_start_each(repo, home, monkeypatch, case):
         )
     hook.chmod(0o700)
     monkeypatch.setattr(pub, "TARGET", str(target))
-    source = "import sys,coord_publish as p;p.URL=sys.argv[1];p.source(1,sys.argv[2],sys.argv[3])"
-    children = []
-
-    def local(command, **kwargs):
-        assert command[0] == "ssh"
-        assert command[-1].endswith("--source 1 " + base + " " + head)
-        kwargs["env"] = dict(os.environ, PYTHONPATH=str(Path(pub.__file__).parent))
-        child = sp.Popen(
-            [sys.executable, "-B", "-c", source, str(target), base, head], cwd=repo, **kwargs
-        )
-        children.append(child)
-        return child
-
+    monkeypatch.setattr(pub, "URL", str(target))
     follow = []
+    original_run = pub.run
 
-    def fake_test(command, **kwargs):
-        assert command[0] == "ssh"
-        assert command[-1].endswith("coord_test.py " + head)
-        follow.append(head)
-        return sp.CompletedProcess(command, 0)
-
-    def local_run(command, **kwargs):
+    def local_run(command, cwd, env):
         assert command[0] == "git"
+        assert cwd == repo
         assert not any("github.com" in x for x in command)
-        kwargs["env"]["GIT_ALLOW_PROTOCOL"] = "file"
-        return sp.run(command, **kwargs)
+        assert "IdentityAgent=none" in env["GIT_SSH_COMMAND"]
+        assert "StrictHostKeyChecking=yes" in env["GIT_SSH_COMMAND"]
+        assert "SSH_AUTH_SOCK" not in env
+        return original_run(command, cwd, dict(env, GIT_ALLOW_PROTOCOL="file"))
 
-    monkeypatch.setattr(
-        pub,
-        "sp",
-        SimpleNamespace(
-            Popen=local,
-            PIPE=sp.PIPE,
-            run=lambda command, **kw: (
-                fake_test(command, **kw) if command[0] == "ssh" else local_run(command, **kw)
-            ),
-            TimeoutExpired=sp.TimeoutExpired,
-        ),
-    )
+    monkeypatch.setattr(pub, "run", local_run)
+    monkeypatch.setattr(pub, "follow_test", follow.append)
     if case != "recover":
         approval = case == "approval"
         with pytest.raises(RuntimeError, match="Git 命令失败" if approval else "同步恢复超时"):
             pub.relay(1, base, head, resume_seconds=5 if approval else 1)
-        assert len(children) == 1
         assert not follow
         assert len(log.read_text().splitlines()) == 1
         assert delivery.git(target, "rev-parse", "master") == base
@@ -143,8 +114,8 @@ def test_one_start_each(repo, home, monkeypatch, case):
     send = pub.send
     lost = []
 
-    def drop_once(*args):
-        send(*args)
+    def drop_once(*args, **kwargs):
+        send(*args, **kwargs)
         if not lost:
             lost.append(head)
             assert view(repo, "queue")[1]["state"] == "queued"
@@ -162,7 +133,7 @@ def test_one_start_each(repo, home, monkeypatch, case):
             later.wait(timeout=5)
     assert lost == follow == [head]
     assert len(log.read_text().splitlines()) == 2
-    assert all(p.poll() is not None for p in children)
+    assert delivery.git(repo, "rev-parse", "origin/master") == head
     assert delivery.git(target, "rev-parse", "master") == head
     second = view(repo, "queue")[1]
     assert second["state"] == "merged"
@@ -204,9 +175,7 @@ def test_stop(monkeypatch):
         b"authentication failed",
     ):
         assert not pub.transient(msg)
-        assert not pub.transient(msg, receipt=True)
-    assert not pub.transient(b"permission denied: connection reset", receipt=True)
-    assert pub.transient(b"", receipt=True)
+    assert not pub.transient(b"permission denied: connection reset")
     assert not pub.transient(b"")
     attempts = []
 
@@ -230,7 +199,6 @@ def test_stop(monkeypatch):
 
     def confirmed(*args):
         attempts.append(args)
-        return {}, "A"
 
     monkeypatch.setattr(pub, "sync_once", confirmed)
     monkeypatch.setattr(pub, "follow_test", busy)
