@@ -41,6 +41,8 @@ POOLS = {
             "postgres",
             "media",
             "heavy",
+            "ai",
+            "gpu",
         )
     },
 }
@@ -499,7 +501,8 @@ class Registry:
                 if remaining <= 0:
                     raise Blocked("资源忙，等待超时，未执行命令")
                 time.sleep(min(remaining, 0.5))
-            with ci.worker_lock(self, pool == "heavy", deadline) as extra:
+            kind = args.resource if args.resource in ("ai", "gpu") else "heavy"
+            with ci.worker_lock(self, pool == "heavy", deadline, kind) as extra:
                 with self.transaction() as db:
                     current = self.mine(db)
                     if current["generation"] != row["generation"]:
