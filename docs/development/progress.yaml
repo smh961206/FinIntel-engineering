@@ -9,17 +9,26 @@ home_server_manifest:
   scope: 交付 36 已合入并通过完整 CI，原镜像下完成单项策略切换，原有监控轮询已恢复。
   pending: 交付 40 已完成预览。HS-PROD-LIVE-4013-REPLAY 独立重演、封存及转写覆盖以受限回执为准。原件禁止据此回收。
   evidence: [docs/development/HS-PROD-LIVE-4013.md, docs/adr/ADR-346.md]
+home_server_ci_recovery:
+  id: HS-07-08-CI4
+  status: in_progress
+  scope: 原负责人限时自动恢复收尾与队首合入。首个候选 5ec83d41 的 62 项隔离检查见 P2 证据 59，6f59deb2 已通过含审批拒绝和超时在内的 15 项专项检查。
+  pending: 依次按交付号和完整版本核对最终合并树、主线、公开同步、完整 CI 和同版 Fake TEST 回执。
+  evidence: [docs/development/HS-07-08-CI4.md, docs/adr/ADR-348.md]
+home_server_ci_serial:
+  id: HS-07-08-CI3
+  status: passed
+  scope: 合入待推同事务登记和前序公开确认。交付 39 的 5f788190 已双端确认，完整 CI 和 Fake TEST 通过，P2 事件 263～268。
+  evidence: [docs/development/HS-07-08-CI3.md, docs/adr/ADR-347.md]
 home_server_test:
   id: HS-07-08-CI2
-  status: in_progress
-  scope: 已审主线完整 CI 和共享 Fake TEST 自动更新、验收锁、失败恢复与通知。
-  pending: 候选、合入、双端推送、完整 CI 和双对话验收按交付号及 TEST 事件分别核销。生产不在范围。
+  status: passed
+  scope: 已审主线完整 CI 和共享 Fake TEST 自动更新、验收锁、失败恢复与通知。交付 29 的 029045ff 及双对话交付 34、35 均有同版 ready 回执。
   evidence: [docs/development/HS-07-08-CI2.md, docs/adr/ADR-345.md]
 home_server_ci:
   id: HS-07-08-CI1
-  status: in_progress
-  scope: 任务树保护、重任务与完整 CI 互斥、失败阻断、指定交付收尾、Fake 验收版本锁及独立镜像校验。合入、CI、测试结果分开见 P2。
-  pending: GitHub 同步须独立核实完整范围和双端回读。共享 TEST 保留原在验版本，未启用自动覆盖或生产晋级。
+  status: passed
+  scope: 任务树保护、重任务与完整 CI 互斥、失败阻断、指定交付收尾、Fake 验收版本锁及独立镜像校验。交付 26 的 50d6f77b 已双端确认，完整 CI 和独立镜像冒烟通过，P2 事件 139～141。
   evidence: [docs/development/HS-07-08-CI1.md]
 home_server_delivery:
   id: HS-01-12
