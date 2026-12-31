@@ -6,14 +6,14 @@ cross_module_history: docs/history/progress/cross-module.yaml
 home_server_resources:
   id: HS-13
   status: in_progress
-  scope: 沿用原队列、重任务名额与执行锁，增加双样本和本地内存检查。37 项隔离测试通过，跨端同输入判定一致。
-  pending: 按 P2 核对交付及完整 CI。宿主自动采样、受限投递、运行时 CI 接线、GPU 与无人值守实测另验。
+  scope: 交付 44 的双样本检查和原任务锁已接入，文档修正交付 45 的 9f071f34 完整 CI 通过。试次 38 启用采样、投递和运行时准入，试次 39 共享 Fake TEST 已就绪。
+  pending: GPU 真实数据、下次无人登录启动及长期运行待验。GPU 状态未知时不准入。
   evidence: [docs/development/HS-13.md, docs/adr/ADR-349.md]
 home_server_ops24:
   id: HS-OPS-24
   status: in_progress
-  scope: 家庭服务器 24 个专题索引及本轮独立验收顺序。
-  pending: 定时备份已启用。交付 42 提前收尾，优先并行推进 CI4、HS-13。系统映像、两项监控对齐及自然冷启动另行验收。
+  scope: 家庭服务器 24 个专题。生产数据定时备份已启用。交付 42 已收尾，CI4、HS-13 本轮已验。
+  pending: HS-OPS-24-CONT 依次核验系统映像续传、Beszel 生产指标和 Dozzle 逐服务只读展示。各开独立窗口，未完成不提前核销。
   evidence: [docs/development/HS-OPS-24.md]
 home_server_manifest:
   id: HS-PROD-LIVE-4013
@@ -23,9 +23,8 @@ home_server_manifest:
   evidence: [docs/development/HS-PROD-LIVE-4013.md, docs/adr/ADR-346.md]
 home_server_ci_recovery:
   id: HS-07-08-CI4
-  status: in_progress
-  scope: 原负责人限时自动恢复收尾与队首合入。首个候选 5ec83d41 的 62 项隔离检查见 P2 证据 59，6f59deb2 已通过含审批拒绝和超时在内的 15 项专项检查。
-  pending: 依次按交付号和完整版本核对最终合并树、主线、公开同步、完整 CI 和同版 Fake TEST 回执。
+  status: passed
+  scope: 交付 43 已清理并双端确认 e0965277，完整 CI 15 步通过。共享 Fake TEST 试次 37 健康和幂等检查通过。故障恢复以隔离 Git 和队列测试为证，未在共享环境制造故障。
   evidence: [docs/development/HS-07-08-CI4.md, docs/adr/ADR-348.md]
 home_server_ci_serial:
   id: HS-07-08-CI3
