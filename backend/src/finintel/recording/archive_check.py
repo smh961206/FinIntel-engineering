@@ -38,6 +38,7 @@ from finintel.recording.replicas import rebuild
 from finintel.recording.retirement import session_has_retired_recording
 from finintel.recording.retry import (
     RECOVERABLE_CAPTURE_FAILURES,
+    AuthRecovery,
     automatic_retry,
     retryable_enter,
     retryable_preflight_status,
@@ -167,6 +168,7 @@ def check_reconnections(
                     source,
                     str(identity),
                     dest.started_at,
+                    auth_recovery=AuthRecovery.read(dest.process_info.get("auth_recovery")),
                     reviewed_auth=source.id
                     if dest.process_info.get("reviewed_auth_run") == str(source.id)
                     else None,
@@ -229,6 +231,19 @@ def check_reconnections(
             )
         ):
             raise ValueError("续录来源或代次不符")
+        if prior.process_info.get("stop_reason") == "AUTH_BLOCKED" and (
+            require_automatic
+            or "auth_recovery" in (skipped[0] if skipped else current).process_info
+        ):
+            successor = skipped[0] if skipped else current
+            if (
+                cause != "DISCONNECT"
+                or right <= left
+                or successor.process_info.get("retry_policy") != "douyin_enter_v1"
+                or successor.process_info.get("continued_from") != str(prior.id)
+                or not retry_launch(prior, successor)
+            ):
+                raise ValueError("自动续录授权恢复缺少同场复核或缺口证据")
         if right == left:
             # 同毫秒衔接没有可供播放器验证的空档。
             continue
@@ -275,6 +290,7 @@ def check_reconnections(
                         reason
                         not in (
                             "AUTH_UNKNOWN",
+                            "AUTH_BLOCKED",
                             "STATUS_STALE",
                             "TIMEOUT",
                             "STREAM_ENDED",
@@ -331,6 +347,7 @@ def retry_launch(previous: RecordingRun, failed: RecordingRun) -> bool:
         reviewed_redirect=reviewed_redirect,
         reviewed_douyin=reviewed_douyin,
         reviewed_auth=reviewed_auth,
+        auth_recovery=AuthRecovery.read(info.get("auth_recovery")),
     )
     if not resume or info.get("reconnect_attempt") != resume.attempt:
         return False

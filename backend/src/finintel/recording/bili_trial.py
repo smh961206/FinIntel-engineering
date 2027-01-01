@@ -284,6 +284,26 @@ def _playlist_failure(exc: Exception) -> str:
     return "NETWORK"
 
 
+def auth_stop_detail(exc: Exception) -> dict[str, str]:
+    """只记安全分类。平台权限、凭据失效及不明阻断不能作为身份复核恢复。"""
+    if not isinstance(exc, SessionBlocked) or str(exc) == "UNKNOWN":
+        return {}
+    if str(exc) == "VERIFY" and exc.identity and exc.platform == "douyin":
+        return {"auth_block_kind": "IDENTITY_VERIFY"}
+    code = str(exc)
+    if code not in {
+        "LIMITED",
+        "PERMISSION_DENIED",
+        "MISSING",
+        "REVOKED",
+        "UNREADABLE",
+        "EXPIRED",
+        "STALE",
+    }:
+        code = "OTHER"
+    return {"auth_block_kind": code}
+
+
 def stop_reason(exc: Exception) -> tuple[str, bool]:
     """只有瞬时故障允许在封存后等待同一授权下的新 LIVE。"""
     if isinstance(exc, SessionBlocked):
@@ -1428,6 +1448,7 @@ class BiliTrial:
                 longest_wait
             if source_hls is not None:
                 prior = None
+                auth_detail: dict[str, str] = {}
                 for attempt in range(3):
                     reason, retryable = "STREAM_ENDED", True
                     try:
@@ -1443,6 +1464,7 @@ class BiliTrial:
                         break
                     except (ConnectionError, TimeoutError, SessionBlocked, PreflightBlocked) as exc:
                         reason, retryable = stop_reason(exc)
+                        auth_detail = auth_stop_detail(exc)
                         await store.update(
                             ticket,
                             {
@@ -1526,6 +1548,7 @@ class BiliTrial:
                             refresh_reason, refresh_retry = stop_reason(exc)
                             if not refresh_retry:
                                 reason, retryable = refresh_reason, False
+                                auth_detail = auth_stop_detail(exc)
                         break
                     if candidate is None:
                         break
@@ -1542,6 +1565,7 @@ class BiliTrial:
                     ticket,
                     {
                         "stop_reason": reason,
+                        **auth_detail,
                         # HLS 只负责本次备用输入。终止后下一次取流重新优先 FLV，
                         # 如 FLV 仍不可用，再尝试带原 HLS 序号证据的备用源。
                         **({"next_input_protocol": "FLV"} if retryable else {}),
@@ -1593,7 +1617,11 @@ class BiliTrial:
                     )
                     await store.update(
                         ticket,
-                        {"stop_reason": reason, "disconnected_at": datetime.now(UTC).isoformat()},
+                        {
+                            "stop_reason": reason,
+                            **auth_stop_detail(exc),
+                            "disconnected_at": datetime.now(UTC).isoformat(),
+                        },
                     )
                     return
                 return
@@ -1642,6 +1670,7 @@ class BiliTrial:
                             },
                         )
                     reason = "STREAM_ENDED"
+                    auth_detail = {}
                     retryable = True
                     clean_eof_at = None
                     stalled = False
@@ -1769,6 +1798,7 @@ class BiliTrial:
                             interrupted_at = loop.time()
                             previous_media_at = continuity.last_arrival
                         reason, _ = stop_reason(exc)
+                        auth_detail = auth_stop_detail(exc)
                         if isinstance(exc, MediaStalled):
                             stalled = True
                             stall_count += 1
@@ -1795,7 +1825,8 @@ class BiliTrial:
                     if not retryable:
                         disconnected = False
                         await store.update(
-                            ticket, {"stop_reason": reason, "local_wait_ms": longest_wait}
+                            ticket,
+                            {"stop_reason": reason, **auth_detail, "local_wait_ms": longest_wait},
                         )
                         return
 
@@ -1845,7 +1876,9 @@ class BiliTrial:
                             return
                         except (SessionBlocked, PreflightBlocked) as exc:
                             next_reason, _ = stop_reason(exc)
-                            await store.update(ticket, {"stop_reason": next_reason})
+                            await store.update(
+                                ticket, {"stop_reason": next_reason, **auth_stop_detail(exc)}
+                            )
                             return
                         finally:
                             if observation is not None:
@@ -1884,7 +1917,9 @@ class BiliTrial:
                             next_reason, _ = stop_reason(exc)
                             if not reconnectable(exc):
                                 disconnected = False
-                                await store.update(ticket, {"stop_reason": next_reason})
+                                await store.update(
+                                    ticket, {"stop_reason": next_reason, **auth_stop_detail(exc)}
+                                )
                                 return
                             await store.update(
                                 ticket,

@@ -1,6 +1,7 @@
 """录制短事务。外层必须持有传给 FFmpeg 的同一平台账号排他锁。"""
 
 import asyncio
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
@@ -11,13 +12,16 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.auth.platform_sessions import SessionLease
 from finintel.db.models import (
     Creator,
     LiveSession,
     MediaArtifact,
     MediaBlob,
     MediaSegment,
+    MonitorCursor,
     PlatformAccount,
+    PlatformCredential,
     RecordingGap,
     RecordingLease,
     RecordingRun,
@@ -27,7 +31,84 @@ from finintel.db.session import Database
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
-from .retry import AutoRetry, automatic_retry
+from .retirement import recording_is_retired
+from .retry import AuthRecovery, AutoRetry, automatic_retry, capture_identity
+
+
+async def auth_observation(
+    db: AsyncSession,
+    live: LiveSession,
+    run: RecordingRun,
+    identity: str,
+    lease: SessionLease | None,
+    *,
+    lock: bool,
+) -> AuthRecovery | None:
+    """只有同一凭据重新通过授权且之后直接探测到原场，才可接续。"""
+    if (
+        not lease
+        or lease.platform != "douyin"
+        or not lease.direct
+        or not lease.issued <= time.monotonic() < lease.deadline
+    ):
+        return None
+    statement = (
+        select(PlatformAccount, PlatformCredential.checked_at, MonitorCursor)
+        .select_from(PlatformAccount)
+        .join(PlatformCredential, PlatformCredential.platform == PlatformAccount.platform)
+        .join(MonitorCursor, MonitorCursor.account_id == PlatformAccount.id)
+        .where(
+            PlatformAccount.id == live.account_id,
+            PlatformAccount.creator_id == live.creator_id,
+            PlatformAccount.platform == "douyin",
+            PlatformAccount.archived_at.is_(None),
+            PlatformAccount.live_enabled.is_(True),
+            PlatformAccount.room_binding_state == "VERIFIED",
+            PlatformAccount.web_rid == live.room_id,
+            PlatformCredential.id == lease.credential_id,
+            PlatformCredential.revoked_at.is_(None),
+            PlatformCredential.state == "VALID",
+            MonitorCursor.kind == "live",
+            MonitorCursor.state == "LIVE",
+        )
+    )
+    if lock:
+        statement = statement.with_for_update(
+            read=True, skip_locked=True, of=(PlatformAccount, MonitorCursor)
+        )
+    result = (await db.execute(statement)).one_or_none()
+    if result is None or await recording_is_retired(db, run.id):
+        return None
+    account, checked, cursor = result
+    data = cursor.cursor_data
+    observed = cursor.last_success_at
+    if (
+        not checked
+        or not observed
+        or live.ended_at
+        or run.session_id != live.id
+        or not live.external_session_key
+        or not live.room_id
+        or data.get("session_id") != str(live.id)
+        or type(data.get("revision")) is not int
+        or data.get("revision") != account.room_binding_revision
+        or data.get("provider_room_id") != live.external_session_key
+        or data.get("reason") is not None
+        or type(data.get("errors")) is not int
+        or data.get("errors") != 0
+        or data.get("limited_until") is not None
+        or data.get("direct_credential")
+        != {"id": str(lease.credential_id), "checked_at": checked.isoformat()}
+        or capture_identity(account, live, lease) != identity
+    ):
+        return None
+    started = data.get("probe_started_at")
+    if not isinstance(started, str):
+        return None
+    try:
+        return AuthRecovery(checked, datetime.fromisoformat(started), observed, lease)
+    except ValueError:
+        return None
 
 
 class LeaseConflict(RuntimeError):
@@ -506,10 +587,31 @@ class PgLeaseStore:
                         reviewed_redirect=self.resume.reviewed_redirect,
                         reviewed_douyin=self.resume.reviewed_douyin,
                         reviewed_auth=self.resume.reviewed_auth,
+                        auth_recovery=self.resume.auth_recovery,
                     )
                     != self.resume
                 ):
                     raise LeaseConflict("常态录制恢复依据已变化")
+                if self.resume.auth_recovery:
+                    proof = await auth_observation(
+                        db,
+                        live,
+                        last,
+                        self.auto_identity,
+                        self.resume.auth_recovery.lease,
+                        lock=True,
+                    )
+                    now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+                    if (
+                        not proof
+                        or proof != self.resume.auth_recovery
+                        or not last.ended_at
+                        or not proof.valid(last.ended_at, now)
+                        or info.get("gap_reason") != "DISCONNECT"
+                        or info.get("gap_precision") != "WALL_CLOCK_ESTIMATE"
+                    ):
+                        raise LeaseConflict("授权或同场直播观测已变化")
+                    info["auth_recovery"] = proof.times()
                 info["reconnect_attempt"] = self.resume.attempt
                 if self.resume.reviewed_redirect:
                     if info.get("retry_policy") != "bili_incident_v1":
