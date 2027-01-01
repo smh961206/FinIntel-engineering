@@ -514,9 +514,21 @@ def record(
             ).encode(),
             now,
         )
-        # 先核验当前导入资格，再按完整七字段返回最早一笔，保留首笔归属和历史。
+        # 七字段没有派单代次。只接受单一、仍有效的执行方绑定，不能按到达时间推断。
+        assignments = [
+            item["id"]
+            for item in state["history"]
+            if item.get("task") == task and item.get("op") in ("assign", "rebind")
+        ]
+        try:
+            require(len(assignments) == 1)
+            require(binding(policy, order["owner"], "ops") == order["binding"])
+        except Blocked:
+            raise Blocked("Windows 回执来源或派单代次待核，未写入或归并") from None
         for previous in state["external"]:
             if all(previous[key] == value for key, value in receipt.items()):
+                if previous["id"] <= assignments[0]:
+                    raise Blocked("Windows 历史回执早于派单，待核，未归并")
                 return previous["id"]
     elif op in ("rebind", "accept", "report", "review"):
         require(order and order["revision"] == data.get("revision"))

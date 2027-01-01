@@ -710,3 +710,158 @@ def test_windows_full_receipt_identity_and_withdrawal(repo: Path) -> None:
     assert [item["id"] for item in state["external"]] == ids
     assert state["authority"][str(grant)]["status"] == "revoked"
     assert all(not order["stages"] for order in state["orders"].values())
+
+
+def windows_pending(repo: Path, payload: bytes, actor: str = "lead") -> None:
+    who, flags = relay(repo, actor, {"op": "windows", **json.loads(payload)})
+    result = subprocess.run(
+        [sys.executable, "-B", SCRIPT, "p3", "windows", *flags],
+        cwd=repo,
+        env={**os.environ, "CODEX_THREAD_ID": who},
+        input=payload,
+        capture_output=True,
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode == 2
+    assert "待核" in result.stderr.decode()
+
+
+def test_windows_ambiguous_ops_generations(repo: Path) -> None:
+    enable(repo)
+    policy = roster(repo)
+    policy["members"][digest("opsB")] = {
+        **policy["members"][digest("ops")],
+        "confirmation": digest("okB"),
+    }
+    save(repo, policy)
+    rev = assign(repo, "HS-03")
+    assign(repo, "HS-04")
+    send(repo, "lead", WINDOW)
+    before = show(repo)["external"]
+    late = WINDOW.replace(b"1798771200", b"1798771199")
+    for owner in ("opsB", "ops"):
+        rev = send(
+            repo,
+            "lead",
+            {
+                "op": "rebind",
+                "task": "HS-03",
+                "owner": digest(owner),
+                "revision": rev,
+                "source": SHA,
+            },
+        )
+        state = show(repo)
+        windows_pending(repo, WINDOW)
+        windows_pending(repo, late)
+        assert show(repo) == state
+    switch(repo, "rollback")
+    switch(repo, "upgrade")
+    windows_pending(repo, WINDOW)
+    send(
+        repo,
+        "lead",
+        {
+            "op": "bind",
+            "role": "lead",
+            "owner": digest("replacement"),
+            "revision": 0,
+            "source": SHA,
+        },
+    )
+    windows_pending(repo, WINDOW, "replacement")
+    windows_pending(repo, late, "replacement")
+    assert show(repo)["external"] == before
+    other = WINDOW.replace(b"HS-03", b"HS-04")
+    send(repo, "replacement", other)
+    assert len(show(repo)["external"]) == 2
+
+
+def test_windows_single_generation_and_changed_confirmation(repo: Path) -> None:
+    enable(repo)
+    hold = send(
+        repo,
+        "lead",
+        {
+            "op": "hold",
+            "project": "ops",
+            "task": "HS-03",
+            "scope": SHA,
+            "source": SHA,
+            "depends": "",
+        },
+    )
+    rev = send(
+        repo,
+        "lead",
+        {
+            "op": "rebind",
+            "task": "HS-03",
+            "revision": hold,
+            "owner": digest("ops"),
+            "source": SHA,
+        },
+    )
+    first = send(repo, "lead", WINDOW)
+    accept(repo, "HS-03", rev, "ops")
+    send(
+        repo,
+        "lead",
+        {
+            "op": "bind",
+            "role": "lead",
+            "owner": digest("replacement"),
+            "revision": 0,
+            "source": SHA,
+        },
+    )
+    assert send(repo, "replacement", WINDOW) == first
+    extra = json.dumps({**json.loads(WINDOW), "owner": digest("ops"), "revision": rev}).encode()
+    send(repo, "replacement", extra, 2)
+    policy = roster(repo)
+    policy["members"][digest("ops")]["confirmation"] = digest("changed")
+    save(repo, policy)
+    windows_pending(repo, WINDOW, "replacement")
+    assert [r["id"] for r in show(repo)["external"]] == [first]
+
+
+def test_windows_legacy_receipt_before_first_assignment(repo: Path) -> None:
+    enable(repo)
+    hold = send(
+        repo,
+        "lead",
+        {
+            "op": "hold",
+            "project": "ops",
+            "task": "HS-03",
+            "scope": SHA,
+            "source": SHA,
+            "depends": "",
+        },
+    )
+    policy = roster(repo)
+    body = {
+        "op": "windows",
+        **json.loads(WINDOW),
+        "sender": binding(policy, digest("lead"), "lead"),
+    }
+    with sqlite3.connect(repo / ".finintel-coord/state.sqlite3") as db:
+        db.execute(
+            "INSERT INTO p3_log(actor,body,created) VALUES(?,?,?)",
+            (digest("lead"), json.dumps(body, sort_keys=True, separators=(",", ":")), 1798771200),
+        )
+    send(
+        repo,
+        "lead",
+        {
+            "op": "rebind",
+            "task": "HS-03",
+            "revision": hold,
+            "owner": digest("ops"),
+            "source": SHA,
+        },
+    )
+    state = show(repo)
+    windows_pending(repo, WINDOW)
+    assert show(repo) == state
