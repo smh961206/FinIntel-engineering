@@ -47,7 +47,7 @@ const badgeReasons: Record<NonNullable<Monitor["reason"]>, string> = {
 const labels = { LIVE: "直播中", OFFLINE: "未开播", UNKNOWN: "状态未知" };
 
 export function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
-  const detail = m.reason ? reasons[m.reason] : null;
+  const detail = m.reason ? reasons[m.reason] : m.state === "UNKNOWN" ? labels.UNKNOWN : null;
   const badgeText =
     m.reason === "ERROR" && m.next_poll_at
       ? "检测待重试"
@@ -62,8 +62,8 @@ export function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
       {badgeText}
     </StatusBadge>
   );
-  if (!m.reason || !detail) return badge;
-  const retry = m.next_poll_at && ["LIMITED", "ERROR"].includes(m.reason);
+  if (!detail) return badge;
+  const retry = m.reason === "LIMITED" || m.reason === "ERROR";
   return (
     <LiveHint
       className="rounded-full hover:bg-warning/10"
@@ -72,7 +72,14 @@ export function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
           {detail}
           {m.failure_detail && " · " + m.failure_detail}
           {!!m.consecutive_failures && ` · 连续失败 ${m.consecutive_failures} 次`}
-          {retry && m.next_poll_at && " · " + formatBeijingTime(m.next_poll_at) + " 后重试"}
+          {retry && m.next_poll_at && " · " + formatBeijingTime(m.next_poll_at) + " 后重试"}{" "}
+          <span className="block">
+            最近检测 {m.checked_at ? formatBeijingTime(m.checked_at, "exact") : "暂无记录"}
+          </span>{" "}
+          <span className="block">
+            最近成功{" "}
+            {m.last_success_at ? formatBeijingTime(m.last_success_at, "exact") : "暂无记录"}
+          </span>
         </>
       }
     >
@@ -199,6 +206,8 @@ export function LiveMonitors({
   const panel = useRef<HTMLElement>(null);
   const sourceKey = useLocation().key;
   const rows = query.data ?? [];
+  const live = rows.filter((m) => m.state === "LIVE").length;
+  const unknown = rows.filter((m) => m.state === "UNKNOWN").length;
   useEffect(() => {
     if (!source) return;
     panel.current?.focus({ preventScroll: true });
@@ -255,7 +264,9 @@ export function LiveMonitors({
           <div className="flex items-center gap-2">
             {query.isSuccess && (
               <span className="text-xs text-secondary">
-                {rows.length} 个账号 · {rows.filter((m) => m.state === "LIVE").length} 个直播中
+                {rows.length} 个账号
+                {(live > 0 || !unknown) && ` · ${live} 个直播中`}
+                {unknown > 0 && ` · ${unknown} 个待确认`}
               </span>
             )}
             {toggle && (
