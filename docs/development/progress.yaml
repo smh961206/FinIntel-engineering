@@ -7,7 +7,8 @@ live_excerpt_completion:
   id: LIVE-77
   status: in_progress
   scope: 交付 48 的候选及合并树各 143 项通过，完整 CI 和隔离 TEST 通过。生产已发布可读报告，部分章节采用本地恢复。保留原文与引用，补齐 11 条标题，余一条为极短发言。
-  pending: LIVE-77-SHORT 的隔离回归、两个批处理实例发布、单条原话摘录与同场报告及费用不变核验。后续真实场次按自然样本验收。
+  short: 交付 50 合并树 156 项通过，两个批处理实例已发布，尝试 57 仅预览 v24。LIVE-77-PROOF 合成回归 44 项通过。
+  pending: 单条原话摘录尚无写入回执。待单独授权后复验原文、引用、同场报告及费用不变。后续真实场次按自然样本验收。
   evidence: [docs/development/LIVE-77.md]
 home_server_resources:
   id: HS-13
