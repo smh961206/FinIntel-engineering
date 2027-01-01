@@ -455,7 +455,9 @@ def record(
     if op in ("bind", "assign", "hold", "rebind", "authority", "withdraw", "review", "windows"):
         require(lead)
     body = json.dumps(stored, sort_keys=True, separators=(",", ":"))
-    old = db.execute("SELECT id FROM p3_log WHERE actor=? AND body=?", (actor, body)).fetchone()
+    old = None
+    if op != "windows":
+        old = db.execute("SELECT id FROM p3_log WHERE actor=? AND body=?", (actor, body)).fetchone()
     if old:
         require(
             op
@@ -505,13 +507,17 @@ def record(
         active = db.execute("SELECT owner FROM tasks WHERE task=?", (task,)).fetchone()
         require(not active)
     elif op == "windows":
-        require(lead and order and order["project"] == "ops")
-        windows(
+        require(lead and order and order["project"] == "ops" and order["owner"])
+        receipt = windows(
             json.dumps(
                 {k: v for k, v in data.items() if k != "op"}, separators=(",", ":")
             ).encode(),
             now,
         )
+        # 先核验当前导入资格，再按完整七字段返回最早一笔，保留首笔归属和历史。
+        for previous in state["external"]:
+            if all(previous[key] == value for key, value in receipt.items()):
+                return previous["id"]
     elif op in ("rebind", "accept", "report", "review"):
         require(order and order["revision"] == data.get("revision"))
         active = db.execute("SELECT owner FROM tasks WHERE task=?", (task,)).fetchone()

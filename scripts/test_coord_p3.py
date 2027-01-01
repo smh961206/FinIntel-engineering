@@ -602,3 +602,111 @@ def test_unsettled_delivery(repo: Path) -> None:
             db.commit()
             switch(repo, "upgrade", 0 if step == "push-confirmed" else 2)
     assert show(repo)["roles"]["lead"] == digest("lead")
+
+
+def test_windows_first_receipt_survives_rebind_and_reload(repo: Path) -> None:
+    enable(repo)
+    assign(repo, "HS-03")
+    first = send(repo, "lead", WINDOW)
+    original = show(repo)["external"]
+    send(
+        repo,
+        "lead",
+        {
+            "op": "bind",
+            "role": "lead",
+            "owner": digest("replacement"),
+            "revision": 0,
+            "source": SHA,
+        },
+    )
+    send(repo, "lead", WINDOW, 2)
+    send(repo, "worker", WINDOW, 2)
+    reordered = json.dumps(dict(reversed(json.loads(WINDOW).items())), indent=2).encode()
+    assert send(repo, "replacement", reordered) == first
+    for op in ("rollback", "upgrade"):
+        actor, flags = relay(
+            repo, "replacement", {"op": op, "head": git(repo, "rev-parse", "HEAD")}
+        )
+        cli(repo, actor, "p3", op, "--confirm", op, *flags)
+    assert send(repo, "replacement", WINDOW) == first
+    state = show(repo)
+    assert state["external"] == original
+    assert original[0]["sender"]["actor"] == digest("lead")
+    assert state["roles"]["lead"] == digest("replacement")
+    assert not state["orders"]["HS-03"]["stages"]
+    assert not state["pending"]
+    assert not state["notices"]
+
+
+def test_windows_retry_requires_current_relay_and_assigned_task(repo: Path) -> None:
+    enable(repo)
+    assign(repo, "HS-03")
+    first = send(repo, "lead", WINDOW)
+    actor, flags = relay(repo, "lead", {"op": "windows", **json.loads(WINDOW)})
+    policy = roster(repo)
+    del policy["relay"][flags[-1]]
+    save(repo, policy)
+    result = subprocess.run(
+        [sys.executable, "-B", SCRIPT, "p3", "windows", *flags],
+        cwd=repo,
+        env={**os.environ, "CODEX_THREAD_ID": actor},
+        input=WINDOW,
+        capture_output=True,
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode == 2
+    hold = {
+        "op": "hold",
+        "task": "HS-04",
+        "project": "ops",
+        "scope": SHA,
+        "source": SHA,
+        "depends": "",
+    }
+    send(repo, "lead", hold)
+    send(repo, "lead", WINDOW.replace(b"HS-03", b"HS-04"), 2)
+    send(repo, "lead", WINDOW.replace(b'"v":1', b'"v":true'), 2)
+    assert [r["id"] for r in show(repo)["external"]] == [first]
+
+
+def test_windows_full_receipt_identity_and_withdrawal(repo: Path) -> None:
+    enable(repo)
+    for task in ("HS-03", "HS-04"):
+        assign(repo, task)
+    original = send(repo, "lead", WINDOW)
+    grant = send(
+        repo,
+        "lead",
+        {
+            "op": "authority",
+            "task": "HS-03",
+            "scope": SHA,
+            "stage": "validation",
+            "revision": "b" * 40,
+            "status": "recorded",
+            "expires": 4102444800,
+            "source": SHA,
+        },
+    )
+    send(repo, "lead", {"op": "withdraw", "ref": grant, "status": "revoked", "source": SHA})
+    assert send(repo, "lead", WINDOW) == original
+    variants = [
+        {"task": "HS-04"},
+        {"stage": "real"},
+        {"evidence_sha256": "b" * 64},
+        {"observed_at": 1798771199},
+        {"result": "pending", "reason": "protected"},
+        {"result": "blocked", "reason": "protected"},
+        {"result": "blocked", "reason": "unavailable"},
+    ]
+    ids = [original]
+    for delta in variants:
+        raw = json.dumps({**json.loads(WINDOW), **delta}).encode()
+        ids.append(send(repo, "lead", raw))
+    state = show(repo)
+    assert len(set(ids)) == len(ids)
+    assert [item["id"] for item in state["external"]] == ids
+    assert state["authority"][str(grant)]["status"] == "revoked"
+    assert all(not order["stages"] for order in state["orders"].values())
