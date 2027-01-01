@@ -36,6 +36,7 @@ summary:focus-visible{outline:2px solid var(--accent)}
 <section><h2>交付与回归</h2>%(queue)s</section></div>
 <section style="margin-top:20px"><h2>对话接入</h2>
 <p class="note">按任务登记、交接和通知回执展示。只读确认不占用开发资源，任务结束不代表对话已关闭。</p>%(connections)s</section>
+%(dispatch)s
 <details><summary>未登记改动 · %(legacy)s 个工作树</summary>
 <p class="note">检查 %(checked)s 个，跳过失效或发布目录 %(skipped)s 个，未核实 %(unknown)s 个。改动可能由历史任务留下，不能据此判断对话在线。交叉提示需核对后再写入。</p>%(changes)s</details>
 <footer>本页不自动刷新。向 Codex 发送“刷新协作看板”即可重新生成。命令状态来自登记记录，异常退出后以协调器复查为准。</footer>
