@@ -4,8 +4,10 @@ import json
 import re
 import subprocess
 import sys
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+from zoneinfo import ZoneInfo
 
 from browser_preflight import require_local_browser
 from config_status import CONFIG_STATUS_API
@@ -159,7 +161,19 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     row = page.locator('a[href="/tasks/paused-task"]')
     expect(row.get_by_text("运行中 · 已暂停", exact=True)).to_be_visible()
     expect(row.get_by_text("已暂停", exact=True)).to_have_count(0)
-    expect(row.locator("time")).to_have_text("12/14 08:00")
+    # 样本时间固定，任务行按浏览器所在时刻的北京日期缩写。
+    now = datetime.fromisoformat(page.evaluate("new Date().toISOString()"))
+    today = now.astimezone(ZoneInfo("Asia/Shanghai")).date()
+    days = (today - date(2026, 12, 14)).days
+    if days == 0:
+        expected = "08:00"
+    elif days == 1:
+        expected = "昨天 08:00"
+    elif today.year == 2026:
+        expected = "12/14 08:00"
+    else:
+        expected = "2026/12/14"
+    expect(row.locator("time")).to_have_text(expected)
     expect(row.locator("time")).to_have_attribute("title", "2026/12/14 08:00:00")
     expect(page.get_by_text("控制状态", exact=True)).to_have_count(0)
     expect(page.get_by_text("取消中", exact=True)).to_have_count(0)

@@ -472,8 +472,9 @@ it("未生成录制会话时也显示已启用账号的直播状态", async () =
   expect(screen.queryByRole("tooltip")).toBeNull();
   const issue = screen.getByRole("button", {
     name: "待授权",
-    description: "请检查平台授权",
+    description: "请检查平台授权 最近检测 暂无记录 最近成功 暂无记录",
   });
+  expect(screen.getByText("2 个账号 · 1 个直播中 · 1 个待确认")).toBeVisible();
   await user.hover(issue);
   expect(screen.getByRole("tooltip")).toHaveTextContent("请检查平台授权");
   await user.unhover(issue);
@@ -1743,6 +1744,46 @@ it("直播记录搜索把关键词发给服务端并返回首屏之外的匹配�
   expect(await region.findByRole("link", { name: /远端年度复盘/ })).toBeVisible();
 });
 
+it("监控摘要保留过期与未知账号，筛选或收起时也不显示零直播", async () => {
+  const user = userEvent.setup();
+  const unknown = { ...broadcasting, state: "UNKNOWN", checked_at: null };
+  server.use(
+    http.get("*/api/v1/live-monitors", () =>
+      HttpResponse.json({
+        items: [
+          {
+            ...unknown,
+            account_id: "stale",
+            reason: "STALE",
+            last_success_at: "2026-12-19T08:35:24Z",
+          },
+          { ...unknown, account_id: "unknown", reason: null },
+          { ...broadcasting, account_id: "offline", state: "OFFLINE" },
+        ],
+      }),
+    ),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  const panel = within(await screen.findByRole("region", { name: "直播监控" }));
+  const summary = "3 个账号 · 2 个待确认";
+  expect(await panel.findByText(summary)).toBeVisible();
+  expect(panel.queryByText(/0 个直播中/)).toBeNull();
+  await user.click(panel.getByRole("button", { name: "结果过期" }));
+  expect(panel.getByRole("tooltip")).toHaveTextContent(
+    /检测结果已过期.*最近检测 暂无记录.*最近成功 2026\/12\/19 16:35:24/,
+  );
+  await user.keyboard("{Escape}");
+  expect(panel.queryByRole("tooltip")).toBeNull();
+  await user.click(panel.getByRole("button", { name: "未开播" }));
+  expect(panel.getByTestId("monitor-status-offline")).toHaveTextContent("未开播");
+  expect(panel.queryByTestId("monitor-status-stale")).toBeNull();
+  expect(panel.queryByTestId("monitor-status-unknown")).toBeNull();
+  expect(panel.getByText(summary)).toBeVisible();
+  await user.click(panel.getByRole("button", { name: "收起直播监控" }));
+  expect(panel.getByText(summary)).toBeVisible();
+});
+
 it("状态未知时右上角角标只显示极简原因，不显示独立提示框或处理入口", async () => {
   server.use(
     http.get("*/api/v1/live-monitors", () =>
@@ -1829,6 +1870,12 @@ it("状态未知时右上角角标只显示极简原因，不显示独立提示�
   expect(screen.getByText(/后重试/)).not.toBeVisible();
   expect(screen.queryByRole("button", { name: "处理授权" })).toBeNull();
   expect(screen.queryByRole("link", { name: "核验直播间" })).toBeNull();
+  expect(screen.getByText("5 个账号 · 5 个待确认")).toBeVisible();
+  fireEvent.click(screen.getByTestId("monitor-status-checking-account"));
+  expect(screen.getByRole("tooltip")).toHaveTextContent(
+    /复核身份.*最近检测 2026\/12\/19 16:36:26.*最近成功 2026\/12\/19 16:35:24/,
+  );
+  fireEvent.keyDown(document, { key: "Escape" });
   fireEvent.click(screen.getByTestId("monitor-status-retry-account"));
   expect(await screen.findByRole("tooltip")).toHaveTextContent(
     /读取直播状态失败.*连续失败 4 次.*08:05.*后重试/,
