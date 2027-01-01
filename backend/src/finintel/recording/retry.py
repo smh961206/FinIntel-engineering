@@ -248,6 +248,8 @@ def automatic_retry(
             or attempt != 0
             or run.state != "STOPPED"
             or info.get("stop_reason") != "AUTH_BLOCKED"
+            # 老运行只记录总类，仍须通过后置的同凭据、同场和直接探测复核。
+            or ("auth_block_kind" in info and info["auth_block_kind"] != "IDENTITY_VERIFY")
             or info.get("retry_policy") != "douyin_enter_v1"
             or info.get("media_requested") is not True
             or info.get("media_started") is not True

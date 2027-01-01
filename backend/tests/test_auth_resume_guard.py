@@ -299,3 +299,90 @@ def test_expired_lease_and_malformed_proof_fail_closed() -> None:
     db.execute.assert_not_called()
     for value in (None, [], ["stale", None, None], ["", "", ""]):
         assert AuthRecovery.read(value) is None
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "PERMISSION_DENIED",
+        "EXPIRED",
+        "REVOKED",
+        "LIMITED",
+        "UNREADABLE",
+        "MISSING",
+        "STALE",
+        "unexpected",
+        "VERIFY",
+    ],
+)
+def test_explicit_or_ambiguous_denial_cannot_be_resumed(code: str) -> None:
+    from finintel.auth.platform_sessions import SessionBlocked
+    from finintel.recording.bili_trial import auth_stop_detail, stop_reason
+
+    _, _, _, identity, run, _ = sample()
+    exc = SessionBlocked(code, platform="douyin", identity=False)
+    assert stop_reason(exc) == ("AUTH_BLOCKED", False)
+    run.process_info.update(auth_stop_detail(exc))
+    if code == "unexpected":
+        assert run.process_info["auth_block_kind"] == "OTHER"
+    assert automatic_retry(run, identity, NOW, auth_recovery=PROOF) is None
+
+
+def test_platform_check_stops_live_but_later_same_identity_can_resume() -> None:
+    from dataclasses import replace
+
+    from finintel.auth.platform_credentials import ActiveCredential, PlatformCredentialStore
+    from finintel.auth.platform_sessions import (
+        IdentityAdapter,
+        PlatformSessions,
+        SessionBlocked,
+        Verdict,
+    )
+    from finintel.auth.poll_errors import VerificationStopped
+    from finintel.recording.bili_trial import auth_stop_detail, stop_reason
+
+    async def exercise() -> None:
+        a, live, _, _, run, cursor = sample()
+        record = ActiveCredential("douyin", uuid4(), "fixture", b"cipher", "VALID", None)
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(return_value=record)
+        store.record_check = AsyncMock(return_value=True)
+        store.decrypt.return_value = b"fixture"
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(side_effect=[VerificationStopped(), Verdict.VALID])
+        sessions = PlatformSessions(store, adapter, douyin_direct=True)
+        initial = await sessions.acquire_direct("douyin")
+        identity = capture_identity(a, live, initial)
+        run.process_info["auto_identity"] = identity
+        with pytest.raises(SessionBlocked, match="VERIFY"):
+            await sessions.acquire("douyin", force=True)
+        store.active.return_value = replace(record, state="UNKNOWN")
+        with pytest.raises(SessionBlocked, match="VERIFY") as stop:
+            await sessions.maintain_recording("douyin", initial)
+        assert stop_reason(stop.value) == ("AUTH_BLOCKED", False)
+        run.process_info.update(auth_stop_detail(stop.value))
+        assert run.process_info["auth_block_kind"] == "IDENTITY_VERIFY"
+        assert automatic_retry(run, identity, NOW) is None
+        await sessions.acquire("douyin", manual_retry=True)
+        store.active.return_value = replace(record, checked_at=PROOF.checked)
+        current = await sessions.acquire_direct("douyin")
+        assert capture_identity(a, live, current) == identity
+        cursor.cursor_data["direct_credential"] = {
+            "id": str(record.id),
+            "checked_at": PROOF.checked.isoformat(),
+        }
+        db = Mock(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(one_or_none=lambda: (a, PROOF.checked, cursor))
+            ),
+            scalar=AsyncMock(return_value=None),
+        )
+        proof = await auth_observation(db, live, run, identity, current, lock=False)
+        assert proof
+        resumed = automatic_retry(run, identity, NOW, auth_recovery=proof)
+        assert resumed
+        assert resumed.attempt == 1
+        assert resumed.anchor == run.id
+        assert adapter.verify.await_count == 2
+
+    asyncio.run(exercise())
