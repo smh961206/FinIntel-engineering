@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.engine import Dialect
 
 from finintel.auth.platform_sessions import SessionLease
 from finintel.db.models import LiveSession, MonitorCursor, PlatformAccount, RecordingRun
@@ -211,7 +212,8 @@ def test_acquire_and_verify_archive(fault: str) -> None:
         db.add.assert_not_called()
         return
     ticket = asyncio.run(request)
-    sql = str(db.execute.call_args_list[-2].args[0].compile(dialect=postgresql.dialect()))
+    dialect: type[Dialect] = postgresql.dialect
+    sql = str(db.execute.call_args_list[-2].args[0].compile(dialect=dialect()))
     assert "FOR SHARE OF" in sql
     assert "SKIP LOCKED" in sql
     assert "ciphertext" not in sql
