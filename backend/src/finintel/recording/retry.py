@@ -2,8 +2,8 @@
 
 import hashlib
 import json
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from finintel.auth.bili_media import MAX_RECONNECTS
@@ -48,6 +48,44 @@ def capture_identity(account: PlatformAccount, live: LiveSession, lease: Session
 
 
 @dataclass(frozen=True)
+class AuthRecovery:
+    """只在后继运行留存时间证据，沿用 auto_identity 绑定原凭据和房间。"""
+
+    checked: datetime
+    started: datetime
+    observed: datetime
+    # 仅取锁前持有内存租约；归档时只读时间证据。
+    lease: SessionLease | None = field(default=None, repr=False)
+
+    def valid(self, ended: datetime, now: datetime) -> bool:
+        return (
+            all(
+                t.tzinfo is not None
+                for t in (ended, self.checked, self.started, self.observed, now)
+            )
+            and ended < self.checked < self.started <= self.observed <= now
+            and now - self.observed <= timedelta(seconds=75)
+        )
+
+    def times(self) -> list[str]:
+        return [t.isoformat() for t in (self.checked, self.started, self.observed)]
+
+    @classmethod
+    def read(cls, times: object) -> "AuthRecovery | None":
+        if not isinstance(times, list) or len(times) != 3:
+            return None
+        try:
+            checked, started, observed = times
+            return cls(
+                datetime.fromisoformat(checked),
+                datetime.fromisoformat(started),
+                datetime.fromisoformat(observed),
+            )
+        except (TypeError, ValueError):
+            return None
+
+
+@dataclass(frozen=True)
 class AutoRetry:
     prior_id: UUID
     anchor: UUID | None
@@ -57,6 +95,7 @@ class AutoRetry:
     reviewed_redirect: UUID | None = None
     reviewed_douyin: UUID | None = None
     reviewed_auth: UUID | None = None
+    auth_recovery: AuthRecovery | None = None
 
 
 STABLE_RETRY_POLICIES = frozenset({"bili_incident_v1", "douyin_enter_v1"})
@@ -179,6 +218,7 @@ def automatic_retry(
     reviewed_redirect: UUID | None = None,
     reviewed_douyin: UUID | None = None,
     reviewed_auth: UUID | None = None,
+    auth_recovery: AuthRecovery | None = None,
 ) -> AutoRetry | None:
     info = run.process_info
     enter = retryable_enter(run)
@@ -197,6 +237,48 @@ def automatic_retry(
         or attempt < 0
     ):
         return None
+    if auth_recovery is not None or info.get("stop_reason") == "AUTH_BLOCKED":
+        # 只接首段已正常封存的抖音真流。重用原预算，不能凭人工标志或普通热重试恢复。
+        if (
+            not auth_recovery
+            or not auth_recovery.valid(run.ended_at, now)
+            or any((reviewed_auth, reviewed_douyin, reviewed_redirect))
+            or not identity
+            or run.run_no != 1
+            or attempt != 0
+            or run.state != "STOPPED"
+            or info.get("stop_reason") != "AUTH_BLOCKED"
+            or info.get("retry_policy") != "douyin_enter_v1"
+            or info.get("media_requested") is not True
+            or info.get("media_started") is not True
+            or info.get("manifest") != "manifest.json"
+            or type(info.get("start_ms")) is not int
+            or info["start_ms"] != 0
+            or type(info.get("last_end_ms")) is not int
+            or info["last_end_ms"] <= 0
+            or any(
+                k in info
+                for k in (
+                    "manual_stop",
+                    "error_code",
+                    "continued_from",
+                    "pending_final_sha256",
+                    "deferred_archive",
+                    "orphaned_at",
+                    "precheck_terminal",
+                    "retry_since",
+                )
+            )
+        ):
+            return None
+        return AutoRetry(
+            run.id,
+            run.id,
+            attempt + 1,
+            run.ended_at,
+            auth_recovery.checked,
+            auth_recovery=auth_recovery,
+        )
     if reviewed_auth is not None:
         # 临时身份复核故障可能耗尽自动重连预算。人工确认当前在播场次后，
         # 只能复核最新一条已耗尽预算、尚未发出媒体请求的抖音预检失败。

@@ -19,7 +19,7 @@ from finintel.db.session import Database
 from .bili_sources import DouyinReflowReader, PlayReader
 from .bili_trial import BiliTrial
 from .flv_transfer import FlvTransfer
-from .lease import LeaseConflict
+from .lease import LeaseConflict, auth_observation
 from .reconcile import recover_real_prefix
 from .retirement import recording_is_retired
 from .retry import RECOVERABLE_CAPTURE_FAILURES, automatic_retry, capture_identity
@@ -133,6 +133,13 @@ class AutoRecorder:
                 and last.state == "INTERRUPTED"
                 and await recording_is_retired(db, last.id)
             )
+            proof = None
+            if last and last.process_info.get("stop_reason") == "AUTH_BLOCKED":
+                if self.platform != "douyin" or not lease.direct:
+                    return
+                proof = await auth_observation(db, live, last, identity, lease, lock=False)
+                if not proof:
+                    return
             prior_route = None
             if last is None or last.process_info.get("input_protocol") == "HLS":
                 # 仅从当前账号、长期房间近期已自然封存的 FLV 取流记录提取偏好；
@@ -212,6 +219,7 @@ class AutoRecorder:
                     last,
                     identity,
                     datetime.now(UTC),
+                    auth_recovery=proof,
                     reviewed_redirect=last.id
                     if self.platform == "bilibili" and review == str(last.id)
                     else None,
