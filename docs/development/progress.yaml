@@ -1667,6 +1667,7 @@ tasks:
     requirement_documents: [docs/adr/ADR-300.md, docs/adr/ADR-302.md, docs/adr/ADR-303.md, docs/development/M1-09.md, docs/adr/ADR-326.md, docs/product/simplification.md]
     evidence: [docs/development/M1-06/settings-repair-20261229.md, docs/development/M1-06/system-settings-20261229.md, docs/development/M1-unattended-20261229.md, docs/development/M1-07-topic-recovery-20261228.md, docs/development/M1-09.md, docs/development/M1-live-audit-20261226.md, docs/development/M1-09-bulk-read.md]
   M2-01:
+    page_resume_20270101: 抖音作品、B 站视频与图文已支持按来源逐页确认、失败后从最近确认位置续读、页间让行直播。断网合成回归 47 项通过（含新增 12 项，coord heavy 第 397 号），Ruff 和 mypy 通过。未启用正式监听，真实样本待验。见 M2-01/page-resume.md。
     local_release_20261230: 02:37 本机 Collector 已部署以 3a25e7dc 为基线的五个模块文件。候选回归 241 项通过，挂载清单 348 件一致，双平台 6 个监控切换后均刷新。未启用真实作品轮询，正式验收仍在进行中。见 M2-01/view-20261230.md。
     view_20261230: 普通 BV 详情离线归一化和单次授权读取已接通隔离复查。50 项规范化、407 项联合（含前者）、16 项临时 PG17（含前十项）通过。真实响应、可用性来源、正式落库及消费待验。
     replay_20261230: AT-046、047 通过临时 PG17 的单 BV 登记、重放、并发和回滚 10 项，使用合成账号及 runtime.fake。正式身份表、派发消费和真实验收待完成。
@@ -1675,6 +1676,8 @@ tasks:
     branch_audit_20261229: 新增分 P 媒体处理意图离线测试，未接入运行任务。见 docs/development/branch-audit-20261229.md。
     status: in_progress
     evidence:
+      - docs/development/M2-01/page-resume.md
+      - backend/tests/test_publication_resume.py
       - docs/development/M2-01/view-20261230.md
       - docs/development/M1-M2-night-20261230.md
       - backend/src/finintel/collection/bili_view.py
@@ -1688,7 +1691,7 @@ tasks:
       - docs/development/M2-01/bili-parts-offline-20261227.md
       - backend/src/finintel/collection/bili_parts.py
       - backend/tests/test_bili_parts.py
-    remaining: B 站普通 BV 合成详情、分 P 差异与稳定 cid 已接入临时库任务登记与并发回归，AT-046、047 产品验收未执行。AT-057～059 已有隔离调度与临时库联合证据。正式轮询、分页、已知 BV 详情实测、入库与任务消费、验证后的增量补查及常驻调度待完成。
+    remaining: B 站普通 BV 合成详情、分 P 差异与稳定 cid 已接入临时库任务登记与并发回归，AT-046、047 产品验收未执行。AT-057～059 已有隔离调度与临时库联合证据。正式轮询、真实分页与检查点事务、已知 BV 详情实测、入库与任务消费、验证后的增量补查及常驻调度待完成。
     douyin_monitor_acceptance: 抖音作品监听按 backlog.yaml 的 AT-018 补充条件验收，尚未验收。
     requirement_documents:
       - docs/adr/ADR-057.md
