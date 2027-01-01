@@ -25,7 +25,7 @@ def retired(main: Path) -> bool:
     return os.path.lexists(main / ".finintel-coord" / "home-dev-only")
 
 
-def read(main: Path) -> Row:
+def read(main: Path, *, include_p3: bool = False) -> Row:
     folder = main / ".finintel-coord"
     file = folder / "state.sqlite3"
     if folder.is_symlink() or file.is_symlink():
@@ -55,7 +55,16 @@ def read(main: Path) -> Row:
         """)
         ]
         connections = connections_for(db, tasks)
-        return {"tasks": tasks, "deliveries": deliveries, "connections": connections}
+        result: Row = {
+            "tasks": tasks,
+            "deliveries": deliveries,
+            "connections": connections,
+        }
+        if include_p3:
+            from coord_p3 import snapshot
+
+            result["p3"] = snapshot(db)
+        return result
     finally:
         db.close()
 
@@ -296,7 +305,115 @@ def render(data: Row, revision: str) -> str:
         connections.append(
             card("对话 " + c["thread"][-8:], f"{c['info']} · {when}", labels[c["state"]], tone)
         )
+    work = []
+    if p3 := data.get("p3"):
+        stages = {
+            "validation": "离线验证",
+            "merge": "合入",
+            "ci": "CI",
+            "public": "公开",
+            "test": "TEST",
+            "production": "生产",
+            "real": "真实验收",
+        }
+        labels_p3 = {
+            "passed": "通过",
+            "failed": "失败",
+            "pending": "待验",
+            "blocked": "阻塞",
+        }
+        reasons = {
+            "none": "无",
+            "protected": "保护中",
+            "unavailable": "不可用",
+            "missing_sample": "待自然样本",
+            "failed": "失败",
+        }
+        until = {
+            "none": "无",
+            "sample": "自然样本",
+            "dependency": "依赖完成",
+            "idle": "空闲窗口",
+            "decision": "决策",
+            "repair": "修复",
+            "access": "权限恢复",
+        }
+        events = {"risk": "实质风险", "decision": "待决策", "stage": "阶段交付"}
+        rights = {"expired": "到期", "recorded": "已登记", "denied": "拒绝", "revoked": "撤销"}
+        for task, order in p3["orders"].items():
+            if order["status"] == "undelivered":
+                work.append(card(task, order["project"] + " · 待送达", f"登记 #{order['id']}"))
+                continue
+            info = [f"负责人 {order['owner'][:8]} · 依赖 {order['depends'] or '无'}"]
+            info.append(f"已接单 #{order['accepted']['id']}" if order.get("accepted") else "待接单")
+            if report := order.get("report"):
+                info.append(
+                    f"回执 #{report['id']} {stages[report['stage']]} {labels_p3[report['result']]} "
+                    f"· 证据 {report['source'][:12]} · {reasons[report['reason']]}"
+                    f" · 解除条件 {until[report['until']]}"
+                )
+            for name, evidence in order["stages"].items():
+                info.append(
+                    f"{stages[name]} {labels_p3[evidence['result']]} #{evidence['id']} "
+                    f"证据 {evidence['source'][:12]}"
+                )
+            work.append(card(task, " · ".join(info), f"派单 #{order['id']}"))
+        for evidence in p3["external"]:
+            work.append(
+                card(
+                    evidence["task"],
+                    f"Windows {stages[evidence['stage']]} "
+                    f"{labels_p3[evidence['result']]} · {reasons[evidence['reason']]}"
+                    f" · {evidence['evidence_sha256'][:12]}",
+                    "仅外部证据",
+                    "muted",
+                )
+            )
+        for i, grant in p3["authority"].items():
+            work.append(
+                card(
+                    grant["task"],
+                    f"授权记录 #{i} · {stages[grant['stage']]} · {rights[grant['status']]}"
+                    f" · {grant['revision'][:8]}",
+                    "不作审批",
+                    "muted",
+                )
+            )
+        for i, event in p3["notices"].items():
+            if event["state"] != "acknowledged":
+                work.append(
+                    card(
+                        event["task"],
+                        f"事件 #{i} · {events[event['kind']]} · {event['source'][:12]}",
+                        "失败待重试" if event["state"] == "failed" else "待发送",
+                        "wait",
+                    )
+                )
+        if batch := p3["frozen"]:
+            work.append(
+                card(
+                    f"冻结批次 #{batch['id']}",
+                    f"{batch['task']} · {batch['head'][:12]} · 回执 {batch['ids']}",
+                    "待确认",
+                    "wait",
+                )
+            )
+        work.append(
+            card(
+                "进度汇总",
+                f"最近回执 #{p3['summary']['id']}",
+                f"待汇总 {len(p3['pending'])} 条",
+            )
+        )
     values = {
+        "dispatch": (
+            '<section style="margin-top:20px"><h2>派单与阶段核验</h2>'
+            '<p class="note">仅显示人工记录。未列阶段尚未核验，不能代替实际门禁。</p>'
+            + "".join(work)
+            + "</section>"
+        )
+        if work
+        else "",
         "connections": rows(connections, "暂无接入或通知记录。"),
         "time": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z"),
         "head": esc(revision[:8]),
@@ -317,7 +434,7 @@ def render(data: Row, revision: str) -> str:
 
 
 def board(main: Path) -> Path:
-    data = read(main)
+    data = read(main, include_p3=True)
     scan(main, data)
     page = render(data, git(main, "rev-parse", "HEAD")[0])
     target = main / ".finintel-coord" / "board.html"

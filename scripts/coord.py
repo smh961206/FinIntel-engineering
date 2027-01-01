@@ -23,6 +23,7 @@ import coord_ci as ci
 import coord_delivery as delivery
 import coord_fake as fake
 import coord_observe as observe
+import coord_p3 as p3
 from coord_delivery import Blocked
 
 # 名称不同的重负载也共用一个名额。集成、发布仅提供互斥，不授予操作权限。
@@ -211,6 +212,8 @@ class Registry:
                         raise Blocked("已认领目录或分支异常，先核对现场")
                     print("沿用现有认领", args.task, existing["branch"], existing["tree"])
                     return
+            if args.action != "check":
+                p3.check_claim(self, db, owner(), args.task, paths, opening=True)
             conflicts(db, args.task, args.goal, args.issue, paths)
             if args.action == "check":
                 print("已登记任务中未发现冲突，尚未认领")
@@ -294,6 +297,7 @@ class Registry:
                 (branch, str(self.root)),
             ).fetchone():
                 raise Blocked("已有交付记录，请沿用原流程")
+            p3.check_claim(self, db, who, args.task, paths, opening=True)
             conflicts(db, args.task, args.goal, args.issue, paths)
             db.execute(
                 "INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -398,6 +402,7 @@ class Registry:
         if not result.rowcount:
             raise Blocked("任务或代次已变化，重新核对")
         row = db.execute("SELECT * FROM tasks WHERE task=?", (args.task,)).fetchone()
+        p3.check_claim(self, db, owner(), args.task, json.loads(row["paths"]))
         delivery.event(db, row, owner(), "recover", row["tree"])
         print("已接管原工作树，未改动文件。请查 status 和 history")
 
@@ -440,6 +445,7 @@ class Registry:
                 paths = sorted(
                     set(json.loads(row["paths"])) | {scope(self.root, p) for p in args.write}
                 )
+                p3.check_claim(self, db, owner(), task, paths)
                 conflicts(db, task, row["goal"], row["issue"], paths, extending=True)
                 db.execute("UPDATE tasks SET paths=? WHERE task=?", (json.dumps(paths), task))
             elif args.action == "release":
@@ -612,6 +618,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub.add_parser("finish").add_argument("delivery", type=int)
     for label in ("test-pin", "test-unpin", "fake-stage"):
         sub.add_parser(label).add_argument("revision")
+    p3.options(sub)
     delivery.options(sub)
     args = parser.parse_args(argv)
     try:
@@ -623,6 +630,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.action == "finish":
             with ci.serial(repo):
                 ci.finish(repo, owner(), args.delivery, local_only=True)
+        elif args.action == "p3":
+            p3.run(repo, owner(), args)
         elif args.action == "board":
             print(observe.board(repo.main))
         elif args.action in ("check", "claim", "start"):

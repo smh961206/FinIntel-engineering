@@ -352,5 +352,6 @@
 | [ADR-348](ADR-348.md) | 已授权交付的限时自动恢复 | accepted_scope_only |
 | [ADR-349](ADR-349.md) | 家庭服务器跨端资源准入 | accepted_scope_only |
 | [ADR-350](ADR-350.md) | home-dev 直接推送 GitHub | accepted_scope_only |
+| [ADR-351](ADR-351.md) | 两项目派单、脱敏回执与单写汇总 | accepted_scope_only |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

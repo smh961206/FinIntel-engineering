@@ -173,6 +173,9 @@ def manage(repo: Registry, args: argparse.Namespace, actor: str) -> None:
             if item:
                 raise Blocked("该分支已有交付，查 queue")
             head = clean(repo.root)
+            from coord_p3 import check_submission
+
+            check_submission(repo, db, row, head)
             if ancestor(repo.main, head, git(repo.main, "rev-parse", "refs/heads/master")):
                 raise Blocked("已在主线，无需重复合入")
             cursor = db.execute(
